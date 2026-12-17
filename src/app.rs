@@ -15025,6 +15025,8 @@ impl App {
     }
 
     fn check_for_updates(&mut self, manual: bool) {
+        // Personal fork: never pull upstream releases over this build.
+        return;
         if self.update_checking
             || (self.offline && self.update_source.is_github())
             || !matches!(

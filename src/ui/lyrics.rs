@@ -9,8 +9,8 @@ use crate::theme::{self, Icon};
 
 use super::widgets;
 
-const LINE_SIZE: f32 = 19.0;
-const LINE_GAP: f32 = 10.0;
+const LINE_SIZE: f32 = 24.0;
+const LINE_GAP: f32 = 18.0;
 /// The gap between lines in full screen, wider than the panel's.
 const FULLSCREEN_LINE_GAP: f32 = 27.0;
 /// Where the line being sung sits, as a fraction of the visible lyrics from
@@ -297,7 +297,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
     // The line being sung is bold and in the accent colour; every other
     // line is quiet, regular text, the same before and after it has been
     // sung. A line takes 220 ms to light up or fade, as in omarchy-lyrics.
-    let quiet = palette.text.gamma_multiply(0.45);
+    let quiet = palette.text.gamma_multiply(0.35);
     let scroll = crate::autoscroll::show(
         ui,
         "lyrics-scroll",
@@ -326,12 +326,20 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
                     is_active,
                     crate::motion::seconds(ui.ctx(), LIGHT_UP_SECONDS),
                 );
-                let color = blend(quiet, palette.accent, lit);
-                let font = if lit > 0.5 {
-                    theme::bold(LINE_SIZE)
+                // Apple Music style: every line bold, the sung one full
+                // brightness and a little larger, the rest dimmed, and lines
+                // fading out at the top and bottom edges of the panel.
+                let (color, grown) = if lyrics.synced {
+                    (
+                        blend(quiet, palette.text, lit),
+                        1.0 + (SUNG_LINE_GROWTH - 1.0) * lit,
+                    )
                 } else {
-                    theme::regular(LINE_SIZE)
+                    (palette.text, 1.0)
                 };
+                let (drawn, scale) = drawn_from(grown);
+                let wrap = ui.available_width() / SUNG_LINE_GROWTH * drawn;
+                let font = theme::bold(LINE_SIZE * drawn);
                 // A timed line with no words is the band playing on.
                 let text = if line.text.is_empty() && lyrics.synced {
                     "\u{266a}"
@@ -343,23 +351,20 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
                 } else {
                     Sense::hover()
                 };
-                let response = if crate::bidi::is_rtl(text) {
-                    let galley = crate::bidi::layout(
-                        ui.painter(),
-                        text,
-                        font,
-                        color,
-                        ui.available_width(),
-                        usize::MAX,
-                        None,
-                    );
-                    ui.add(egui::Label::new(galley).sense(sense))
-                } else {
-                    ui.add(
-                        egui::Label::new(egui::RichText::new(text).font(font).color(color))
-                            .sense(sense),
-                    )
-                };
+                let galley =
+                    crate::bidi::layout(ui.painter(), text, font, color, wrap, usize::MAX, None);
+                let galley = scaled(galley, scale);
+                let viewport = ui.clip_rect();
+                let center = ui.cursor().top() + galley.size().y * 0.5;
+                let edge = ((center - viewport.top()).min(viewport.bottom() - center)
+                    / (LINE_SIZE * 3.0))
+                    .clamp(0.0, 1.0);
+                let response = ui
+                    .scope(|ui| {
+                        ui.multiply_opacity(edge * edge * (3.0 - 2.0 * edge));
+                        ui.add(egui::Label::new(galley).sense(sense))
+                    })
+                    .inner;
                 crate::autoscroll::row(ui, &response);
                 let rect = response.rect;
                 if is_active {
