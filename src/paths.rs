@@ -1,4 +1,4 @@
-//! Where Spotifast keeps its files.
+//! Where Spotilite keeps its files.
 //!
 //! Configuration, durable non-secret state, and disposable caches live in the
 //! platform's conventional directories, or, for a copy started from the
@@ -8,7 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
-/// Where Spotifast's folders are: the per-user folders, or a portable copy's
+/// Where Spotilite's folders are: the per-user folders, or a portable copy's
 /// own. A new portable folder copies the per-user settings and state, except
 /// the single-instance files a running installed copy holds locked and the
 /// logs of its runs.

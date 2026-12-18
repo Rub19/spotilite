@@ -143,8 +143,7 @@ fn visualizer(app: &mut App, ui: &egui::Ui, rect: Rect, now: Option<&NowPlaying>
                 return false;
             }
             let samples = if sounding {
-                app.winamp
-                    .tap
+                app.tap
                     .window(vis::WIDE_SAMPLES, app.visualizer_lag())
             } else {
                 Vec::new()
@@ -162,9 +161,7 @@ fn visualizer(app: &mut App, ui: &egui::Ui, rect: Rect, now: Option<&NowPlaying>
             }
             // Winamp's scope with a column every eight points or so.
             let count = (rect.width() / 8.0).clamp(75.0, 320.0) as usize;
-            let samples = app
-                .winamp
-                .tap
+            let samples = app.tap
                 .window(count * vis::SCOPE_STEP, app.visualizer_lag());
             waveform(
                 &painter,
@@ -1053,7 +1050,7 @@ fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_
         )
         .on_hover_text(gettext(
             app.locale,
-            "This device's volume can't be changed from Spotifast",
+            "This device's volume can't be changed from Spotilite",
         ));
     }
     ui.add_space(4.0);

@@ -93,22 +93,6 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
             key(Modifiers::COMMAND, Key::H, Action::Open(Page::Home));
         }
         key(Modifiers::COMMAND, Key::L, Action::Open(Page::LikedSongs));
-        // Cmd+M minimises on macOS.
-        if cfg!(target_os = "macos") {
-            key(
-                Modifiers::COMMAND | Modifiers::SHIFT,
-                Key::M,
-                Action::ToggleWinampWindow,
-            );
-        } else {
-            key(Modifiers::COMMAND, Key::M, Action::ToggleWinampWindow);
-        }
-        // Winamp's key for starting and stopping the visualisation plug-in.
-        key(
-            Modifiers::COMMAND | Modifiers::SHIFT,
-            Key::K,
-            Action::ToggleWinampMilkdrop,
-        );
         key(
             Modifiers::COMMAND,
             Key::Slash,
@@ -152,20 +136,8 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
             key(
                 Modifiers::NONE,
                 Key::F,
-                if app.milkdrop_framed() {
-                    Action::MilkdropFullscreen
-                } else {
-                    Action::SetLyricsFullscreen(app.lyrics_fullscreen.is_none())
-                },
+                Action::SetLyricsFullscreen(app.lyrics_fullscreen.is_none()),
             );
-            #[cfg(feature = "milkdrop")]
-            if app.lyrics_fullscreen.is_some() {
-                key(Modifiers::NONE, Key::V, Action::ToggleLyricsMilkdrop);
-                if app.milkdrop_behind_lyrics() {
-                    key(Modifiers::NONE, Key::N, Action::MilkdropEffect(1));
-                    key(Modifiers::NONE, Key::P, Action::MilkdropEffect(-1));
-                }
-            }
         }
     });
     if !editing_text
@@ -304,16 +276,6 @@ pub fn shortcuts(locale: Locale) -> Vec<(Cow<'static, str>, Cow<'static, str>)> 
         (keys("Q"), gettext(locale, "Show the queue")),
         (keys("L"), gettext(locale, "Show the lyrics")),
         (keys("F"), gettext(locale, "Full screen lyrics")),
-        #[cfg(feature = "milkdrop")]
-        (
-            keys("V"),
-            gettext(locale, "Full screen lyrics: MilkDrop behind the words"),
-        ),
-        #[cfg(feature = "milkdrop")]
-        (
-            keys("N  /  P"),
-            gettext(locale, "Full screen lyrics: next or previous preset"),
-        ),
         (keys("Esc"), gettext(locale, "Lyrics: leave full screen")),
         (
             keys("Shift+↑  /  Shift+↓"),

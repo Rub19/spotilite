@@ -177,10 +177,8 @@ pub fn discover_with_updates(
         .browse(SERVICE)
         .context("cannot browse for Spotify receivers")?;
     // Connect discovery must not depend on Cast discovery starting.
-    let cast = daemon
-        .browse(crate::cast::SERVICE)
-        .inspect_err(|error| log::warn!("cannot browse for Cast devices: {error}"))
-        .ok();
+    // Cast support removed: no Cast browse.
+    let cast: Option<mdns_sd::Receiver<mdns_sd::ServiceEvent>> = None;
     let deadline = std::time::Instant::now() + timeout;
     // Each browse blocks on its own channel until the deadline.
     let mut receivers = std::thread::scope(|scope| {
@@ -258,7 +256,7 @@ fn collect_events(
                     let Some(name) = service.get_property_val_str("fn") else {
                         continue;
                     };
-                    (name.to_string(), Some(crate::cast::device_id(name)))
+                    (name.to_string(), None)
                 } else {
                     let instance = service.get_fullname().split('.').next();
                     (unescape_instance(instance.unwrap_or_default()), None)
@@ -603,249 +601,11 @@ fn hex(bytes: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn live_updates_keep_previous_rows_and_merge_connect_cast_duplicates() {
-        use super::*;
-        let connect = Receiver {
-            name: "Room".into(),
-            device_id: Some("connect-id".into()),
-            address: "192.0.2.1".parse().unwrap(),
-            port: 80,
-            path: "/".into(),
-            cast: false,
-        };
-        let mut known = vec![connect.clone()];
-        let cast = Receiver {
-            device_id: Some(crate::cast::device_id("Room")),
-            port: 8009,
-            cast: true,
-            ..connect.clone()
-        };
-        let other = Receiver {
-            address: "192.0.2.2".parse().unwrap(),
-            ..cast.clone()
-        };
-        let group = Receiver {
-            name: "Group".into(),
-            device_id: Some(crate::cast::device_id("Group")),
-            port: 32000,
-            ..cast.clone()
-        };
-        merge_discovered(&mut known, vec![cast, other.clone(), group.clone()]);
-        assert_eq!(known, [connect, other.clone(), group]);
-        let renamed = Receiver {
-            name: "Renamed".into(),
-            ..other
-        };
-        merge_discovered(&mut known, vec![renamed.clone()]);
-        assert_eq!(known.len(), 3);
-        assert_eq!(known[1], renamed);
-    }
 
-    /// A ready Cast row must be published before the next receive or scan deadline.
-    #[test]
-    fn cast_results_are_published_before_the_browse_finishes() {
-        use super::*;
-        let service = mdns_sd::ServiceInfo::new(
-            crate::cast::SERVICE,
-            "speaker",
-            "speaker.local.",
-            "192.0.2.1",
-            8009,
-            [("fn", "Living room")].as_slice(),
-        )
-        .unwrap()
-        .as_resolved_service();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let mut next = Some(mdns_sd::ServiceEvent::ServiceResolved(Box::new(service)));
-        let found = collect_events(
-            std::time::Instant::now() + Duration::from_secs(30),
-            true,
-            |_| {
-                if let Some(event) = next.take() {
-                    return Some(event);
-                }
-                let ready: Vec<Receiver> = rx
-                    .try_recv()
-                    .expect("publish before waiting for more mDNS events");
-                assert_eq!(ready[0].name, "Living room");
-                assert!(ready[0].cast);
-                None
-            },
-            |rows| tx.send(rows).unwrap(),
-        );
-        assert_eq!(found.len(), 1);
-    }
 
-    #[test]
-    fn repeated_advertisements_update_and_removed_services_leave_the_final_list() {
-        use super::*;
-        let service = |port| {
-            mdns_sd::ServiceInfo::new(
-                crate::cast::SERVICE,
-                "speaker",
-                "speaker.local.",
-                "192.0.2.1",
-                port,
-                [("fn", "Living room")].as_slice(),
-            )
-            .unwrap()
-            .as_resolved_service()
-        };
-        let fullname = service(8009).fullname;
-        let mut events = [
-            mdns_sd::ServiceEvent::ServiceResolved(Box::new(service(8009))),
-            mdns_sd::ServiceEvent::ServiceResolved(Box::new(service(8010))),
-            mdns_sd::ServiceEvent::ServiceRemoved(crate::cast::SERVICE.into(), fullname),
-        ]
-        .into_iter();
-        let mut snapshots = Vec::new();
-        let found = collect_events(
-            std::time::Instant::now() + Duration::from_secs(30),
-            true,
-            |_| events.next(),
-            |rows| snapshots.push(rows),
-        );
-        assert_eq!(snapshots[0][0].port, 8009);
-        assert!(snapshots.last().unwrap().is_empty());
-        assert!(found.is_empty());
-    }
 
-    #[test]
-    fn a_pending_burst_is_published_on_timeout_and_browsing_continues() {
-        let service = |index| {
-            mdns_sd::ServiceInfo::new(
-                crate::cast::SERVICE,
-                &format!("speaker-{index}"),
-                "speaker.local.",
-                "192.0.2.1",
-                8009,
-                [("fn", "Speaker")].as_slice(),
-            )
-            .unwrap()
-            .as_resolved_service()
-        };
-        let updates = ReceiverUpdates::default();
-        let mut step = 0;
-        let found = collect_events(
-            std::time::Instant::now() + Duration::from_secs(30),
-            true,
-            |wait| {
-                step += 1;
-                match step {
-                    1 | 2 => Some(mdns_sd::ServiceEvent::ServiceResolved(Box::new(service(
-                        step,
-                    )))),
-                    3 => {
-                        assert_eq!(updates.take().unwrap().len(), 1, "first row is immediate");
-                        assert!(wait <= CAST_UPDATE_INTERVAL);
-                        std::thread::sleep(wait);
-                        None
-                    }
-                    4 => {
-                        assert_eq!(
-                            updates.take().unwrap().len(),
-                            2,
-                            "burst did not wait for scan end"
-                        );
-                        Some(mdns_sd::ServiceEvent::ServiceResolved(Box::new(service(
-                            step,
-                        ))))
-                    }
-                    _ => None,
-                }
-            },
-            |rows| {
-                updates.publish(rows);
-            },
-        );
-        assert_eq!(
-            found.len(),
-            3,
-            "the publication timeout must not end discovery"
-        );
-        assert_eq!(updates.take().unwrap().len(), 3);
-    }
 
-    #[test]
-    fn cast_bursts_are_bounded_and_identical_advertisements_do_not_republish() {
-        let service = |index: usize| {
-            mdns_sd::ServiceInfo::new(
-                crate::cast::SERVICE,
-                &format!("speaker-{index}"),
-                "speaker.local.",
-                "192.0.2.1",
-                8009,
-                [("fn", "Speaker")].as_slice(),
-            )
-            .unwrap()
-            .as_resolved_service()
-        };
-        let mut events = (0..MAX_CAST_RECEIVERS * 4)
-            .chain(std::iter::repeat_n(0, 1_000))
-            .map(|index| mdns_sd::ServiceEvent::ServiceResolved(Box::new(service(index))));
-        let updates = ReceiverUpdates::default();
-        let mut notifications = 0;
-        let found = collect_events(
-            std::time::Instant::now() + Duration::from_secs(30),
-            true,
-            |_| events.next(),
-            |rows| {
-                assert!(rows.len() <= MAX_CAST_RECEIVERS);
-                notifications += usize::from(updates.publish(rows));
-            },
-        );
-        assert_eq!(found.len(), MAX_CAST_RECEIVERS);
-        assert_eq!(notifications, 1, "a busy UI gets one pending notification");
-        assert_eq!(updates.take().unwrap().len(), MAX_CAST_RECEIVERS);
-        assert!(updates.take().is_none());
-        assert!(
-            updates.publish(found.clone()),
-            "consuming permits a new notification"
-        );
-        let mut rows = found;
-        let mut later = rows[0].clone();
-        later.address = "192.0.2.2".parse().unwrap();
-        merge_discovered(&mut rows, vec![later]);
-        assert_eq!(
-            rows.len(),
-            MAX_CAST_RECEIVERS,
-            "churn cannot grow provisional rows"
-        );
 
-        let mut duplicate_events =
-            std::iter::repeat_with(|| mdns_sd::ServiceEvent::ServiceResolved(Box::new(service(0))))
-                .take(1_000);
-        let mut publications = 0;
-        collect_events(
-            std::time::Instant::now() + Duration::from_secs(30),
-            true,
-            |_| duplicate_events.next(),
-            |_| publications += 1,
-        );
-        assert_eq!(publications, 1);
-    }
-
-    #[test]
-    fn waiting_cast_preferences_do_not_follow_a_name_to_another_endpoint() {
-        let speaker = Receiver {
-            name: "Room".into(),
-            device_id: Some(crate::cast::device_id("Room")),
-            address: "192.0.2.1".parse().unwrap(),
-            port: 8009,
-            path: "/".into(),
-            cast: true,
-        };
-        let other = Receiver {
-            address: "192.0.2.2".parse().unwrap(),
-            ..speaker.clone()
-        };
-        assert_eq!(speaker.device_id, other.device_id);
-        assert_ne!(speaker.preference_key(), other.preference_key());
-        let key = speaker.preference_key().unwrap();
-        assert!(!key.contains("192.0.2.1"));
-        assert_ne!(Some(&key), speaker.device_id.as_ref());
-    }
 
     #[test]
     fn receiver_handoff_uses_the_in_memory_playback_grant() {
@@ -867,19 +627,6 @@ mod tests {
 
     use super::*;
 
-    #[test]
-    fn cast_devices_are_offered_without_an_http_probe() {
-        // TEST-NET-1: nothing answers there, so a probe would drop it.
-        let device = Receiver {
-            name: "nest audio".into(),
-            device_id: Some(crate::cast::device_id("nest audio")),
-            address: "192.0.2.1".parse().unwrap(),
-            port: 8009,
-            path: "/".into(),
-            cast: true,
-        };
-        assert_eq!(resolve_receivers(vec![device.clone()]).unwrap(), [device]);
-    }
 
     #[test]
     fn variable_length_integers_match_the_wire_format() {
@@ -981,100 +728,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn discovery_uses_receiver_names_and_ids_and_omits_dead_advertisements() {
-        use std::io::{BufRead, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        listener.set_nonblocking(true).unwrap();
-        let server = std::thread::spawn(move || {
-            for _ in 0..4 {
-                let deadline = std::time::Instant::now() + Duration::from_secs(3);
-                let (mut stream, _) = loop {
-                    match listener.accept() {
-                        Ok(connection) => break connection,
-                        Err(error)
-                            if error.kind() == std::io::ErrorKind::WouldBlock
-                                && std::time::Instant::now() < deadline =>
-                        {
-                            std::thread::sleep(Duration::from_millis(5));
-                        }
-                        Err(error) => panic!("receiver did not get its direct probe: {error}"),
-                    }
-                };
-                // Accept polling is nonblocking; request reads must wait for
-                // data, including on platforms that inherit the listener mode.
-                stream.set_nonblocking(false).unwrap();
-                stream
-                    .set_read_timeout(Some(Duration::from_secs(2)))
-                    .unwrap();
-                let mut line = String::new();
-                std::io::BufReader::new(&mut stream)
-                    .read_line(&mut line)
-                    .unwrap();
-                assert!(line.starts_with("GET "));
-                assert!(line.contains("action=getInfo"));
-                let (status, body) = if line.contains("/dead?") {
-                    ("503 Service Unavailable", "{}")
-                } else if line.contains("/other?") {
-                    ("200 OK", r#"{"deviceID":"two","remoteName":"Living Room"}"#)
-                } else {
-                    ("200 OK", r#"{"deviceID":"one","remoteName":"Living Room"}"#)
-                };
-                write!(stream, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
-            }
-        });
-        let mut receivers: Vec<_> = ["first", "duplicate", "other", "dead"]
-            .map(|path| Receiver {
-                name: format!("SpotifyConnect-{path}"),
-                device_id: None,
-                address: "127.0.0.1".parse().unwrap(),
-                port,
-                path: format!("/{path}"),
-                cast: false,
-            })
-            .into();
-        // Cast on a Connect receiver's address is that speaker again; the
-        // same name elsewhere is another speaker.
-        for address in ["127.0.0.1", "192.0.2.1"] {
-            receivers.push(Receiver {
-                name: "Living Room".into(),
-                device_id: Some(crate::cast::device_id("Living Room")),
-                address: address.parse().unwrap(),
-                port: 8009,
-                path: "/".into(),
-                cast: true,
-            });
-        }
-        let (cast, resolved): (Vec<_>, Vec<_>) = resolve_receivers(receivers)
-            .unwrap()
-            .into_iter()
-            .partition(|receiver| receiver.cast);
-        server.join().unwrap();
-        assert_eq!(cast.len(), 1);
-        assert_eq!(
-            cast[0].address,
-            "192.0.2.1".parse::<std::net::IpAddr>().unwrap()
-        );
-        assert_eq!(
-            resolved.len(),
-            2,
-            "merge identities, not matching room names"
-        );
-        assert!(
-            resolved
-                .iter()
-                .all(|receiver| receiver.name == "Living Room")
-        );
-        assert!(
-            resolved
-                .iter()
-                .any(|receiver| receiver.device_id.as_deref() == Some("one"))
-        );
-        assert!(
-            resolved
-                .iter()
-                .any(|receiver| receiver.device_id.as_deref() == Some("two"))
-        );
-    }
 }

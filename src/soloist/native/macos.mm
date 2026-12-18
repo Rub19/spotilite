@@ -147,7 +147,7 @@ struct API_AVAILABLE(macos(14.2)) Route {
         description = channels.mixdown
             ? [[CATapDescription alloc] initStereoMixdownOfProcesses:@[@(process)]]
             : [[CATapDescription alloc] initWithProcesses:@[@(process)] andDeviceUID:uid withStream:channels.stream];
-        description.name = @"Spotifast Soloist";
+        description.name = @"Spotilite Soloist";
         description.privateTap = YES;
         // Waiting for permission must not silence ordinary playback.
         description.muteBehavior = CATapUnmuted;
@@ -162,7 +162,7 @@ struct API_AVAILABLE(macos(14.2)) Route {
         format = tapFormat;
         format.mChannelsPerFrame = 2;
         format.mBytesPerFrame = format.mBytesPerPacket = 2 * sizeof(float);
-        NSDictionary *aggregate = @{@kAudioAggregateDeviceNameKey:@"Spotifast Soloist (private)",
+        NSDictionary *aggregate = @{@kAudioAggregateDeviceNameKey:@"Spotilite Soloist (private)",
             @kAudioAggregateDeviceUIDKey:NSUUID.UUID.UUIDString, @kAudioAggregateDeviceIsPrivateKey:@YES,
             @kAudioAggregateDeviceTapAutoStartKey:@YES,
             @kAudioAggregateDeviceTapListKey:@[@{@kAudioSubTapUIDKey:description.UUID.UUIDString,

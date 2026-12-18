@@ -1,12 +1,12 @@
 [package]
 name = "spotifast"
-default-run = "spotifast"
+default-run = "spotilite"
 version = "0.18.0"
 edition = "2024"
 rust-version = "1.98"
 license = "MIT"
 description = "A native Spotify client"
-repository = "https://github.com/crmne/spotifast"
+repository = "https://github.com/crmne/spotifast"  # upstream; this is a personal fork
 keywords = ["spotify", "music", "egui", "librespot", "player"]
 categories = ["multimedia::audio"]
 
@@ -15,7 +15,7 @@ name = "spotifast"
 path = "src/lib.rs"
 
 [[bin]]
-name = "spotifast"
+name = "spotilite"
 path = "src/spotifast.rs"
 
 [dependencies]
@@ -37,14 +37,14 @@ keyring-core = "1"
 # The clipboard is a feature of its own since 0.37.
 eframe = { version = "0.38.0", default-features = false, features = ["accesskit", "clipboard", "glow", "default_fonts", "links", "wayland", "x11", "persistence"] }
 # egui 0.38 bundles its monochrome emoji faces only behind
-# `monochrome_emoji_fonts`. They stay behind Spotifast's own Noto Emoji
+# `monochrome_emoji_fonts`. They stay behind Spotilite's own Noto Emoji
 # (src/theme.rs) for the symbols it lacks, and fastframe-emoji paints the
 # colour picture over their glyphs. eframe's `system_fonts` and epaint's
 # `color_fonts` stay off, so egui never draws a colour emoji of its own under
 # fastframe-emoji's.
 egui = { version = "0.38.0", features = ["monochrome_emoji_fonts"] }
 egui_extras = { version = "0.38.0", features = ["image", "svg"] }
-# The shared foundation of Spotifast, ZapFast, RekordFlash and TonePush
+# The shared foundation of Spotilite, ZapFast, RekordFlash and TonePush
 # (crmne/fastframe). Every crate comes from the same release; move them
 # together. Dock icons and badges share the same foundation as the tray.
 fastframe-text = { git = "https://github.com/crmne/fastframe", tag = "v0.19.0" }
@@ -56,7 +56,7 @@ fastframe-theme = { git = "https://github.com/crmne/fastframe", tag = "v0.19.0" 
 # plugin.
 fastframe-emoji = { git = "https://github.com/crmne/fastframe", tag = "v0.19.0" }
 # Experiment: the generic controls (buttons, menus, toggles, settings rows,
-# dialogs) come from fastframe-ui, drawn in Spotifast's own look
+# dialogs) come from fastframe-ui, drawn in Spotilite's own look
 # (src/look.rs).
 fastframe-ui = { git = "https://github.com/crmne/fastframe", tag = "v0.19.0" }
 # Catalogs compiled from PO files at build time (see build.rs) and the
@@ -121,12 +121,6 @@ fastframe-desktop = { git = "https://github.com/crmne/fastframe", tag = "v0.19.0
 # to the few pages of each font that name it. fastframe-fonts uses both.
 skrifa = "0.44"
 memmap2 = "0.9"
-# Shaping for that pixel text (src/ui/winamp/pixel_text.rs): joining Arabic
-# letters and forming their ligatures before the line is rasterized. It is
-# the shaper epaint draws with, at the version epaint is built against, so
-# the playlist joins letters the way every other view does. Already compiled
-# for epaint and fastframe-emoji, so it adds no code to the build.
-harfrust = "0.12"
 # bmp is for Winamp skins, whose bitmaps are BMP files; gif is for Windows
 # Media Player skins, which are often drawn as GIFs. webp is for cover
 # URLs: Spotify's CDN sometimes serves the same cover as WebP, and without
@@ -135,21 +129,9 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 # Inflating the zip a Winamp skin comes as (src/skin/zip.rs). Already
 # compiled for reqwest's gzip support, so this adds no code to the build.
 flate2 = "1"
-# Filling glyph outlines with no anti-aliasing for the Winamp playlist's
-# text (src/ui/winamp/pixel_text.rs). Already compiled for the SVG icons
-# through egui_extras and resvg, so this adds no code to the build.
+# Drawing the taskbar thumbnail buttons (src/thumbbar.rs). Already compiled
+# for the SVG icons through egui_extras and resvg.
 tiny-skia = "0.11"
-# MilkDrop, as libprojectM reimplements it, for the MilkDrop window
-# (src/milkdrop.rs). Built into the binary, so it stays one file.
-projectm-sys = { version = "1.2.2", default-features = false, features = ["static"], optional = true }
-# The MilkDrop window runs as a child process with its own winit event loop
-# and OpenGL context (src/milkdrop/child.rs), because winit allows one event
-# loop per process and eframe owns the app's. These are the same versions
-# eframe already pulls in, so they add no build. Only compiled with the
-# milkdrop feature.
-winit = { version = "0.30", optional = true }
-glutin = { version = "0.32", optional = true }
-glutin-winit = { version = "0.5", optional = true }
 # Detect the live window backend, including when MilkDrop is disabled.
 # eframe already compiles this crate.
 raw-window-handle = "0.6"
@@ -208,17 +190,10 @@ sha2 = "0.10"
 # Stops a Soloist that an earlier run left holding its data directory
 # (`soloist/mod.rs`). Already in the tree through librespot, same features.
 sysinfo = { version = "0.36", default-features = false, features = ["system"] }
-# Spotify names a Cast device by the MD5 of its friendly name (`cast.rs`).
-md-5 = "0.10"
 # Cast v2 runs over TLS with a certificate from Google's device CA, which
 # needs a custom verifier (`cast.rs`), and ring is the provider reqwest uses
 # (`http.rs`). Already in the tree through reqwest.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-# The device then proves it is genuine with a certificate chain to Google's
-# Cast roots (`cast.rs`). ring adds the SHA-1 signatures older devices still
-# use, which rustls-webpki leaves out. Both are already in the tree through
-# rustls.
-rustls-webpki = { version = "0.103", default-features = false, features = ["ring", "std"] }
 ring = "0.17"
 base64 = "0.22"
 # Native asynchronous file selection on macOS, Windows and Linux desktop portals.
@@ -261,7 +236,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 windows-native-keyring-store = { version = "1.1", default-features = false }
 # Message loops, the taskbar thumbnail buttons and window styles, and DPAPI
 # for the sealed copies of the grants (src/credentials.rs). The job object
-# ends the Soloist child with Spotifast however it exits (src/soloist/owned.rs).
+# ends the Soloist child with Spotilite however it exits (src/soloist/owned.rs).
 windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_Security_Cryptography", "Win32_System_Com", "Win32_System_JobObjects", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Accessibility", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -304,10 +279,6 @@ soloist-native-audio = ["dep:cc"]
 soloist-preview = ["soloist-native-audio"]
 # Sample data and screenshot flags; never part of a release build.
 demo = []
-# MilkDrop, through libprojectM: a C++ library that CMake builds into the
-# binary at compile time, so building needs cmake, a C++ compiler, and
-# libclang. `--no-default-features` leaves it out.
-milkdrop = ["dep:projectm-sys", "dep:winit", "dep:glutin", "dep:glutin-winit"]
 
 [profile.release]
 lto = "thin"
@@ -320,13 +291,6 @@ panic = "abort"
 # application crate itself stays incremental.
 [profile.dev.package."*"]
 opt-level = 2
-
-# projectm-sys names the library it links after Rust's profile (a `d` suffix
-# for dev) but CMake names what it builds after the optimisation level, so an
-# optimised dev build would look for a library that was never made. A debug
-# build of libprojectM is fine to develop against; releases are optimised.
-[profile.dev.package.projectm-sys]
-opt-level = 0
 
 [patch.crates-io]
 # crmne/egui apps-0.38, shared with ZapFast, RekordFlash and TonePush: egui
@@ -367,7 +331,7 @@ epaint_default_fonts = { git = "https://github.com/crmne/egui", rev = "b6bb69b89
 # crmne/winit apps-0.30, shared with the same apps: winit 0.30.13 plus Wayland
 # `Occluded` for the xdg-shell suspended state with commits on the app's behalf
 # while it isn't presenting (rust-windowing/winit#4709, #4710), macOS Quit
-# through close requests behind a feature Spotifast leaves off (winit#4692),
+# through close requests behind a feature Spotilite leaves off (winit#4692),
 # a macOS window ordered out and flushed before it closes, so a Touch Bar
 # cannot leave a ghost window behind (winit#4728), preserving the menu-bar
 # window when the event loop exits (winit#4754), starting the event loop after
@@ -383,7 +347,7 @@ epaint_default_fonts = { git = "https://github.com/crmne/egui", rev = "b6bb69b89
 # Windows windows kept at their minimum size when the system moves them off
 # a removed monitor (winit#4868, #704), and take_quit_request with
 # reply_to_quit_request, which egui apps-0.38 builds against. Both sit behind
-# the macos-quit-as-close feature Spotifast leaves off, so .cargo/config.toml
+# the macos-quit-as-close feature Spotilite leaves off, so .cargo/config.toml
 # sets no FASTFRAME_WINIT_QUIT_REPLY: fastframe-shell would call
 # reply_to_quit_request, which needs it. eframe from the fork above calls the
 # Occluded API and shares that device. Move both forks together with the
@@ -391,16 +355,9 @@ epaint_default_fonts = { git = "https://github.com/crmne/egui", rev = "b6bb69b89
 winit = { git = "https://github.com/crmne/winit", rev = "87de1de06e4561e7a77a1f05ab337fbaac4adbb9" }
 # crmne/cpal: cpal 0.18.2 with stream names and roles for PipeWire and
 # PulseAudio (RustAudio/cpal#1409), which fastframe-audio 0.14 uses to name
-# Spotifast in volume mixers. rodio 0.21 gets cpal from crates.io; patching
+# Spotilite in volume mixers. rodio 0.21 gets cpal from crates.io; patching
 # it to the same fork builds one cpal. Drop this when a cpal release has it.
 cpal = { git = "https://github.com/crmne/cpal", rev = "fcd8b6ebee9d822426fa8d6839cdd89af6e0d491" }
-# projectm-sys 1.2.2 hardcodes the Visual Studio 17 2022 CMake generator,
-# which GitHub's windows-latest images no longer carry; the fork lets an
-# explicit CMAKE_GENERATOR win, and asks vcpkg for the target's architecture
-# so libprojectM links for Windows on ARM. Its libprojectM comes from
-# crmne/projectm's spotifast branch, which adds a length check on HLSL
-# identifiers. Drop each when upstream releases it.
-projectm-sys = { git = "https://github.com/crmne/projectm-rs", rev = "93852ff7299e5a63ed1315437593fc70915c0863" }
 # hyper-proxy2's unreleased rustls 0.23 update plus our upstream provider
 # compatibility fix. Drop this fork when a release includes both changes.
 hyper-proxy2 = { git = "https://github.com/crmne/hyper-proxy2", rev = "efca4811371ddae81c06be168de54194938d70b1" }

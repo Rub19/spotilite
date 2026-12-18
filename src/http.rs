@@ -160,7 +160,7 @@ pub(crate) fn plain_client() -> reqwest::Client {
 }
 
 fn user_agent() -> &'static str {
-    concat!("Spotifast/", env!("CARGO_PKG_VERSION"))
+    concat!("Spotilite/", env!("CARGO_PKG_VERSION"))
 }
 
 #[cfg(test)]

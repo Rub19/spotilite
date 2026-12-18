@@ -209,13 +209,12 @@ pub fn open_spotify_url(uri: &str) -> Option<String> {
     Some(format!("https://open.spotify.com/{kind}/{id}"))
 }
 
-/// The menu-bar shape for macOS: the circle with the play triangle punched
-/// out. macOS template images use only the alpha channel and paint the
+/// The menu-bar shape for macOS: the circle with the bars punched out. macOS template images use only the alpha channel and paint the
 /// shape themselves, black in a light menu bar and white in a dark one.
 pub fn tray_template_rgba(size: usize) -> Vec<u8> {
     let mut rgba = mark_rgba(size, false);
     for pixel in rgba.as_chunks_mut::<4>().0 {
-        // The triangle is the dark colour; make it a hole instead.
+        // The bars are the dark colour; make them holes instead.
         if pixel[1] < 128 {
             pixel[3] = 0;
         }
@@ -229,8 +228,7 @@ pub fn tray_template_rgba(size: usize) -> Vec<u8> {
 /// The mark rasterised to pixels: the window icon, the trays and the logo
 /// drawn in the app (`theme::logo`) all use this one picture.
 ///
-/// It is the polished disc of `packaging/icons` at every size: a darker rim
-/// around a lit face.
+/// It is the polished mark at every size: green bars on a dark disc.
 pub fn app_icon_rgba(size: usize) -> Vec<u8> {
     mark_rgba(size, true)
 }
@@ -245,29 +243,24 @@ fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     ]
 }
 
-/// How far `p` is from the triangle `a`, `b`, `c`: zero inside it.
-fn triangle_distance(p: (f32, f32), a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> f32 {
-    let edge = |a: (f32, f32), b: (f32, f32)| {
-        let (ex, ey) = (b.0 - a.0, b.1 - a.1);
-        let (px, py) = (p.0 - a.0, p.1 - a.1);
-        let along = ((px * ex + py * ey) / (ex * ex + ey * ey)).clamp(0.0, 1.0);
-        let (dx, dy) = (px - ex * along, py - ey * along);
-        ((dx * dx + dy * dy).sqrt(), ex * py - ey * px)
-    };
-    let (d1, s1) = edge(a, b);
-    let (d2, s2) = edge(b, c);
-    let (d3, s3) = edge(c, a);
-    let inside = (s1 >= 0.0 && s2 >= 0.0 && s3 >= 0.0) || (s1 <= 0.0 && s2 <= 0.0 && s3 <= 0.0);
-    if inside { 0.0 } else { d1.min(d2).min(d3) }
+/// How far `p` is from a vertical bar with round ends, its centre line
+/// running from `top` to `bottom` at `x`, `radius` wide on each side: zero
+/// or less inside it.
+fn bar_distance(p: (f32, f32), x: f32, top: f32, bottom: f32, radius: f32) -> f32 {
+    let y = p.1.clamp(top, bottom);
+    ((p.0 - x).powi(2) + (p.1 - y).powi(2)).sqrt() - radius
 }
 
-/// The mark on a 128-unit square, as `packaging/icons/spotifast.svg` draws
-/// it: a disc of radius 62 and a play triangle with corners rounded by 5,
-/// set a little left of its box so it looks centred. `polished` adds the
-/// darker rim, the lit face and the bright edge between them.
+/// Spotilite's mark on a 128-unit square: a disc of radius 62 holding three
+/// equalizer bars with round ends, short, tall and middling. `polished`
+/// gives a dark disc with a green edge and lit green bars; plain is a green
+/// disc with dark bars, for the tray template.
 fn mark_rgba(size: usize, polished: bool) -> Vec<u8> {
     const GREEN: [f32; 3] = [30.0, 215.0, 96.0];
     const INK: [f32; 3] = [11.0, 14.0, 12.0];
+    /// Each bar's centre x and the top and bottom of its centre line.
+    const BARS: [(f32, f32, f32); 3] = [(42.0, 54.0, 78.0), (64.0, 36.0, 92.0), (86.0, 46.0, 84.0)];
+    const BAR_RADIUS: f32 = 8.0;
     let mut rgba = vec![0u8; size * size * 4];
     // The disc keeps two pixels of margin, so its edge is never clipped.
     let unit = (size as f32 / 2.0 - 2.0) / 62.0;
@@ -282,32 +275,26 @@ fn mark_rgba(size: usize, polished: bool) -> Vec<u8> {
             if coverage <= 0.0 {
                 continue;
             }
-            let mut colour = if polished {
-                let rim = mix([24.0, 192.0, 85.0], [12.0, 138.0, 58.0], (v - 2.0) / 124.0);
-                let lit = (v - 8.0) / 112.0;
-                let face = if lit < 0.55 {
-                    mix([92.0, 240.0, 149.0], GREEN, lit / 0.55)
+            let bar = BARS
+                .iter()
+                .map(|&(bx, top, bottom)| bar_distance((u, v), bx, top, bottom, BAR_RADIUS))
+                .fold(f32::MAX, f32::min);
+            let on_bar = (0.5 - bar * unit).clamp(0.0, 1.0);
+            let colour = if polished {
+                let lit = ((v - 2.0) / 124.0).clamp(0.0, 1.0);
+                let disc = mix([26.0, 36.0, 31.0], [8.0, 11.0, 10.0], lit);
+                // A thin green edge, brighter at the top.
+                let edge = (1.0 - (distance - 59.5).abs() / 1.6).clamp(0.0, 1.0);
+                let disc = mix(disc, mix([92.0, 240.0, 149.0], [12.0, 120.0, 52.0], lit), edge * 0.85);
+                let ink = if lit < 0.45 {
+                    mix([150.0, 255.0, 190.0], GREEN, lit / 0.45)
                 } else {
-                    mix(GREEN, [21.0, 182.0, 80.0], (lit - 0.55) / 0.45)
+                    mix(GREEN, [18.0, 170.0, 74.0], (lit - 0.45) / 0.55)
                 };
-                let on_face = ((54.4 - distance) * unit + 0.5).clamp(0.0, 1.0);
-                let mut colour = mix(rim, face, on_face);
-                // The bright edge where the face meets the rim: light at
-                // the top, shaded at the bottom.
-                let edge = (1.0 - (distance - 55.0).abs() / 0.9).clamp(0.0, 1.0);
-                let (tone, strength) = if lit < 0.5 {
-                    ([217.0, 255.0, 232.0], 1.0 - 1.3 * lit)
-                } else {
-                    ([10.0, 110.0, 46.0], 0.35 + 1.1 * (lit - 0.5))
-                };
-                colour = mix(colour, tone, edge * strength.clamp(0.0, 1.0));
-                colour
+                mix(disc, ink, on_bar)
             } else {
-                GREEN
+                mix(GREEN, INK, on_bar)
             };
-            let triangle = triangle_distance((u, v), (49.2, 43.5), (49.2, 84.5), (86.1, 64.0));
-            let glyph = ((5.0 - triangle) * unit + 0.5).clamp(0.0, 1.0);
-            colour = mix(colour, INK, glyph);
             let index = (y * size + x) * 4;
             rgba[index] = colour[0].round() as u8;
             rgba[index + 1] = colour[1].round() as u8;
@@ -452,38 +439,24 @@ mod tests {
         ]
     }
 
-    /// The icon wears the polished disc at every size, and the tray
-    /// template keeps its punched-out triangle.
+    /// The icon is green bars on a dark disc at every size, and the tray
+    /// template is the disc with the bars cut out.
     #[test]
-    fn the_icon_is_polished_at_every_size() {
-        // #given the icon at a dock size and at a tray size
-        let (large, small) = (app_icon_rgba(128), app_icon_rgba(32));
-
-        // #then both have a darker rim around a lighter face
-        let rim = pixel(&large, 128, 64, 6);
-        let face = pixel(&large, 128, 64, 20);
-        assert!(
-            face[1] > rim[1],
-            "face {face:?} should be lighter than rim {rim:?}"
-        );
-        assert!(pixel(&small, 32, 16, 6)[1] > pixel(&small, 32, 16, 2)[1]);
-        // #and a lit top fading to a deeper bottom
-        let low = pixel(&large, 128, 64, 108);
-        assert!(face[1] > low[1]);
-
-        // #and both carry the dark triangle, a little right of centre
-        for (icon, size) in [(&large, 128), (&small, 32)] {
-            let centre = pixel(icon, size, size / 2 + size / 16, size / 2);
-            assert!(centre[1] < 40, "triangle missing at {size}: {centre:?}");
+    fn the_icon_is_green_bars_on_a_dark_disc() {
+        for size in [128, 32] {
+            let icon = app_icon_rgba(size);
+            // The middle bar, at the centre, is bright green.
+            let bar = pixel(&icon, size, size / 2, size / 2);
+            assert!(bar[1] > 150 && bar[1] > bar[0] + 60, "bar at {size}: {bar:?}");
+            // Between the bars the disc is dark and opaque.
+            let gap = pixel(&icon, size, size * 53 / 128, size / 2);
+            assert!(gap[1] < 60 && gap[3] == 255, "gap at {size}: {gap:?}");
+            // The corners stay clear.
+            assert_eq!(pixel(&icon, size, 0, 0)[3], 0);
         }
-
-        // #and the corners stay clear
-        assert_eq!(pixel(&large, 128, 1, 1)[3], 0);
-
-        // #and the menu-bar template is the disc with the triangle cut out
         let template = tray_template_rgba(44);
-        assert_eq!(pixel(&template, 44, 24, 22)[3], 0);
-        assert_eq!(pixel(&template, 44, 8, 22), [0, 0, 0, 255]);
+        assert_eq!(pixel(&template, 44, 22, 22)[3], 0);
+        assert_eq!(pixel(&template, 44, 22, 6), [0, 0, 0, 255]);
     }
 
     #[test]
@@ -698,5 +671,22 @@ mod tests {
             html_links(spoofed).1,
             [(0..1, "spotify:playlist:pl1".to_string())]
         );
+    }
+}
+
+/// Writes the mark as PNGs for the exe's .ico and the macOS bundle:
+/// `cargo test --lib write_icon_pngs -- --ignored`, then pack them.
+#[cfg(test)]
+#[test]
+#[ignore]
+fn write_icon_pngs() {
+    let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target-icons");
+    std::fs::create_dir_all(&out).unwrap();
+    for size in [16u32, 24, 32, 48, 64, 128, 256, 1024] {
+        let rgba = app_icon_rgba(size as usize);
+        image::RgbaImage::from_raw(size, size, rgba)
+            .unwrap()
+            .save(out.join(format!("icon-{size}.png")))
+            .unwrap();
     }
 }
