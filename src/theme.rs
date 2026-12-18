@@ -106,25 +106,56 @@ impl Palette {
         .into()
     }
 
-    /// A colour derived from album art, softened so it can sit behind text.
+    /// A colour derived from album art, softened so it can sit behind text:
+    /// deep and muted in the dark theme, pale in the light one. Yellows lean
+    /// to amber, since a darkened yellow turns olive.
     pub fn tint_from_art(&self, rgb: [u8; 3]) -> Color32 {
-        let [r, g, b] = rgb.map(|c| c as f32 / 255.0);
+        let [r, g, b] = rgb.map(|c| f32::from(c) / 255.0);
         let max = r.max(g).max(b);
         let min = r.min(g).min(b);
+        let chroma = max - min;
         let lightness = (max + min) / 2.0;
-        let target = if self.dark { 0.30 } else { 0.72 };
-        let (r, g, b) = if lightness < 0.01 {
-            (target, target, target)
+        let saturation = if chroma < 1e-3 {
+            0.0
         } else {
-            let scale = target / lightness;
-            (
-                (r * scale).min(1.0),
-                (g * scale).min(1.0),
-                (b * scale).min(1.0),
-            )
+            chroma / (1.0 - (2.0 * lightness - 1.0).abs()).max(1e-3)
         };
-        Color32::from_rgb((r * 255.0) as u8, (g * 255.0) as u8, (b * 255.0) as u8)
+        let mut hue = if chroma < 1e-3 {
+            0.0
+        } else if max == r {
+            60.0 * ((g - b) / chroma).rem_euclid(6.0)
+        } else if max == g {
+            60.0 * ((b - r) / chroma + 2.0)
+        } else {
+            60.0 * ((r - g) / chroma + 4.0)
+        };
+        if (38.0..85.0).contains(&hue) {
+            hue = 30.0 + (hue - 38.0) * 0.25;
+        }
+        let (saturation, lightness) = if self.dark {
+            (saturation.clamp(0.0, 0.5), 0.2)
+        } else {
+            (saturation.clamp(0.0, 0.45), 0.82)
+        };
+        let [r, g, b] = hsl(hue, saturation, lightness);
+        Color32::from_rgb(r, g, b)
     }
+}
+
+/// HSL to RGB, the hue in degrees.
+fn hsl(hue: f32, saturation: f32, lightness: f32) -> [u8; 3] {
+    let chroma = (1.0 - (2.0 * lightness - 1.0).abs()) * saturation;
+    let x = chroma * (1.0 - ((hue / 60.0).rem_euclid(2.0) - 1.0).abs());
+    let (r, g, b) = match (hue / 60.0) as u32 % 6 {
+        0 => (chroma, x, 0.0),
+        1 => (x, chroma, 0.0),
+        2 => (0.0, chroma, x),
+        3 => (0.0, x, chroma),
+        4 => (x, 0.0, chroma),
+        _ => (chroma, 0.0, x),
+    };
+    let m = lightness - chroma / 2.0;
+    [r, g, b].map(|c| ((c + m) * 255.0).round().clamp(0.0, 255.0) as u8)
 }
 
 impl fastframe_theme::Palette for Palette {
@@ -763,8 +794,7 @@ pub fn play_glyph_offset(icon: Icon, icon_size: f32) -> Vec2 {
 /// `util::app_icon_rgba` and drawn wherever the app shows its logo.
 pub fn logo(ui: &egui::Ui, center: egui::Pos2, diameter: f32) {
     let ppp = ui.ctx().pixels_per_point();
-    // The raster keeps two pixels of margin on each side of the disc.
-    let pixels = (diameter * ppp).round() as usize + 4;
+    let pixels = (diameter * ppp).round() as usize;
     let id = egui::Id::unique(("spotifast-logo", pixels));
     let texture = ui
         .ctx()
@@ -1214,6 +1244,17 @@ pub(crate) mod tests {
     /// The logo drawn in the app is the app icon's own picture, not a
     /// disc in the theme's accent colour: it uploads the icon's pixels.
     #[test]
+    fn a_yellow_cover_tints_amber_not_olive() {
+        let tint = Palette::dark().tint_from_art([240, 220, 30]);
+        // Red leads green: amber. Dark enough to sit behind white text.
+        assert!(tint.r() > tint.g() && tint.g() > tint.b(), "{tint:?}");
+        assert!(tint.r() < 90, "{tint:?}");
+        // A grey cover stays grey.
+        let grey = Palette::dark().tint_from_art([128, 128, 128]);
+        assert!(grey.r() == grey.g() && grey.g() == grey.b());
+    }
+
+    #[test]
     fn the_logo_in_the_app_is_the_app_icon() {
         // #given the logo drawn 40 points wide at twice the pixel density
         let ctx = egui::Context::default();
@@ -1229,16 +1270,16 @@ pub(crate) mod tests {
             .values()
             .flat_map(|deltas| deltas.iter())
             .find_map(|delta| match &delta.image {
-                egui::ImageData::Color(image) if image.resolution() == [84, 84] => {
+                egui::ImageData::Color(image) if image.resolution() == [80, 80] => {
                     Some(image.clone())
                 }
                 _ => None,
             })
             .expect("the logo's texture");
-        let icon = crate::util::app_icon_rgba(84);
-        for (x, y) in [(42, 10), (47, 42), (42, 4)] {
-            let expected = &icon[(y * 84 + x) * 4..(y * 84 + x) * 4 + 4];
-            let got = uploaded.pixels()[y * 84 + x].to_srgba_unmultiplied();
+        let icon = crate::util::app_icon_rgba(80);
+        for (x, y) in [(40, 40), (31, 40), (2, 2)] {
+            let expected = &icon[(y * 80 + x) * 4..(y * 80 + x) * 4 + 4];
+            let got = uploaded.pixels()[y * 80 + x].to_srgba_unmultiplied();
             assert_eq!(&got[..], expected, "pixel {x},{y}");
         }
         output.textures_delta.clear();

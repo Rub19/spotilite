@@ -209,7 +209,7 @@ pub fn open_spotify_url(uri: &str) -> Option<String> {
     Some(format!("https://open.spotify.com/{kind}/{id}"))
 }
 
-/// The menu-bar shape for macOS: the circle with the bars punched out. macOS template images use only the alpha channel and paint the
+/// The menu-bar shape for macOS: the tile with the bars punched out. macOS template images use only the alpha channel and paint the
 /// shape themselves, black in a light menu bar and white in a dark one.
 pub fn tray_template_rgba(size: usize) -> Vec<u8> {
     let mut rgba = mark_rgba(size, false);
@@ -228,7 +228,7 @@ pub fn tray_template_rgba(size: usize) -> Vec<u8> {
 /// The mark rasterised to pixels: the window icon, the trays and the logo
 /// drawn in the app (`theme::logo`) all use this one picture.
 ///
-/// It is the polished mark at every size: green bars on a dark disc.
+/// It is the polished mark at every size: dark bars on a green tile.
 pub fn app_icon_rgba(size: usize) -> Vec<u8> {
     mark_rgba(size, true)
 }
@@ -251,27 +251,30 @@ fn bar_distance(p: (f32, f32), x: f32, top: f32, bottom: f32, radius: f32) -> f3
     ((p.0 - x).powi(2) + (p.1 - y).powi(2)).sqrt() - radius
 }
 
-/// Spotilite's mark on a 128-unit square: a disc of radius 62 holding three
-/// equalizer bars with round ends, short, tall and middling. `polished`
-/// gives a dark disc with a green edge and lit green bars; plain is a green
-/// disc with dark bars, for the tray template.
+/// Spotilite's mark on a 128-unit square: a rounded tile filling the
+/// square, holding three thick equalizer bars with round ends. The tile
+/// fills its box like other taskbar icons so it reads at 16-24 px.
+/// `polished` shades the tile green from top-left to bottom-right; plain is
+/// flat green, for the tray template. The bars are dark in both.
 fn mark_rgba(size: usize, polished: bool) -> Vec<u8> {
-    const GREEN: [f32; 3] = [30.0, 215.0, 96.0];
-    const INK: [f32; 3] = [11.0, 14.0, 12.0];
+    const INK: [f32; 3] = [10.0, 16.0, 12.0];
     /// Each bar's centre x and the top and bottom of its centre line.
-    const BARS: [(f32, f32, f32); 3] = [(42.0, 54.0, 78.0), (64.0, 36.0, 92.0), (86.0, 46.0, 84.0)];
-    const BAR_RADIUS: f32 = 8.0;
+    const BARS: [(f32, f32, f32); 3] = [(37.0, 54.0, 82.0), (64.0, 32.0, 96.0), (91.0, 44.0, 88.0)];
+    const BAR_RADIUS: f32 = 10.5;
+    /// The tile's half width and corner radius.
+    const HALF: f32 = 62.0;
+    const CORNER: f32 = 30.0;
     let mut rgba = vec![0u8; size * size * 4];
-    // The disc keeps two pixels of margin, so its edge is never clipped.
-    let unit = (size as f32 / 2.0 - 2.0) / 62.0;
-    let origin = size as f32 / 2.0 - 64.0 * unit;
+    let unit = size as f32 / 128.0;
     for y in 0..size {
         for x in 0..size {
             // The pixel's centre in the mark's own units.
-            let u = (x as f32 + 0.5 - origin) / unit;
-            let v = (y as f32 + 0.5 - origin) / unit;
-            let distance = ((u - 64.0).powi(2) + (v - 64.0).powi(2)).sqrt();
-            let coverage = ((62.0 - distance) * unit + 0.5).clamp(0.0, 1.0);
+            let u = (x as f32 + 0.5) / unit;
+            let v = (y as f32 + 0.5) / unit;
+            let qx = ((u - 64.0).abs() - (HALF - CORNER)).max(0.0);
+            let qy = ((v - 64.0).abs() - (HALF - CORNER)).max(0.0);
+            let tile = (qx * qx + qy * qy).sqrt() - CORNER;
+            let coverage = (0.5 - tile * unit).clamp(0.0, 1.0);
             if coverage <= 0.0 {
                 continue;
             }
@@ -280,21 +283,16 @@ fn mark_rgba(size: usize, polished: bool) -> Vec<u8> {
                 .map(|&(bx, top, bottom)| bar_distance((u, v), bx, top, bottom, BAR_RADIUS))
                 .fold(f32::MAX, f32::min);
             let on_bar = (0.5 - bar * unit).clamp(0.0, 1.0);
-            let colour = if polished {
-                let lit = ((v - 2.0) / 124.0).clamp(0.0, 1.0);
-                let disc = mix([26.0, 36.0, 31.0], [8.0, 11.0, 10.0], lit);
-                // A thin green edge, brighter at the top.
-                let edge = (1.0 - (distance - 59.5).abs() / 1.6).clamp(0.0, 1.0);
-                let disc = mix(disc, mix([92.0, 240.0, 149.0], [12.0, 120.0, 52.0], lit), edge * 0.85);
-                let ink = if lit < 0.45 {
-                    mix([150.0, 255.0, 190.0], GREEN, lit / 0.45)
-                } else {
-                    mix(GREEN, [18.0, 170.0, 74.0], (lit - 0.45) / 0.55)
-                };
-                mix(disc, ink, on_bar)
+            let ground = if polished {
+                let t = ((u + v) / 256.0).clamp(0.0, 1.0);
+                let green = mix([120.0, 245.0, 160.0], [16.0, 168.0, 72.0], t);
+                // A soft sheen along the top edge.
+                let sheen = (1.0 - v / 40.0).clamp(0.0, 1.0) * 0.18;
+                mix(green, [255.0, 255.0, 255.0], sheen)
             } else {
-                mix(GREEN, INK, on_bar)
+                [30.0, 215.0, 96.0]
             };
+            let colour = mix(ground, INK, on_bar);
             let index = (y * size + x) * 4;
             rgba[index] = colour[0].round() as u8;
             rgba[index + 1] = colour[1].round() as u8;
@@ -439,19 +437,19 @@ mod tests {
         ]
     }
 
-    /// The icon is green bars on a dark disc at every size, and the tray
-    /// template is the disc with the bars cut out.
+    /// The icon is dark bars on a green tile at every size, and the tray
+    /// template is the tile with the bars cut out.
     #[test]
-    fn the_icon_is_green_bars_on_a_dark_disc() {
-        for size in [128, 32] {
+    fn the_icon_is_dark_bars_on_a_green_tile() {
+        for size in [128, 24] {
             let icon = app_icon_rgba(size);
-            // The middle bar, at the centre, is bright green.
+            // The middle bar, at the centre, is dark.
             let bar = pixel(&icon, size, size / 2, size / 2);
-            assert!(bar[1] > 150 && bar[1] > bar[0] + 60, "bar at {size}: {bar:?}");
-            // Between the bars the disc is dark and opaque.
-            let gap = pixel(&icon, size, size * 53 / 128, size / 2);
-            assert!(gap[1] < 60 && gap[3] == 255, "gap at {size}: {gap:?}");
-            // The corners stay clear.
+            assert!(bar[1] < 60 && bar[3] == 255, "bar at {size}: {bar:?}");
+            // Between the bars the tile is green and opaque.
+            let gap = pixel(&icon, size, size * 50 / 128, size / 2);
+            assert!(gap[1] > 150 && gap[1] > gap[0] + 50 && gap[3] == 255, "gap at {size}: {gap:?}");
+            // The rounded corners stay clear.
             assert_eq!(pixel(&icon, size, 0, 0)[3], 0);
         }
         let template = tray_template_rgba(44);

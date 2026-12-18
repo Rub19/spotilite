@@ -124,18 +124,6 @@ fn eq_preset_controls(app: &mut App, ui: &mut egui::Ui, current: Option<&str>) {
     ui.data_mut(|data| data.insert_temp(name_id, name));
 }
 
-/// The GitHub release page of the running version, opened by About's
-/// Release notes button. Every release is tagged `v` and its version.
-const RELEASE_NOTES_URL: &str = concat!(
-    env!("CARGO_PKG_REPOSITORY"),
-    "/releases/tag/v",
-    env!("CARGO_PKG_VERSION")
-);
-
-/// fastframe's site, opened by About's fastframe button. fastframe is the
-/// shared desktop layer Spotilite is built on, so it is named there by name.
-const FASTFRAME_URL: &str = "https://fastframe.dev";
-
 fn section_matches(needle: &str, title: &str, rows: &[RowText<'_>]) -> bool {
     let needle = needle.trim().to_lowercase();
     rows.iter().any(|row| row.matches(&needle, title))
@@ -1925,74 +1913,18 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         });
     }
 
-    let updates = gettext(locale, "Updates");
-    let update_checks = gettext(locale, "Automatic update checks");
-    let update_automatically_label = gettext(locale, "Update automatically");
-    let update_rows = [
-        RowText::new(
-            update_checks.clone(),
-            gettext(
-                locale,
-                "Checks GitHub once a day. No personal data is sent.",
-            ),
-        ),
-        RowText::new(
-            update_automatically_label.clone(),
-            gettext(
-                locale,
-                "Downloads new releases in the background and installs them the next time Spotilite starts.",
-            ),
-        ),
-    ];
-    if section_matches(&needle, &updates, &update_rows) {
-        any_visible = true;
-        section(ui, &palette, &updates, |ui| {
-            filtered_row(ui, &palette, &needle, &updates, &update_rows[0], |ui| {
-                if widgets::switch(
-                    ui,
-                    &palette,
-                    &update_checks,
-                    &mut app.settings.check_for_updates,
-                )
-                .changed()
-                {
-                    changed = true;
-                }
-            });
-            filtered_row(ui, &palette, &needle, &updates, &update_rows[1], |ui| {
-                if widgets::switch(
-                    ui,
-                    &palette,
-                    &update_automatically_label,
-                    &mut app.settings.update_automatically,
-                )
-                .changed()
-                {
-                    changed = true;
-                }
-            });
-        });
-    }
-
     let about = gettext(locale, "About");
     let built_with = gettext(
         locale,
         "Built with Rust, egui, fastframe, and librespot. Not affiliated with Spotify.",
     );
-    let check_for_updates = gettext(locale, "Check for updates");
-    let checking = gettext(locale, "Checking…");
     let keyboard_shortcuts = gettext(locale, "Keyboard shortcuts");
-    let release_notes = gettext(locale, "Release notes");
-    let source_code = gettext(locale, "Source code");
     let about_rows = [
         RowText::new(
             format!("Spotilite {}", env!("CARGO_PKG_VERSION")),
             built_with.clone(),
         ),
-        RowText::new(
-            format!("{check_for_updates} {checking} {release_notes}"),
-            format!("{keyboard_shortcuts} {source_code} fastframe"),
-        ),
+        RowText::new(keyboard_shortcuts.clone(), String::new()),
     ];
     if section_matches(&needle, &about, &about_rows) {
         any_visible = true;
@@ -2016,54 +1948,19 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 });
             });
             ui.add_space(8.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::splat(8.0);
-                let check_label = if app.update_checking {
-                    &checking
-                } else {
-                    &check_for_updates
-                };
-                if theme::soft_button(ui, &palette, Some(Icon::Refresh), check_label, false)
-                    .clicked()
-                    && !app.update_checking
-                {
-                    app.actions.push(Action::CheckForUpdates);
-                }
-                if theme::soft_button(
-                    ui,
-                    &palette,
-                    Some(Icon::ExternalLink),
-                    &release_notes,
-                    false,
-                )
+            if theme::soft_button(ui, &palette, Some(Icon::Info), &keyboard_shortcuts, false)
                 .clicked()
-                {
-                    app.actions
-                        .push(Action::OpenUrl(RELEASE_NOTES_URL.to_owned()));
-                }
-                if theme::soft_button(ui, &palette, Some(Icon::Info), &keyboard_shortcuts, false)
-                    .clicked()
-                {
-                    app.actions.push(Action::ShowDialog(Dialog::Shortcuts));
-                }
-                if theme::soft_button(ui, &palette, Some(Icon::ExternalLink), &source_code, false)
-                    .clicked()
-                {
-                    ui.ctx()
-                        .open_url(egui::OpenUrl::new_tab(env!("CARGO_PKG_REPOSITORY")));
-                }
-                // fastframe is a name, so the label stays untranslated.
-                if theme::soft_button(ui, &palette, Some(Icon::ExternalLink), "fastframe", false)
-                    .clicked()
-                {
-                    app.actions.push(Action::OpenUrl(FASTFRAME_URL.to_owned()));
-                }
-            });
-            ui.add_space(14.0);
-            if widgets::credit(ui, &palette, locale) {
-                app.actions
-                    .push(Action::OpenUrl(widgets::AUTHOR_URL.to_owned()));
+            {
+                app.actions.push(Action::ShowDialog(Dialog::Shortcuts));
             }
+            ui.add_space(14.0);
+            // The MIT licence asks that the original notice travel with the app.
+            theme::text(
+                ui,
+                "Spotilite, based on Spotifast \u{00a9} Carmine Paolino (MIT licence)",
+                theme::regular(12.0),
+                palette.secondary,
+            );
         });
     }
 
@@ -2400,7 +2297,7 @@ fn eq_curve(ui: &mut egui::Ui, palette: &Palette, settings: &crate::eq::EqSettin
 
 #[cfg(test)]
 mod tests {
-    use super::{RELEASE_NOTES_URL, RowText, row_matches, section_matches};
+    use super::{RowText, row_matches, section_matches};
 
     /// macOS has a menu bar where Linux and Windows have a tray, and the
     /// start-up choices say so (#1006).
@@ -2545,97 +2442,6 @@ mod tests {
                 .any(|action| matches!(action, Action::DeleteEqPreset(name) if name == "AirPods"))
         );
         app.backend.shutdown();
-    }
-
-    /// About names fastframe, and a search for it finds the button that
-    /// opens fastframe.dev.
-    #[test]
-    fn about_links_to_fastframe() {
-        use crate::model::Action;
-        use egui::accesskit::{Action as AccessibleAction, ActionRequest, TreeId};
-        let root = std::env::temp_dir().join(format!(
-            "spotifast-about-fastframe-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .expect("clock")
-                .as_nanos()
-        ));
-        let mut app = crate::app::App::new(
-            &crate::backend::Waker::default(),
-            crate::paths::AppDirs {
-                config: root.join("config"),
-                state: root.join("state"),
-                cache: root.join("cache"),
-            },
-            crate::settings::Settings::default(),
-            crate::app::AppOptions {
-                media_controls: false,
-                restore_sign_in: false,
-                tray: false,
-                autostart: false,
-            },
-        );
-        let ctx = egui::Context::default();
-        ctx.enable_accesskit();
-        crate::theme::install(&ctx);
-        ctx.data_mut(|data| {
-            data.insert_temp(
-                egui::Id::unique(super::SETTINGS_FILTER_ID),
-                "fastframe".to_owned(),
-            );
-        });
-        let frame = |app: &mut crate::app::App, events| {
-            app.actions.clear();
-            let mut output = ctx.run_ui(
-                egui::RawInput {
-                    screen_rect: Some(egui::Rect::from_min_size(
-                        egui::Pos2::ZERO,
-                        egui::vec2(800.0, 800.0),
-                    )),
-                    events,
-                    ..Default::default()
-                },
-                |ui| super::show(app, ui),
-            );
-            output.textures_delta.clear();
-            output.platform_output.accesskit_update.unwrap()
-        };
-        frame(&mut app, vec![]);
-        let tree = frame(&mut app, vec![]);
-        let (id, _) = tree
-            .nodes
-            .iter()
-            .find(|(_, node)| node.label() == Some("fastframe"))
-            .expect("a fastframe button in About");
-        frame(
-            &mut app,
-            vec![egui::Event::AccessKitActionRequest(ActionRequest {
-                target_tree: TreeId::ROOT,
-                target_node: *id,
-                action: AccessibleAction::Click,
-                data: None,
-            })],
-        );
-        assert!(
-            app.actions.iter().any(
-                |action| matches!(action, Action::OpenUrl(url) if url == "https://fastframe.dev")
-            ),
-            "{:?}",
-            app.actions
-        );
-        app.backend.shutdown();
-    }
-
-    #[test]
-    fn release_notes_open_the_running_version_release_page() {
-        assert_eq!(
-            RELEASE_NOTES_URL,
-            format!(
-                "https://github.com/crmne/spotifast/releases/tag/v{}",
-                env!("CARGO_PKG_VERSION")
-            )
-        );
     }
 
     #[test]

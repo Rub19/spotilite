@@ -81,6 +81,125 @@ fn blend(from: egui::Color32, to: egui::Color32, t: f32) -> egui::Color32 {
     egui::Color32::from(egui::Rgba::from(from) * (1.0 - t) + egui::Rgba::from(to) * t)
 }
 
+/// How much of line `index` has been sung at `position_ms`: 0 at its start,
+/// 1 a little before the next line starts (or the song ends), so the fill
+/// finishes just ahead of the words that follow.
+fn sung_fraction(
+    lyrics: &crate::lyrics::Lyrics,
+    index: usize,
+    position_ms: u32,
+    duration_ms: u32,
+) -> f32 {
+    let Some(start) = lyrics.lines.get(index).and_then(|line| line.at_ms) else {
+        return 1.0;
+    };
+    let end = lyrics.lines[index + 1..]
+        .iter()
+        .find_map(|line| line.at_ms)
+        .unwrap_or(duration_ms.max(start + 1));
+    let span = end.saturating_sub(start).max(1) as f32 * 0.9;
+    (position_ms.saturating_sub(start) as f32 / span).clamp(0.0, 1.0)
+}
+
+/// How many characters of `text` are lit `fraction` of the way through its
+/// line, paced syllable by syllable: each syllable takes the same time, so
+/// a long word lingers and spaces and punctuation pass at once. Lyrics only
+/// time their lines, so the syllables are estimated from vowel groups (one
+/// per character in CJK scripts).
+fn syllable_paced(text: &str, fraction: f32) -> f32 {
+    fn is_vowel(c: char) -> bool {
+        c.to_lowercase()
+            .any(|c| "aeiouy\u{e0}\u{e2}\u{e4}\u{e9}\u{e8}\u{ea}\u{eb}\u{ee}\u{ef}\u{f4}\u{f6}\u{f9}\u{fb}\u{fc}\u{153}\u{e6}\u{ed}\u{f3}\u{fa}\u{e1}".contains(c))
+    }
+    let mut weights = Vec::new();
+    for word in text.split_inclusive(char::is_whitespace) {
+        let letters = word.chars().filter(|c| c.is_alphanumeric()).count();
+        let wide = word.chars().filter(|&c| c > '\u{2e80}' && c.is_alphanumeric()).count();
+        let mut syllables = 0;
+        let mut in_vowel = false;
+        for c in word.chars() {
+            let vowel = is_vowel(c);
+            if vowel && !in_vowel {
+                syllables += 1;
+            }
+            in_vowel = vowel;
+        }
+        let syllables = (syllables + wide).max(1) as f32;
+        let each = syllables / letters.max(1) as f32;
+        weights.extend(word.chars().map(|c| if c.is_alphanumeric() { each } else { 0.0 }));
+    }
+    let mut target = weights.iter().sum::<f32>() * fraction.clamp(0.0, 1.0);
+    for (index, &weight) in weights.iter().enumerate() {
+        if weight > 0.0 && target < weight {
+            return index as f32 + target / weight;
+        }
+        target -= weight;
+    }
+    weights.len() as f32
+}
+
+/// Paints the first `lit` characters of `galley` in `color` over the line
+/// already drawn at `pos`, with a soft edge where the singing is.
+// ponytail: glyphs are taken in layout order, so a right-to-left line fills
+// in visual order; follow bidi runs if that ever matters.
+fn karaoke_fill(
+    painter: &egui::Painter,
+    pos: egui::Pos2,
+    galley: &std::sync::Arc<egui::Galley>,
+    lit: f32,
+    color: Color32,
+) {
+    /// How wide the soft edge is, and its steps.
+    const EDGE: f32 = 10.0;
+    let mut seen = 0.0;
+    for row in &galley.rows {
+        let glyphs = &row.row.glyphs;
+        if glyphs.is_empty() {
+            continue;
+        }
+        let left = pos.x + row.pos.x + glyphs[0].pos.x;
+        let right = pos.x + row.rect().right();
+        let mut edge = right;
+        for glyph in glyphs {
+            let amount = (lit - seen).clamp(0.0, 1.0);
+            seen += 1.0;
+            if amount < 1.0 {
+                edge = pos.x + row.pos.x + glyph.pos.x + glyph.advance_width * amount;
+                break;
+            }
+        }
+        let rect = row.rect().translate(pos.to_vec2());
+        let paint = |from: f32, to: f32, colour: Color32| {
+            if to > from {
+                let clip = Rect::from_min_max(pos2(from, rect.top() - 4.0), pos2(to, rect.bottom() + 4.0));
+                painter
+                    .with_clip_rect(clip.intersect(painter.clip_rect()))
+                    .galley_with_override_text_color(pos, galley.clone(), colour);
+            }
+        };
+        paint(left, edge, color);
+        if edge >= right {
+            continue;
+        }
+        // The soft edge, in two steps, then the rows below wait.
+        paint(edge, (edge + EDGE * 0.5).min(right), color.gamma_multiply(0.6));
+        paint(edge + EDGE * 0.5, (edge + EDGE).min(right), color.gamma_multiply(0.3));
+        break;
+    }
+}
+
+/// A rectangle shaded from `top` to `bottom`.
+fn vertical_gradient(painter: &egui::Painter, rect: Rect, top: Color32, bottom: Color32) {
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(rect.left_top(), top);
+    mesh.colored_vertex(rect.right_top(), top);
+    mesh.colored_vertex(rect.left_bottom(), bottom);
+    mesh.colored_vertex(rect.right_bottom(), bottom);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(1, 2, 3);
+    painter.add(mesh);
+}
+
 /// What a line `grown` times its quiet size is drawn from: the size its
 /// letters are laid out at, as a multiple of the quiet size, and how far
 /// that picture is then scaled. Letters are only ever drawn at the quiet
@@ -142,6 +261,22 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
                 .inner_margin(Margin::symmetric(12, 12)),
         );
     let response = panel.show(ui, |ui| {
+        // The panel takes the colour of the cover: strongest at the top,
+        // settling into the app's own ground at the bottom.
+        let ground = ui.max_rect().expand(12.0);
+        // Without a cover colour, the app's green, muted the same way.
+        let colour = app.now_playing_tint().unwrap_or_else(|| {
+            palette.tint_from_art([palette.accent.r(), palette.accent.g(), palette.accent.b()])
+        });
+        // egui's scroll fade is in the panel's plain colour, a band over
+        // the gradient; the lines fade at the edges themselves.
+        ui.spacing_mut().scroll.fade.strength = 0.0;
+        vertical_gradient(
+            ui.painter(),
+            ground,
+            blend(palette.panel, colour, 0.55),
+            blend(palette.panel, colour, 0.12),
+        );
         let window_controls = super::window_controls_reservation(
             ui.ctx(),
             app.show_queue_panel,
@@ -294,10 +429,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
 
     let active = lyrics.active_line(now.position_ms);
     let follow = app.lyrics_following && app.lyrics_line_shown != Some(active);
-    // The line being sung is bold and in the accent colour; every other
-    // line is quiet, regular text, the same before and after it has been
-    // sung. A line takes 220 ms to light up or fade, as in omarchy-lyrics.
-    let quiet = palette.text.gamma_multiply(0.35);
+    // A line takes 220 ms to light up or fade.
     let scroll = crate::autoscroll::show(
         ui,
         "lyrics-scroll",
@@ -326,47 +458,92 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
                     is_active,
                     crate::motion::seconds(ui.ctx(), LIGHT_UP_SECONDS),
                 );
-                // Apple Music style: every line bold, the sung one full
-                // brightness and a little larger, the rest dimmed, and lines
-                // fading out at the top and bottom edges of the panel.
-                let (color, grown) = if lyrics.synced {
-                    (
-                        blend(quiet, palette.text, lit),
-                        1.0 + (SUNG_LINE_GROWTH - 1.0) * lit,
-                    )
+                // Every line bold. The sung one is full brightness, a little
+                // larger, and fills from left to right as it is sung, like
+                // karaoke. Lines dim with their distance from it, sung lines
+                // more than those to come, and fade at the panel's edges.
+                let distance = active.map(|at| index as i32 - at as i32);
+                let rest = match distance {
+                    _ if !lyrics.synced => 1.0,
+                    None => 0.55,
+                    Some(d) if d < 0 => 0.3,
+                    Some(d) => (0.6 - 0.06 * (d - 1) as f32).max(0.28),
+                };
+                let grown = if lyrics.synced {
+                    1.0 + (SUNG_LINE_GROWTH - 1.0) * lit
                 } else {
-                    (palette.text, 1.0)
+                    1.0
                 };
                 let (drawn, scale) = drawn_from(grown);
                 let wrap = ui.available_width() / SUNG_LINE_GROWTH * drawn;
                 let font = theme::bold(LINE_SIZE * drawn);
-                // A timed line with no words is the band playing on.
-                let text = if line.text.is_empty() && lyrics.synced {
-                    "\u{266a}"
-                } else {
-                    line.text.as_str()
+                // A timed line with no words is the band playing on: dots
+                // that fill while it is, a note otherwise.
+                let text = match (line.text.is_empty() && lyrics.synced, is_active) {
+                    (true, true) => "\u{2022}  \u{2022}  \u{2022}",
+                    (true, false) => "\u{266a}",
+                    _ => line.text.as_str(),
                 };
                 let sense = if lyrics.synced {
                     Sense::click()
                 } else {
                     Sense::hover()
                 };
-                let galley =
-                    crate::bidi::layout(ui.painter(), text, font, color, wrap, usize::MAX, None);
+                let galley = crate::bidi::layout(
+                    ui.painter(),
+                    text,
+                    font,
+                    palette.text,
+                    wrap,
+                    usize::MAX,
+                    None,
+                );
                 let galley = scaled(galley, scale);
                 let viewport = ui.clip_rect();
                 let center = ui.cursor().top() + galley.size().y * 0.5;
                 let edge = ((center - viewport.top()).min(viewport.bottom() - center)
                     / (LINE_SIZE * 3.0))
                     .clamp(0.0, 1.0);
-                let response = ui
-                    .scope(|ui| {
-                        ui.multiply_opacity(edge * edge * (3.0 - 2.0 * edge));
-                        ui.add(egui::Label::new(galley).sense(sense))
-                    })
-                    .inner;
+                let fade = edge * edge * (3.0 - 2.0 * edge);
+                let (rect, response) = ui.allocate_exact_size(galley.size(), sense);
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Label, true, text)
+                });
+                let hover = if response.hovered() && lyrics.synced && !is_active {
+                    0.25
+                } else {
+                    0.0
+                };
+                let rest = (rest + hover).min(1.0);
+                let painter = ui.painter();
+                let shade = |alpha: f32| palette.text.gamma_multiply(alpha * fade);
+                if is_active {
+                    let progress = sung_fraction(&lyrics, index, now.position_ms, now.duration_ms);
+                    let lit_chars = syllable_paced(text, progress);
+                    // A soft shadow lifts the sung line off the coloured ground.
+                    painter.galley_with_override_text_color(
+                        rect.min + vec2(0.0, 2.0),
+                        galley.clone(),
+                        Color32::from_black_alpha((90.0 * lit * fade) as u8),
+                    );
+                    painter.galley_with_override_text_color(
+                        rect.min,
+                        galley.clone(),
+                        shade(rest + (0.5 - rest) * lit),
+                    );
+                    karaoke_fill(painter, rect.min, &galley, lit_chars, shade(rest + (1.0 - rest) * lit));
+                } else {
+                    painter.galley_with_override_text_color(
+                        rect.min,
+                        galley.clone(),
+                        shade(rest + (1.0 - rest) * lit),
+                    );
+                }
+                if is_active && now.playing {
+                    // Smooth enough for the fill, light on the processor.
+                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
+                }
                 crate::autoscroll::row(ui, &response);
-                let rect = response.rect;
                 if is_active {
                     sung_center = Some(rect.center().y);
                     sung_height = rect.height();
@@ -1045,6 +1222,17 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
 
 #[cfg(test)]
 mod tests {
+    /// Each syllable takes the same time: "go" is one of four syllables, so
+    /// it and the space after it are lit a quarter of the way through, and
+    /// the line ends fully lit.
+    #[test]
+    fn the_fill_moves_syllable_by_syllable() {
+        assert!((super::syllable_paced("go banana", 0.25) - 3.0).abs() < 0.01);
+        assert!(super::syllable_paced("go banana", 0.5) < 7.0);
+        assert_eq!(super::syllable_paced("go banana", 1.0), 9.0);
+        assert_eq!(super::syllable_paced("", 0.5), 0.0);
+    }
+
     use super::{fullscreen_content_width, preferred_backdrop_art};
 
     /// The room past the last line is only what the centre of the line being

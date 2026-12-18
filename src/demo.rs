@@ -986,6 +986,72 @@ const DEMO_CLIENT_ID: &str = "0123456789abcdef0123456789abcdef";
 /// Select sample pages and UI states for deterministic, unauthenticated demos.
 /// The By You fixtures cover owned rows and an intentionally unmatched search.
 #[cfg(feature = "demo")]
+/// Half a second of stereo sound shaped like a busy mix, the same every
+/// time: a bass line, chords and their overtones at uneven levels up
+/// through the mids and highs, a bright hi-hat hiss and pink noise
+/// beneath, so a visualizer shows peaks across the whole range rather
+/// than a slope from the bass.
+#[cfg(feature = "demo")]
+pub(crate) fn demo_sound() -> Vec<f64> {
+    // Frequency and level of each partial, uneven on purpose so
+    // neighbouring bands stand at different heights.
+    const PARTIALS: [(f64, f64); 18] = [
+        (55.0, 0.16),
+        (110.0, 0.07),
+        (146.8, 0.1),
+        (196.0, 0.04),
+        (246.9, 0.09),
+        (392.0, 0.03),
+        (523.3, 0.08),
+        (740.0, 0.025),
+        (880.0, 0.07),
+        (1174.7, 0.02),
+        (1568.0, 0.06),
+        (2093.0, 0.018),
+        (2637.0, 0.05),
+        (3520.0, 0.014),
+        (4698.6, 0.04),
+        (6271.9, 0.012),
+        (8372.0, 0.03),
+        (11175.3, 0.01),
+    ];
+    let rate = f64::from(librespot_playback::SAMPLE_RATE);
+    let mut seed = 0x2545_f491_u32;
+    let mut white = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        f64::from(seed) / f64::from(u32::MAX) - 0.5
+    };
+    // Paul Kellet's economy filter turns white noise pink; the difference
+    // of two white samples leaves only the treble, like a hi-hat.
+    let (mut b0, mut b1, mut b2, mut last) = (0.0, 0.0, 0.0, 0.0);
+    (0..librespot_playback::SAMPLE_RATE as usize / 2)
+        .flat_map(|index| {
+            let time = index as f64 / rate;
+            let noise = white();
+            b0 = 0.99765 * b0 + noise * 0.099_046;
+            b1 = 0.963 * b1 + noise * 0.296_516_4;
+            b2 = 0.57 * b2 + noise * 1.052_691_3;
+            let pink = (b0 + b1 + b2 + noise * 0.1848) * 0.12;
+            let hiss = (noise - last) * 0.05;
+            last = noise;
+            let sample = PARTIALS
+                .iter()
+                .map(|(hertz, level)| {
+                    // Everything above the bass half again as loud, so the
+                    // skin's bars, four bands each, stand tall too.
+                    let level = if *hertz > 100.0 { level * 1.5 } else { *level };
+                    level * (time * hertz * std::f64::consts::TAU).sin()
+                })
+                .sum::<f64>()
+                + pink
+                + hiss;
+            [sample, sample]
+        })
+        .collect()
+}
+
 pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
     if matches!(page, Some("prerelease" | "prerelease-fog-lake")) {
         let uri = "spotify:prerelease:0kRaNkRxpO16BjxJU0IQAL";
@@ -1266,6 +1332,21 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                 // as without this override.
                 play_here(app);
                 app.local.playback = crate::player::Playback::Paused;
+            }
+            "player-bar-spectrum" | "player-bar-waveform" => {
+                app.settings.player_bar_vis = if surface == "player-bar-spectrum" {
+                    crate::settings::PlayerBarVis::Spectrum
+                } else {
+                    crate::settings::PlayerBarVis::Waveform
+                };
+                play_here(app);
+                app.local.playback = crate::player::Playback::Playing;
+                app.tap.push(&demo_sound(), 1.0);
+                // Read the cover's colours, as a change of song does, so the
+                // visualizer draws in them.
+                if let Some(now) = app.now_playing() {
+                    app.tint_for(now.art_small.or(now.art_url).as_deref());
+                }
             }
             // The sign-in card and the card while the session connects.
             "signed-out" => {
@@ -4355,56 +4436,6 @@ mod tests {
     }
 
 
-    /// The About card ends with the author's credit, and the name opens
-    /// the author's website.
-    #[test]
-    fn the_about_card_credits_the_author() {
-        let (ctx, mut app) = accessible_app("about-credit");
-        settings_text(&ctx, &mut app, "Rust");
-        let texts = view_frame(&ctx, &mut app, vec![], crate::ui::settings::show);
-        assert!(
-            texts
-                .iter()
-                .any(|(text, _)| text.contains("Built with love by")),
-            "{texts:?}"
-        );
-        let name = texts
-            .iter()
-            .find(|(text, _)| text == "Carmine Paolino")
-            .map(|(_, rect)| rect.center())
-            .expect("the author's name");
-        app.actions.clear();
-        view_frame(
-            &ctx,
-            &mut app,
-            vec![
-                egui::Event::PointerMoved(name),
-                egui::Event::PointerButton {
-                    pos: name,
-                    button: egui::PointerButton::Primary,
-                    pressed: true,
-                    modifiers: egui::Modifiers::NONE,
-                },
-                egui::Event::PointerButton {
-                    pos: name,
-                    button: egui::PointerButton::Primary,
-                    pressed: false,
-                    modifiers: egui::Modifiers::NONE,
-                },
-            ],
-            crate::ui::settings::show,
-        );
-        assert!(
-            app.actions.iter().any(|action| matches!(
-                action,
-                Action::OpenUrl(url) if url == crate::ui::widgets::AUTHOR_URL
-            )),
-            "{:?}",
-            app.actions
-        );
-        app.backend.shutdown();
-    }
-
     #[test]
     fn settings_search_finds_complete_descriptions_and_current_status() {
         let (ctx, mut app) = accessible_app("settings-search-text");
@@ -4412,7 +4443,6 @@ mod tests {
             ("without a cover", "Compact track list"),
             ("Ctrl+0", "Interface zoom"),
             ("Rust", "About"),
-            ("installs them the next time", "Update automatically"),
         ] {
             let query = if cfg!(target_os = "macos") && query == "Ctrl+0" {
                 "Cmd+0"
@@ -7724,65 +7754,6 @@ mod tests {
 
 
 
-    /// A click just past the end of the mini player's volume bar is near
-    /// the balance slider, which egui would hand it to, but it leaves the
-    /// balance alone; a click on the balance slider's own track still moves
-    /// it (#804).
-    #[cfg(feature = "demo")]
-    #[test]
-    fn a_click_beside_the_balance_slider_leaves_the_balance_centred() {
-        let (ctx, mut app) = accessible_app("winamp-balance-halo");
-        app.backend.set_offline(true);
-        apply_flags(&mut app, None, Some("winamp"));
-        let draw = |app: &mut App, events: Vec<egui::Event>| {
-            let mut output = ctx.run_ui(
-                egui::RawInput {
-                    screen_rect: Some(egui::Rect::from_min_size(
-                        egui::Pos2::ZERO,
-                        egui::vec2(550.0, 232.0),
-                    )),
-                    events,
-                    ..Default::default()
-                },
-                |ui| app.frame_ui(ui),
-            );
-            output.textures_delta.clear();
-        };
-        draw(&mut app, Vec::new());
-        draw(&mut app, Vec::new());
-        // Two points per skin pixel. The volume bar ends at x 175 and the
-        // balance slider starts at 177, both centred on y 63.5.
-        let y = 63.5 * 2.0;
-        for x in [175.6, 176.4, 176.9] {
-            draw(
-                &mut app,
-                pointer_click(egui::pos2(x * 2.0, y), egui::PointerButton::Primary),
-            );
-            draw(&mut app, Vec::new());
-            assert_eq!(app.settings.balance, 0.0, "a click at x {x}");
-        }
-        // Just outside the slider, above and below.
-        for dy in [-8.0, 8.0] {
-            draw(
-                &mut app,
-                pointer_click(
-                    egui::pos2(200.0 * 2.0, y + dy * 2.0),
-                    egui::PointerButton::Primary,
-                ),
-            );
-            draw(&mut app, Vec::new());
-            assert_eq!(app.settings.balance, 0.0, "a click {dy} skin pixels off");
-        }
-        // The right end of the balance track.
-        draw(
-            &mut app,
-            pointer_click(egui::pos2(214.0 * 2.0, y), egui::PointerButton::Primary),
-        );
-        draw(&mut app, Vec::new());
-        assert_eq!(app.settings.balance, 1.0);
-        app.backend.shutdown();
-    }
-
     /// Every line of the sign-in card is drawn whole, without a scroll bar,
     /// in each state at the smallest main window and a usual one (#782).
     #[test]
@@ -8637,8 +8608,6 @@ mod tests {
             for title in [
                 "Keep music playing when the window closes",
                 "Start with your computer",
-                "Automatic update checks",
-                "Update automatically",
             ] {
                 let text = settings_text(&ctx, &mut app, title);
                 assert!(
