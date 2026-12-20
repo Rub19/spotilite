@@ -4385,3 +4385,27 @@ msgstr ""
 "ce PC ou cette machine virtuelle n’en fournit pas. Installez le pilote "
 "graphique ou activez l’accélération GPU de la machine virtuelle. Ouvrir "
 "{url} pour en savoir plus ?"
+
+msgid "Sleep timer"
+msgstr "Minuteur de sommeil"
+
+msgid "Pauses in {minutes} min"
+msgstr "Pause dans {minutes} min"
+
+msgid "Pauses at the end of this song"
+msgstr "Pause à la fin de ce titre"
+
+msgid "{minutes} minutes"
+msgstr "{minutes} minutes"
+
+msgid "End of this song"
+msgstr "Fin de ce titre"
+
+msgid "Turn off timer"
+msgstr "Désactiver le minuteur"
+
+msgid "Larger lyrics"
+msgstr "Paroles plus grandes"
+
+msgid "Smaller lyrics"
+msgstr "Paroles plus petites"

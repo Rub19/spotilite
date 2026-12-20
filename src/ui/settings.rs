@@ -1158,7 +1158,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let custom_titlebar = gettext(locale, "Custom title bar");
     let show_custom_titlebar = cfg!(target_os = "linux") || app.windows_controls_visible();
     let player_bar_vis = gettext(locale, "Player bar visualizer");
-    let player_bar_vis_click = gettext(locale, "Click player bar to change visualizer");
     // Follow system's own light and dark palettes. Omarchy's palette already
     // follows the desktop, so they are offered only without it.
     let show_pair = app.settings.custom_theme.is_none()
@@ -1262,10 +1261,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             ),
         ),
         RowText::new(
-            player_bar_vis_click.clone(),
-            gettext(locale, "Allow clicks on empty player bar space to cycle the visualizer."),
-        ),
-        RowText::new(
             gettext(locale, "Frame rate"),
             gettext(
                 locale,
@@ -1275,7 +1270,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         pair_row(fastframe_theme::Base::Light),
         pair_row(fastframe_theme::Base::Dark),
     ];
-    for index in [8, 9, 10] {
+    for index in [8, 9] {
         appearance_rows[index].available &= visualizers;
     }
     if section_matches(&needle, &appearance, &appearance_rows) {
@@ -1380,8 +1375,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 },
             );
             for (row, base) in [
-                (&appearance_rows[11], fastframe_theme::Base::Light),
-                (&appearance_rows[12], fastframe_theme::Base::Dark),
+                (&appearance_rows[10], fastframe_theme::Base::Light),
+                (&appearance_rows[11], fastframe_theme::Base::Dark),
             ] {
                 filtered_row(ui, &palette, &needle, &appearance, row, |ui| {
                     pair_picker(app, ui, base, &row.title);
@@ -1475,25 +1470,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 &needle,
                 &appearance,
                 &appearance_rows[9],
-                |ui| {
-                    if widgets::switch(
-                        ui,
-                        &palette,
-                        &player_bar_vis_click,
-                        &mut app.settings.player_bar_vis_click,
-                    )
-                    .changed()
-                    {
-                        changed = true;
-                    }
-                },
-            );
-            filtered_row(
-                ui,
-                &palette,
-                &needle,
-                &appearance,
-                &appearance_rows[10],
                 |ui| {
                     if let Some(rate) = frame_rate_dial(
                         ui,

@@ -1210,6 +1210,9 @@ pub enum Action {
     PreviewVolume(u8),
     VolumeBy(i8),
     ToggleMute,
+    /// Pauses after this many minutes, at the end of the song playing
+    /// (`Some(0)`), or never (`None`).
+    SetSleepTimer(Option<u32>),
     ToggleShuffle,
     CycleRepeat,
     SetShuffle(bool),
@@ -1452,8 +1455,6 @@ pub enum Action {
     /// Stop playing local files.
     ForgetLocalFilesFolder,
     OpenLocalFilesFolder,
-    /// A click on the player bar's empty space: spectrum, waveform, off.
-    CyclePlayerBarVis,
     /// Switch the equalizer's effect on the sound on or off.
     ToggleEq,
     SetEqBand(usize, f32),

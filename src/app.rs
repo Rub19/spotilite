@@ -761,6 +761,8 @@ pub struct App {
     /// Whether the panel follows the current line. Manual scrolling disables
     /// it until Follow is used or the track changes.
     pub lyrics_following: bool,
+    /// When playback pauses by itself, if the sleep timer is set.
+    pub sleep: Option<Sleep>,
     /// The line the panel last positioned itself for (`Some(None)` before
     /// the first line), so it moves once per change; `None` until it has
     /// positioned itself at all for this track.
@@ -1496,6 +1498,7 @@ impl App {
             lyrics_retry_at: None,
             lyrics: Loadable::NotLoaded,
             lyrics_following: true,
+            sleep: None,
             lyrics_line_shown: None,
             show_devices: false,
             toasts: Vec::new(),
@@ -4726,7 +4729,29 @@ impl App {
     /// Personal fork: never pull upstream releases over this build, by hand or on a timer.
     fn check_for_updates(&mut self, _manual: bool) {}
 
+    /// Pauses once the sleep timer is due. Runs with every pass, which
+    /// comes four times a second while something plays.
+    // ponytail: "end of the song" notices the next song once it has begun,
+    // so up to a pass of it plays; Spotify offers no stop-after-this-song.
+    fn check_sleep(&mut self, now: Instant) {
+        let Some(sleep) = &self.sleep else {
+            return;
+        };
+        let playing = self.now_playing();
+        let due = match sleep {
+            Sleep::At(at) => now >= *at,
+            Sleep::AfterSong(uri) => playing.as_ref().is_some_and(|song| &song.uri != uri),
+        };
+        if due {
+            self.sleep = None;
+            if playing.is_some_and(|song| song.playing) {
+                self.actions.push(Action::TogglePlay);
+            }
+        }
+    }
+
     fn tick(&mut self, ctx: &egui::Context) {
+        self.check_sleep(Instant::now());
         self.poll_custom_themes(ctx);
         self.retry_soloist_when_due(ctx);
         self.apply_soloist_prefs_when_due(ctx);
@@ -12828,6 +12853,15 @@ impl App {
                     self.set_volume(next, true);
                 }
             }
+            Action::SetSleepTimer(choice) => {
+                self.sleep = match choice {
+                    None => None,
+                    Some(0) => self.now_playing().map(|now| Sleep::AfterSong(now.uri)),
+                    Some(minutes) => Some(Sleep::At(
+                        Instant::now() + Duration::from_secs(u64::from(minutes) * 60),
+                    )),
+                };
+            }
             Action::ToggleMute => {
                 if !self.can_set_volume() {
                     return;
@@ -13982,10 +14016,6 @@ impl App {
             // The same request the window's own close button makes, so the
             // close-to-tray setting decides what follows.
             Action::CloseWindow => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
-            Action::CyclePlayerBarVis => {
-                self.settings.player_bar_vis = self.settings.player_bar_vis.next();
-                self.settings_dirty = true;
-            }
             Action::ChooseLocalFilesFolder => self.backend.choose_local_files_folder(),
             Action::ForgetLocalFilesFolder => self.set_local_files_folder(None),
             Action::OpenLocalFilesFolder => {
@@ -29874,6 +29904,20 @@ mod tests {
         assert!(!app.devices_failed);
     }
 
+    /// The sleep timer waits for its time, then clears itself; with
+    /// nothing playing it has nothing to pause.
+    #[test]
+    fn the_sleep_timer_clears_once_due() {
+        let mut app = headless_app();
+        let now = Instant::now();
+        app.sleep = Some(Sleep::At(now + Duration::from_secs(60)));
+        app.check_sleep(now);
+        assert!(app.sleep.is_some(), "not yet due");
+        app.check_sleep(now + Duration::from_secs(61));
+        assert_eq!(app.sleep, None);
+        assert!(!app.actions.iter().any(|action| matches!(action, Action::TogglePlay)));
+    }
+
     #[test]
     fn identical_error_toasts_are_collapsed() {
         let mut app = headless_app();
@@ -37460,4 +37504,12 @@ mod tests {
             widgets::sanitize_error_message("500 Internal Server Error", Locale::English);
         assert_eq!(server_err.as_ref(), "500 Internal Server Error");
     }
+}
+
+/// When the sleep timer pauses playback.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Sleep {
+    At(Instant),
+    /// Once a song other than this one plays.
+    AfterSong(String),
 }

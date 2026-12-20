@@ -317,6 +317,23 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
                 {
                     app.actions.push(Action::SetLyricsFullscreen(true));
                 }
+                // The size buttons give way in a narrow panel, so the title and
+                // Follow keep their row.
+                let sizes = if ui.available_width() > 190.0 { 2 } else { 0 };
+                for (icon, step, tip) in [
+                    (Icon::Plus, 0.1, gettext(app.locale, "Larger lyrics")),
+                    (Icon::Minus, -0.1, gettext(app.locale, "Smaller lyrics")),
+                ]
+                .into_iter()
+                .take(sizes)
+                {
+                    if theme::icon_button(ui, icon, 16.0, palette.secondary, palette.text, &tip)
+                        .clicked()
+                    {
+                        app.settings.lyrics_scale = (app.settings.lyrics_scale + step).clamp(0.7, 1.6);
+                        app.actions.push(Action::SettingsChanged);
+                    }
+                }
                 let loaded = matches!(&app.lyrics, Loadable::Loaded(Some(_)));
                 if loaded
                     && !app.lyrics_following
@@ -476,7 +493,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
                 };
                 let (drawn, scale) = drawn_from(grown);
                 let wrap = ui.available_width() / SUNG_LINE_GROWTH * drawn;
-                let font = theme::bold(LINE_SIZE * drawn);
+                let font = theme::bold(LINE_SIZE * app.settings.lyrics_scale * drawn);
                 // A timed line with no words is the band playing on: dots
                 // that fill while it is, a note otherwise.
                 let text = match (line.text.is_empty() && lyrics.synced, is_active) {
@@ -502,7 +519,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
                 let viewport = ui.clip_rect();
                 let center = ui.cursor().top() + galley.size().y * 0.5;
                 let edge = ((center - viewport.top()).min(viewport.bottom() - center)
-                    / (LINE_SIZE * 3.0))
+                    / (LINE_SIZE * app.settings.lyrics_scale * 3.0))
                     .clamp(0.0, 1.0);
                 let fade = edge * edge * (3.0 - 2.0 * edge);
                 let (rect, response) = ui.allocate_exact_size(galley.size(), sense);
@@ -1077,15 +1094,10 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
     let following = app.lyrics_following && !manual_scroll;
     let follow = following && app.lyrics_line_shown != Some(active);
     let animation = crate::motion::scroll(ui.ctx(), 0.45);
-    let size = (ui.available_width() * 0.046).clamp(28.0, 42.0);
-    // The line being sung takes the theme's accent, though the view is
-    // always dark, and grows; each line wraps
-    // for its full size all along, so growing can't rewrap its words.
-    // A line takes 300 ms to light up or fade.
-    // A moving picture asks more of the quiet lines than a still one.
-    let quiet = palette
-        .text
-        .gamma_multiply(0.42);
+    let size = (ui.available_width() * 0.046).clamp(28.0, 42.0) * app.settings.lyrics_scale;
+    // The line being sung grows and fills with white as it is sung; each
+    // line wraps for its full size all along, so growing can't rewrap its
+    // words. A line takes 300 ms to light up or fade.
     ui.spacing_mut().scroll.fade.strength = 0.0;
     egui::ScrollArea::vertical()
         .id_salt(("fullscreen-lyrics-scroll", &now.uri))
@@ -1120,11 +1132,6 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
                     is_active,
                     crate::motion::seconds(ui.ctx(), 0.3),
                 );
-                let color = if lyrics.synced {
-                    blend(quiet, app.palette.accent, lit)
-                } else {
-                    palette.text
-                };
                 let grown = if lyrics.synced {
                     1.0 + (SUNG_LINE_GROWTH - 1.0) * lit
                 } else {
@@ -1144,20 +1151,56 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
                 // Untimed words have nowhere to jump to, but a click on them
                 // is still on a line, so it must not reach the backdrop.
                 let sense = Sense::click();
-                let galley =
-                    crate::bidi::layout(ui.painter(), text, font, color, wrap, usize::MAX, None);
+                let galley = crate::bidi::layout(
+                    ui.painter(),
+                    text,
+                    font,
+                    palette.text,
+                    wrap,
+                    usize::MAX,
+                    None,
+                );
                 let galley = scaled(galley, scale);
                 let center = ui.cursor().top() + galley.size().y * 0.5;
                 let edge = ((center - viewport.top()).min(viewport.bottom() - center)
                     / (size * 2.0))
                     .clamp(0.0, 1.0);
-                let response = ui
-                    .scope(|ui| {
-                        ui.multiply_opacity(edge * edge * (3.0 - 2.0 * edge));
-                        ui.add(egui::Label::new(galley).sense(sense))
-                    })
-                    .inner;
-                let rect = response.rect;
+                let fade = edge * edge * (3.0 - 2.0 * edge);
+                let (rect, response) = ui.allocate_exact_size(galley.size(), sense);
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Label, true, text)
+                });
+                let painter = ui.painter();
+                if lyrics.synced {
+                    // Quiet lines, then the sung one filling syllable by
+                    // syllable in white, as in the side panel.
+                    let quiet_alpha = 0.42;
+                    painter.galley_with_override_text_color(
+                        rect.min,
+                        galley.clone(),
+                        palette.text.gamma_multiply((quiet_alpha + (0.55 - quiet_alpha) * lit) * fade),
+                    );
+                    if is_active {
+                        let progress =
+                            sung_fraction(&lyrics, index, now.position_ms, now.duration_ms);
+                        karaoke_fill(
+                            painter,
+                            rect.min,
+                            &galley,
+                            syllable_paced(text, progress),
+                            palette.text.gamma_multiply(fade * lit.max(0.4)),
+                        );
+                        if now.playing {
+                            ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
+                        }
+                    }
+                } else {
+                    painter.galley_with_override_text_color(
+                        rect.min,
+                        galley.clone(),
+                        palette.text.gamma_multiply(fade),
+                    );
+                }
                 if is_active {
                     sung_center = Some(rect.center().y);
                     sung_height = rect.height();

@@ -983,9 +983,6 @@ fn play_here(app: &mut App) {
 const DEMO_CLIENT_ID: &str = "0123456789abcdef0123456789abcdef";
 
 
-/// Select sample pages and UI states for deterministic, unauthenticated demos.
-/// The By You fixtures cover owned rows and an intentionally unmatched search.
-#[cfg(feature = "demo")]
 /// Half a second of stereo sound shaped like a busy mix, the same every
 /// time: a bass line, chords and their overtones at uneven levels up
 /// through the mids and highs, a bright hi-hat hiss and pink noise
@@ -1052,6 +1049,9 @@ pub(crate) fn demo_sound() -> Vec<f64> {
         .collect()
 }
 
+/// Select sample pages and UI states for deterministic, unauthenticated demos.
+/// The By You fixtures cover owned rows and an intentionally unmatched search.
+#[cfg(feature = "demo")]
 pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
     if matches!(page, Some("prerelease" | "prerelease-fog-lake")) {
         let uri = "spotify:prerelease:0kRaNkRxpO16BjxJU0IQAL";
@@ -5824,66 +5824,6 @@ mod tests {
         view_frame(ctx, app, events, crate::ui::search::show)
     }
 
-    /// Beside an artist line shorter than the title, the player bar's empty
-    /// space is the visualizer's control (#979), and the words keep their
-    /// links.
-    #[test]
-    fn a_click_beside_the_playing_artist_changes_the_visualizer() {
-        use crate::player::{LocalState, LocalTrack, Playback};
-
-        let (ctx, mut app) = accessible_app("player-bar-beside-artist");
-        app.settings.player_bar_vis_click = true;
-        app.local = LocalState {
-            playback: Playback::Playing,
-            track: Some(LocalTrack {
-                uri: "spotify:track:long".into(),
-                title: "A song with a rather long title".into(),
-                artists: vec![ArtistRef {
-                    id: Some("short".into()),
-                    name: "Abba".into(),
-                    uri: Some("spotify:artist:short".into()),
-                }],
-                duration_ms: 200_000,
-                ..LocalTrack::default()
-            }),
-            ..LocalState::default()
-        };
-        let view = crate::ui::player_bar::show;
-        view_frame(&ctx, &mut app, vec![], view);
-        let text = view_frame(&ctx, &mut app, vec![], view);
-        let rect = |label: &str| text.iter().find(|(text, _)| text == label).unwrap().1;
-        let title = rect("A song with a rather long title");
-        let artist = rect("Abba");
-        assert!(title.right() > artist.right() + 40.0);
-
-        app.actions.clear();
-        let beside = egui::pos2((artist.right() + title.right()) / 2.0, artist.center().y);
-        view_frame(
-            &ctx,
-            &mut app,
-            pointer_click(beside, egui::PointerButton::Primary),
-            view,
-        );
-        assert!(
-            matches!(app.actions.as_slice(), [Action::CyclePlayerBarVis]),
-            "{:?}",
-            app.actions
-        );
-
-        app.actions.clear();
-        view_frame(
-            &ctx,
-            &mut app,
-            pointer_click(artist.center(), egui::PointerButton::Primary),
-            view,
-        );
-        assert!(
-            matches!(app.actions.as_slice(), [Action::Open(Page::Artist(id))] if id == "short"),
-            "{:?}",
-            app.actions
-        );
-        app.backend.shutdown();
-    }
 
     #[test]
     fn playing_artist_links_work_before_web_metadata_and_after_focus_returns() {
@@ -6260,116 +6200,10 @@ mod tests {
     /// A click on the player bar's empty space moves the visualizer to its
     /// next mode, and a click on a control does not.
     #[cfg(feature = "demo")]
-    #[test]
-    fn clicking_the_player_bars_empty_space_cycles_the_visualizer() {
-        let (ctx, mut app) = accessible_app("player-bar-cycle");
-        let draw = |app: &mut App, events: Vec<egui::Event>| {
-            let mut output = ctx.run_ui(
-                egui::RawInput {
-                    screen_rect: Some(egui::Rect::from_min_size(
-                        egui::Pos2::ZERO,
-                        egui::vec2(1280.0, 800.0),
-                    )),
-                    events,
-                    ..Default::default()
-                },
-                |ui| crate::ui::player_bar::show(app, ui),
-            );
-            output.textures_delta.clear();
-        };
-        draw(&mut app, vec![]);
-        // The margin at the bar's left edge, beside the cover.
-        let empty = egui::pos2(6.0, 796.0);
-        draw(&mut app, pointer_click(empty, egui::PointerButton::Primary));
-        assert!(
-            app.actions
-                .iter()
-                .any(|action| matches!(action, Action::CyclePlayerBarVis))
-        );
-
-        app.actions.clear();
-        app.settings.player_bar_vis_click = false;
-        draw(&mut app, pointer_click(empty, egui::PointerButton::Primary));
-        assert!(
-            !app.actions
-                .iter()
-                .any(|action| matches!(action, Action::CyclePlayerBarVis))
-        );
-        app.settings.player_bar_vis_click = true;
-
-        // The play button, in the middle of the bar, is still the play button.
-        app.actions.clear();
-        let play = egui::pos2(640.0, 800.0 - crate::theme::PLAYER_BAR_HEIGHT / 2.0 - 10.0);
-        draw(&mut app, pointer_click(play, egui::PointerButton::Primary));
-        assert!(
-            !app.actions
-                .iter()
-                .any(|action| matches!(action, Action::CyclePlayerBarVis)),
-            "{:?}",
-            app.actions
-        );
-        app.backend.shutdown();
-    }
 
     /// The empty space's tooltip belongs to the empty space: once shown, it
     /// closes when the pointer moves onto a control drawn over the bar.
     #[cfg(feature = "demo")]
-    #[test]
-    fn the_visualizer_tooltip_stays_off_the_player_bar_controls() {
-        let (ctx, mut app) = accessible_app("player-bar-tooltip");
-        ctx.global_style_mut(|style| style.interaction.tooltip_delay = 0.0);
-        let mut time = 0.0;
-        let mut draw = |app: &mut App, pos: egui::Pos2| {
-            time += 1.0;
-            let mut output = ctx.run_ui(
-                egui::RawInput {
-                    screen_rect: Some(egui::Rect::from_min_size(
-                        egui::Pos2::ZERO,
-                        egui::vec2(1280.0, 800.0),
-                    )),
-                    time: Some(time),
-                    events: vec![egui::Event::PointerMoved(pos)],
-                    ..Default::default()
-                },
-                |ui| crate::ui::player_bar::show(app, ui),
-            );
-            output.textures_delta.clear();
-            fn texts(shape: &egui::epaint::Shape, found: &mut Vec<String>) {
-                match shape {
-                    egui::epaint::Shape::Text(text) => found.push(text.galley.job.text.clone()),
-                    egui::epaint::Shape::Vec(shapes) => {
-                        shapes.iter().for_each(|shape| texts(shape, found));
-                    }
-                    _ => {}
-                }
-            }
-            let mut found = Vec::new();
-            output
-                .shapes
-                .iter()
-                .for_each(|clipped| texts(&clipped.shape, &mut found));
-            found
-        };
-        let tip = "Click to change the visualizer";
-
-        // #given the tooltip shown over the empty margin beside the cover
-        let empty = egui::pos2(6.0, 796.0);
-        for _ in 0..3 {
-            draw(&mut app, empty);
-        }
-        assert!(draw(&mut app, empty).iter().any(|text| text == tip));
-
-        // #when the pointer moves onto the play button
-        let play = egui::pos2(640.0, 800.0 - crate::theme::PLAYER_BAR_HEIGHT / 2.0 - 10.0);
-        for _ in 0..3 {
-            draw(&mut app, play);
-        }
-
-        // #then the tooltip is gone
-        let shown = draw(&mut app, play);
-        assert!(!shown.iter().any(|text| text == tip), "{shown:?}");
-        app.backend.shutdown();
-    }
 
     /// Hovering the player bar's play button with a custom dark theme fills
     /// it in the theme's text colour, never a hard-coded white (#1426).
@@ -8522,7 +8356,8 @@ mod tests {
         app.lyrics = Loadable::Loaded(Some(sample_lyrics()));
         app.lyrics_following = false;
         // Light differs from the dark palette this view is always drawn in.
-        let accent = crate::theme::Palette::light().accent;
+        // Full screen lyrics are always dark.
+        let text = crate::theme::Palette::dark().text;
         ctx.set_theme(egui::Theme::Light);
         let mut sizes = Vec::new();
         let mut sung = None;
@@ -8563,7 +8398,9 @@ mod tests {
         }
         app.backend.shutdown();
         assert_eq!(sizes[0], sizes[1], "highlighting must not rewrap a line");
-        assert_eq!(sung, Some(accent), "the sung line takes the theme's accent");
+        // The line is laid out in the text colour; the sung part is painted
+        // over it, syllable by syllable.
+        assert_eq!(sung, Some(text), "the sung line is laid out in the text colour");
     }
 
     #[test]

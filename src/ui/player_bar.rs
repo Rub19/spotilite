@@ -64,30 +64,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             if visualizer(app, ui, behind, now.as_ref()) {
                 theme::visualiser_frame(ui.ctx(), app.visualiser_fps());
             }
-            // Its empty space is the visualizer's control, as Winamp's
-            // visualizer was: a click moves to the next mode. The controls
-            // drawn after it take their own clicks.
-            if app.settings.player_bar_vis_click && app.visualizers_available() {
-                let empty = ui.interact(
-                    behind,
-                    ui.scope_id().with("player-bar-visualizer"),
-                    Sense::click(),
-                );
-                // An open tooltip stays while the pointer is inside its widget's
-                // rect, and this one spans the bar: offer it only while the empty
-                // space itself is hovered, not the controls over it.
-                let empty = if empty.hovered() {
-                    empty.on_hover_text_at_pointer(gettext(
-                        app.locale,
-                        "Click to change the visualizer",
-                    ))
-                } else {
-                    empty
-                };
-                if empty.clicked() {
-                    app.actions.push(Action::CyclePlayerBarVis);
-                }
-            }
             ui.painter().hline(
                 rect.x_range(),
                 rect.top() + 0.5,
@@ -969,6 +945,50 @@ fn full_screen_button_fits(room: f32) -> bool {
     room >= EXTRAS_WIDTH + 18.0 + theme::ICON_BUTTON_PAD + 6.0 + TRANSPORT_GAP
 }
 
+/// The sleep timer: a moon, lit while set, whose menu sets or clears it.
+fn sleep_button(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    let left = match &app.sleep {
+        Some(crate::app::Sleep::At(at)) => {
+            let minutes = at.saturating_duration_since(std::time::Instant::now()).as_secs().div_ceil(60);
+            gettext(app.locale, "Pauses in {minutes} min").replace("{minutes}", &minutes.to_string())
+        }
+        Some(crate::app::Sleep::AfterSong(_)) => gettext(app.locale, "Pauses at the end of this song").into_owned(),
+        None => gettext(app.locale, "Sleep timer").into_owned(),
+    };
+    let button = theme::icon_button(
+        ui,
+        Icon::Moon,
+        18.0,
+        if app.sleep.is_some() {
+            palette.accent
+        } else {
+            palette.secondary
+        },
+        palette.text,
+        &left,
+    );
+    fastframe_ui::Menu::new()
+        .placement(fastframe_ui::PopoverPlacement::TopEnd)
+        .show(&button, |menu| {
+            for minutes in [15, 30, 45, 60, 90] {
+                let label = gettext(app.locale, "{minutes} minutes").replace("{minutes}", &minutes.to_string());
+                if super::widgets::menu_item(menu, &palette, None, &label) {
+                    app.actions.push(Action::SetSleepTimer(Some(minutes)));
+                }
+            }
+            if super::widgets::menu_item(menu, &palette, None, &gettext(app.locale, "End of this song")) {
+                app.actions.push(Action::SetSleepTimer(Some(0)));
+            }
+            if app.sleep.is_some() {
+                super::widgets::menu_separator(menu, &palette);
+                if super::widgets::menu_item(menu, &palette, Some(Icon::X), &gettext(app.locale, "Turn off timer")) {
+                    app.actions.push(Action::SetSleepTimer(None));
+                }
+            }
+        });
+}
+
 fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_right: f32) {
     let palette = app.palette;
     ui.spacing_mut().item_spacing.x = 6.0;
@@ -1143,6 +1163,12 @@ fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_
         .clicked()
     {
         app.actions.push(Action::ToggleFriendsPanel);
+    }
+    // The sleep timer goes first in a narrow window, before Listening
+    // activity.
+    let left = ui.min_rect().left() - ui.spacing().item_spacing.x - (18.0 + theme::ICON_BUTTON_PAD);
+    if left - transport_right >= TRANSPORT_GAP {
+        sleep_button(app, ui);
     }
 }
 
