@@ -40,7 +40,7 @@ Le nom affiché est **Spotilite** (choix confirmé). « Soloist » désigne le l
 - [x] **Accessibilité** : arbre AccessKit, avec les libellés lus par les lecteurs d'écran.
 - [x] **Langues** : traductions (gettext), dont le français.
 - [~] **Transitions animées entre pages** : seulement des fondus ponctuels.
-- [ ] **Theme Studio** : éditeur de thème dans l'app, aperçu en direct, import/export.
+- [x] **Theme Studio** : six couleurs à régler (les nuances suivent), aperçu en direct sur toute l'app, alerte de contraste, import/export JSON. Un thème fourni n'est jamais écrasé.
 
 ### Lecteur
 - [x] **Transport** : lecture/pause, précédent/suivant, barre de progression, volume, aléatoire, répétition.
@@ -109,14 +109,14 @@ Le nom affiché est **Spotilite** (choix confirmé). « Soloist » désigne le l
 - [x] **Thème** : la couleur de pochette est adoucie.
 - [x] **Minuteur de sommeil**, taille des paroles, karaoké en plein écran.
 - [x] **Page Statistiques.**
+- [x] **Theme Studio.**
 - [x] **Barre du lecteur** : badge de qualité audio retiré ; le clic dans le vide ne change plus le visualiseur (le choix est dans Paramètres > Apparence).
 
 ## 3. Prochaines étapes (dans l'ordre)
 
 1. Wrapped mensuel et annuel.
 2. Export, import et réinitialisation des paramètres.
-3. Theme Studio (éditeur de thème avec aperçu).
-4. Mini-player sobre.
-5. Notification Windows au changement de titre.
-6. Raccourcis personnalisables.
-7. Crossfade dans le sink (après une mesure mémoire et CPU).
+3. Mini-player sobre.
+4. Notification Windows au changement de titre.
+5. Raccourcis personnalisables.
+6. Crossfade dans le sink (après une mesure mémoire et CPU).

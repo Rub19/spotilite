@@ -61,7 +61,6 @@ impl<'a> RowText<'a> {
 }
 
 /// The guide to writing a palette file for the themes folder.
-const THEMES_GUIDE_URL: &str = "https://spotifast.rocks/settings-and-files/#custom-themes";
 /// Saving the equalizer as a named preset, and deleting the saved preset
 /// that is in use (#702).
 fn eq_preset_controls(app: &mut App, ui: &mut egui::Ui, current: Option<&str>) {
@@ -1149,7 +1148,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 
     let appearance = gettext(locale, "Appearance");
     let theme_title = gettext(locale, "Theme");
-    let theme_guide = gettext(locale, "How to make a theme");
+    let theme_studio = gettext(locale, "Theme Studio");
     let themes_folder = gettext(locale, "Open themes folder");
     let accent_from_art = gettext(locale, "Colour from album art");
     let sidebar_compact = gettext(locale, "Compact library sidebar");
@@ -1277,7 +1276,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         any_visible = true;
         section(ui, &palette, &appearance, |ui| {
             // Wide enough for the theme's two buttons side by side.
-            let theme_buttons_width = theme::soft_button_width(ui, &theme_guide)
+            let theme_buttons_width = theme::soft_button_width(ui, &theme_studio)
                 + theme::soft_button_width(ui, &themes_folder)
                 + 6.0;
             filtered_row_sized(
@@ -1337,15 +1336,15 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                             info.current_text_value = Some(selected.to_string());
                             info
                         });
-                        // The guide to writing a theme sits beside the folder
-                        // it goes in, and above it when both do not fit.
-                        let (guide, folder) = (&theme_guide, &themes_folder);
+                        // The studio sits beside the folder its themes go in,
+                        // and above it when both do not fit.
+                        let (studio, folder) = (&theme_studio, &themes_folder);
                         let gap = 6.0;
                         let mut buttons = |ui: &mut egui::Ui| {
-                            if theme::soft_button(ui, &palette, Some(Icon::Globe), guide, false)
+                            if theme::soft_button(ui, &palette, Some(Icon::Pencil), studio, false)
                                 .clicked()
                             {
-                                app.actions.push(Action::OpenUrl(THEMES_GUIDE_URL.into()));
+                                app.actions.push(Action::OpenThemeStudio);
                             }
                             if theme::soft_button(
                                 ui,
@@ -1359,7 +1358,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                                 app.actions.push(Action::OpenThemesFolder);
                             }
                         };
-                        let both = theme::soft_button_width(ui, guide)
+                        let both = theme::soft_button_width(ui, studio)
                             + theme::soft_button_width(ui, folder)
                             + gap;
                         if ui.available_width() >= both {

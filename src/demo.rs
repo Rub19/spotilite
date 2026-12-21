@@ -1659,6 +1659,20 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                     ..Default::default()
                 }));
             }
+            "studio" => {
+                use crate::studio::{Role, Studio};
+                let mut studio = Studio::new(crate::theme::Palette::dark(), None, "Violet nuit");
+                for (role, rgb) in [
+                    (Role::Background, [0x14, 0x10, 0x1f]),
+                    (Role::Panels, [0x1b, 0x15, 0x2a]),
+                    (Role::Cards, [0x26, 0x1e, 0x3a]),
+                    (Role::Accent, [0xb4, 0x8c, 0xff]),
+                ] {
+                    let [r, g, b] = rgb;
+                    role.set(&mut studio.draft, egui::Color32::from_rgb(r, g, b));
+                }
+                app.studio = Some(studio);
+            }
             "shortcuts" => app.dialog = Some(Dialog::Shortcuts),
             "premium" => app.dialog = Some(Dialog::PremiumNeeded),
             "edit" => {
@@ -6572,13 +6586,11 @@ mod tests {
         app.backend.shutdown();
     }
 
-    /// Beside the themes folder, a button opens the guide to writing a
-    /// theme.
+    /// Beside the themes folder, a button opens the studio. Its draft shows
+    /// on the whole app, and closing it brings the saved theme back.
     #[test]
-    fn the_theme_row_links_to_the_guide_to_making_a_theme() {
-        // Only the page is drawn, so the click's action is collected and
-        // never opens a browser.
-        let (ctx, mut app) = accessible_app("theme-guide");
+    fn the_theme_row_opens_the_studio_which_previews_and_saves() {
+        let (ctx, mut app) = accessible_app("theme-studio");
         ctx.data_mut(|data| {
             data.insert_temp(
                 egui::Id::unique("settings-filter"),
@@ -6589,7 +6601,7 @@ mod tests {
             view_frame(&ctx, &mut app, vec![], crate::ui::settings::show);
         }
         let painted = view_frame(&ctx, &mut app, vec![], crate::ui::settings::show);
-        let guide = sidebar_text(&painted, "How to make a theme").center();
+        let guide = sidebar_text(&painted, "Theme Studio").center();
         let folder = sidebar_text(&painted, "Open themes folder").center();
         assert!((guide.y - folder.y).abs() < 1.0, "side by side");
         app.actions.clear();
@@ -6599,8 +6611,46 @@ mod tests {
             pointer_click(guide, egui::PointerButton::Primary),
             crate::ui::settings::show,
         );
-        assert!(app.actions.iter().any(|action| matches!(action,
-            Action::OpenUrl(url) if url == "https://spotifast.rocks/settings-and-files/#custom-themes")));
+        assert!(matches!(
+            app.actions.as_slice(),
+            [Action::OpenThemeStudio]
+        ));
+        app.reveal_theme_changes = false;
+        let saved = app.palette;
+        app.apply(Action::OpenThemeStudio, &ctx);
+        view_frame(&ctx, &mut app, vec![], App::frame_ui);
+        // Pasted over the accent's code, as the listener would.
+        let red = egui::Color32::from_rgb(200, 40, 40);
+        let field = egui::Id::unique(("theme-studio-hex", crate::studio::Role::Accent as u8));
+        ctx.memory_mut(|memory| memory.request_focus(field));
+        view_frame(&ctx, &mut app, vec![], App::frame_ui);
+        let mut state = egui::TextEdit::load_state(&ctx, field).unwrap_or_default();
+        state
+            .cursor
+            .set_char_range(Some(egui::text::CCursorRange::two(
+                egui::text::CCursor::new(0),
+                egui::text::CCursor::new(7),
+            )));
+        egui::TextEdit::store_state(&ctx, field, state);
+        let paste = egui::Event::Paste("#c82828".into());
+        view_frame(&ctx, &mut app, vec![paste], App::frame_ui);
+        view_frame(&ctx, &mut app, vec![], App::frame_ui);
+        assert_eq!(app.palette.accent, red, "previewed on the whole app");
+        assert!(app.settings.custom_theme.is_none(), "not saved yet");
+        app.apply(Action::CloseThemeStudio, &ctx);
+        view_frame(&ctx, &mut app, vec![], App::frame_ui);
+        assert_eq!(app.palette, saved, "closing goes back");
+
+        app.apply(Action::OpenThemeStudio, &ctx);
+        let studio = app.studio.as_mut().unwrap();
+        studio.name = "Studio test".into();
+        studio.set_dark(!saved.dark);
+        app.apply(Action::SaveTheme, &ctx);
+        view_frame(&ctx, &mut app, vec![], App::frame_ui);
+        view_frame(&ctx, &mut app, vec![], App::frame_ui);
+        assert_eq!(app.settings.custom_theme.as_deref(), Some("Studio test.json"));
+        assert_eq!(app.palette.dark, !saved.dark);
+        assert!(app.dirs.config.join("themes/Studio test.json").exists());
         app.backend.shutdown();
     }
 

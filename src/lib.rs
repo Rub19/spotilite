@@ -50,6 +50,7 @@ pub mod sink;
 pub mod soloist;
 pub mod sonos;
 pub mod stats;
+pub mod studio;
 mod storage;
 pub mod system_fonts;
 pub mod terminate;

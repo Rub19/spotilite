@@ -1416,6 +1416,13 @@ pub enum Action {
     /// Draw the interface in this language from the next frame on.
     SetLanguage(crate::settings::LanguageChoice),
     OpenThemesFolder,
+    /// Edit the theme on screen, or a new one made from it.
+    OpenThemeStudio,
+    /// Leave the studio and go back to the saved theme.
+    CloseThemeStudio,
+    SaveTheme,
+    ImportTheme,
+    ExportTheme,
     SetCustomTheme(String),
     /// Follow system shows this palette file (or Spotilite's own with
     /// `None`) while the system is in this appearance.

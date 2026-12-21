@@ -4448,3 +4448,78 @@ msgstr "Pas encore d’écoute"
 
 msgid "A song counts once you have listened to 30 seconds of it here."
 msgstr "Un titre compte dès que vous en avez écouté 30 secondes ici."
+
+msgid "Theme Studio"
+msgstr "Studio de thèmes"
+
+msgid "Close without saving"
+msgstr "Fermer sans enregistrer"
+
+msgid "The whole app shows your changes as you make them."
+msgstr "Toute l’app montre vos changements en direct."
+
+msgid "Theme name"
+msgstr "Nom du thème"
+
+msgid "Background"
+msgstr "Fond"
+
+msgid "Panels"
+msgstr "Panneaux"
+
+msgid "Cards and buttons"
+msgstr "Cartes et boutons"
+
+msgid "Text"
+msgstr "Texte"
+
+msgid "Secondary text"
+msgstr "Texte secondaire"
+
+msgid "Accent"
+msgstr "Accent"
+
+msgid "Reset"
+msgstr "Réinitialiser"
+
+msgid "Give your theme a name."
+msgstr "Donnez un nom à votre thème."
+
+msgid "This name can't be used for a file. Try letters, numbers and spaces."
+msgstr "Ce nom ne convient pas à un fichier. Essayez des lettres, des chiffres et des espaces."
+
+msgid "A theme with this name already exists. Choose another name."
+msgstr "Un thème porte déjà ce nom. Choisissez-en un autre."
+
+msgid "The text is hard to read on these backgrounds. More contrast would help."
+msgstr "Le texte se lit mal sur ces fonds. Augmentez le contraste."
+
+msgid "Import…"
+msgstr "Importer…"
+
+msgid "Export…"
+msgstr "Exporter…"
+
+msgid "Save theme"
+msgstr "Enregistrer le thème"
+
+msgid "My theme"
+msgstr "Mon thème"
+
+msgid "Theme “{name}” saved"
+msgstr "Thème « {name} » enregistré"
+
+msgid "Couldn't save the theme: {error}"
+msgstr "Impossible d’enregistrer le thème : {error}"
+
+msgid "Choose a theme file"
+msgstr "Choisir un fichier de thème"
+
+msgid "Export the theme"
+msgstr "Exporter le thème"
+
+msgid "Couldn't read this theme: {error}"
+msgstr "Impossible de lire ce thème : {error}"
+
+msgid "Theme exported to {file}"
+msgstr "Thème exporté dans {file}"

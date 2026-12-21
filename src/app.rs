@@ -763,6 +763,8 @@ pub struct App {
     pub lyrics_following: bool,
     /// When playback pauses by itself, if the sleep timer is set.
     pub sleep: Option<Sleep>,
+    /// The theme being made, shown on the whole app in place of the saved one.
+    pub studio: Option<crate::studio::Studio>,
     /// The line the panel last positioned itself for (`Some(None)` before
     /// the first line), so it moves once per change; `None` until it has
     /// positioned itself at all for this track.
@@ -1499,6 +1501,7 @@ impl App {
             lyrics: Loadable::NotLoaded,
             lyrics_following: true,
             sleep: None,
+            studio: None,
             lyrics_line_shown: None,
             show_devices: false,
             toasts: Vec::new(),
@@ -3043,6 +3046,26 @@ impl App {
                 } => {
                     self.cover_checked(&id, request, images, result);
                 }
+                Event::ThemeImported(Ok((name, palette))) => {
+                    // Shown first; it joins the themes once saved.
+                    self.studio = Some(crate::studio::Studio::new(palette, None, &name));
+                }
+                Event::ThemeImported(Err(error)) => self.toast_error(
+                    // Translators: {error} describes a filesystem or JSON error.
+                    gettext(self.locale, "Couldn't read this theme: {error}")
+                        .replace("{error}", &error),
+                ),
+                Event::ThemeExported(Ok(path)) => self.toast(
+                    // Translators: {file} is a file name.
+                    gettext(self.locale, "Theme exported to {file}").replace(
+                        "{file}",
+                        &path.file_name().unwrap_or_default().to_string_lossy(),
+                    ),
+                ),
+                Event::ThemeExported(Err(error)) => self.toast_error(
+                    gettext(self.locale, "Couldn't save the theme: {error}")
+                        .replace("{error}", &error),
+                ),
                 Event::LocalFilesFolderChosen(Some(folder)) => {
                     self.set_local_files_folder(Some(folder));
                 }
@@ -5246,13 +5269,17 @@ impl App {
     /// The palette file's colours to show while the system is `dark` or
     /// light, `None` for Spotilite's own Light or Dark.
     fn custom_palette(&self, dark: bool) -> Option<Palette> {
+        if let Some(studio) = &self.studio {
+            return Some(studio.draft);
+        }
         self.settings.cached_palette(dark)
     }
 
     fn theme_preference(&self) -> egui::ThemePreference {
         // One palette fixes light or dark; Follow system's light and dark
         // palettes keep following the system.
-        if let Some(palette) = self.settings.fixed_palette() {
+        let draft = self.studio.as_ref().map(|studio| studio.draft);
+        if let Some(palette) = draft.or_else(|| self.settings.fixed_palette()) {
             return if palette.dark {
                 egui::ThemePreference::Dark
             } else {
@@ -5284,6 +5311,11 @@ impl App {
                 ctx.options_mut(|options| options.fallback_theme = theme);
             }
         }
+        if let Some(studio) = &self.studio
+            && studio.draft.dark != (ctx.theme() == egui::Theme::Dark)
+        {
+            ctx.set_theme(self.theme_preference());
+        }
         let dark = ctx.theme() == egui::Theme::Dark;
         let palette = self.custom_palette(dark).unwrap_or_else(|| {
             if dark {
@@ -5295,7 +5327,9 @@ impl App {
         if self.applied_dark != Some(dark) || self.palette != palette {
             // The first colours need no reveal, and the mini player's window
             // is drawn by its skin.
+            // Nor does a colour being dragged in the studio.
             if self.reveal_theme_changes
+                && self.studio.is_none()
                 && !self.motion.reduced()
                 && self.applied_dark.is_some()
             {
@@ -5307,11 +5341,15 @@ impl App {
             self.palette = palette;
             theme::apply(ctx, &self.palette);
             crate::motion::apply(ctx, self.motion.reduced());
-            self.applied_dark = Some(dark);
-            self.accents.clear();
-            self.accent_pending.clear();
-            self.accent_missing.clear();
-            self.accent_failed.clear();
+            let base_changed = self.applied_dark.replace(dark) != Some(dark);
+            // Cover tints depend only on dark or light, so a colour being
+            // dragged does not have every cover read again.
+            if base_changed || self.studio.is_none() {
+                self.accents.clear();
+                self.accent_pending.clear();
+                self.accent_missing.clear();
+                self.accent_failed.clear();
+            }
         }
     }
 
@@ -13648,6 +13686,7 @@ impl App {
                 self.mark_settings_dirty();
             }
             Action::SetTheme(choice) => {
+                self.studio = None;
                 self.settings.theme = choice;
                 self.settings.custom_theme = None;
                 self.settings.custom_theme_cache = None;
@@ -13663,6 +13702,7 @@ impl App {
             }
             Action::SetCustomTheme(filename) => {
                 if let Some(theme) = self.custom_themes.find(&filename) {
+                    self.studio = None;
                     self.settings.custom_theme_cache = Some(theme.clone());
                     self.settings.custom_theme = Some(filename);
                     self.mark_settings_dirty();
@@ -13686,6 +13726,54 @@ impl App {
                 let waker = Waker::default();
                 waker.attach(ctx);
                 self.load_custom_themes(&waker);
+            }
+            Action::OpenThemeStudio => {
+                if self.studio.is_none() {
+                    self.studio = Some(crate::studio::Studio::new(
+                        self.palette,
+                        self.settings.custom_theme.as_deref(),
+                        &gettext(self.locale, "My theme"),
+                    ));
+                }
+            }
+            Action::CloseThemeStudio => {
+                self.studio = None;
+                ctx.set_theme(self.theme_preference());
+            }
+            Action::SaveTheme => {
+                let Some(studio) = &self.studio else { return };
+                match studio.save(&self.dirs.config.join("themes")) {
+                    Ok(theme) => {
+                        // Translators: {name} is a theme's name.
+                        let saved = gettext(self.locale, "Theme “{name}” saved")
+                            .replace("{name}", studio.name.trim());
+                        self.toast(saved);
+                        self.settings.custom_theme = Some(theme.filename.clone());
+                        self.settings.custom_theme_cache = Some(theme);
+                        self.studio = None;
+                        self.mark_settings_dirty();
+                        ctx.set_theme(self.theme_preference());
+                        self.actions.push(Action::ReloadThemes);
+                    }
+                    Err(error) => self.toast_error(
+                        // Translators: {error} describes a filesystem error.
+                        gettext(self.locale, "Couldn't save the theme: {error}")
+                            .replace("{error}", &error.to_string()),
+                    ),
+                }
+            }
+            Action::ImportTheme => {
+                self.backend
+                    .import_theme(&gettext(self.locale, "Choose a theme file"));
+            }
+            Action::ExportTheme => {
+                if let Some(studio) = &self.studio {
+                    self.backend.export_theme(
+                        &gettext(self.locale, "Export the theme"),
+                        &studio.filename(),
+                        crate::studio::to_file(&studio.draft),
+                    );
+                }
             }
             Action::OpenThemesFolder => {
                 self.backend.send(Command::OpenThemesFolder);
