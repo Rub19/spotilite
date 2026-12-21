@@ -182,6 +182,27 @@ pub enum Period {
     AllTime,
 }
 
+/// Flexible date-window selector for Statistics & Wrapped views.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum StatsRange {
+    FourWeeks,
+    Year,
+    AllTime,
+    Month { year: i32, month: i8 },
+    CalendarYear(i32),
+    Custom { start: jiff::civil::Date, end: jiff::civil::Date },
+}
+
+impl From<Period> for StatsRange {
+    fn from(period: Period) -> Self {
+        match period {
+            Period::FourWeeks => Self::FourWeeks,
+            Period::Year => Self::Year,
+            Period::AllTime => Self::AllTime,
+        }
+    }
+}
+
 /// One artist, song or album in a top ten.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Ranked {
@@ -204,41 +225,120 @@ pub struct Summary {
     /// Whole songs, as a play counts once enough of it was heard.
     pub listened_ms: u64,
     pub artist_count: usize,
+    pub active_days: usize,
+    pub unique_tracks: usize,
+    pub bar_months: bool,
     /// The ten most played, first to last.
     pub artists: Vec<Ranked>,
     pub songs: Vec<Ranked>,
     pub albums: Vec<Ranked>,
-    /// Plays per bar, oldest first: a day each over four weeks, a month each
-    /// over a year.
+    /// Plays per bar, oldest first: a day each over short windows, a month each
+    /// over longer windows.
     pub bars: Vec<usize>,
     /// The first bar's day.
     pub start: jiff::civil::Date,
 }
 
+/// Lists distinct `(year, month)` and `year` buckets present in `plays` (descending),
+/// always ensuring `now`'s current month/year are available.
+pub fn available_months_and_years(
+    plays: &[Play],
+    now: &jiff::Zoned,
+) -> (Vec<(i32, i8)>, Vec<i32>) {
+    use std::collections::BTreeSet;
+    let zone = now.time_zone().clone();
+    let today = now.date();
+    let mut months: BTreeSet<(i32, i8)> = BTreeSet::new();
+    let mut years: BTreeSet<i32> = BTreeSet::new();
+    months.insert((i32::from(today.year()), today.month()));
+    years.insert(i32::from(today.year()));
+    for play in plays {
+        let d = play.at.to_zoned(zone.clone()).date();
+        months.insert((i32::from(d.year()), d.month()));
+        years.insert(i32::from(d.year()));
+    }
+    (months.into_iter().rev().collect(), years.into_iter().rev().collect())
+}
+
 /// Counts `plays` within `period` before `now`, in time zone `zone`.
 pub fn summarize(plays: &[Play], period: Period, now: jiff::Zoned) -> Summary {
+    summarize_range(plays, &StatsRange::from(period), now)
+}
+
+/// Counts `plays` within `range` in time zone `now.time_zone()`.
+pub fn summarize_range(plays: &[Play], range: &StatsRange, now: jiff::Zoned) -> Summary {
     use jiff::ToSpan;
     let today = now.date();
-    let (start, bars) = match period {
-        Period::FourWeeks => (today.saturating_sub(27.days()), 28),
-        Period::Year | Period::AllTime => (today.first_of_month().saturating_sub(11.months()), 12),
-    };
     let zone = now.time_zone().clone();
+    let (start, end, bar_months, bars) = match *range {
+        StatsRange::FourWeeks => (today.saturating_sub(27.days()), today, false, 28usize),
+        StatsRange::Year => (
+            today.first_of_month().saturating_sub(11.months()),
+            today,
+            true,
+            12usize,
+        ),
+        StatsRange::AllTime => (
+            today.first_of_month().saturating_sub(11.months()),
+            today,
+            true,
+            12usize,
+        ),
+        StatsRange::Month { year, month } => {
+            let y = year.clamp(-9999, 9999) as i16;
+            let m = month.clamp(1, 12);
+            let s = jiff::civil::Date::new(y, m, 1).unwrap_or(today.first_of_month());
+            let e = s.last_of_month();
+            let days = (e - s).get_days().max(0) as usize + 1;
+            (s, e, false, days)
+        }
+        StatsRange::CalendarYear(year) => {
+            let y = year.clamp(-9999, 9999) as i16;
+            let s = jiff::civil::Date::new(y, 1, 1).unwrap_or(today.first_of_year());
+            let e = jiff::civil::Date::new(y, 12, 31).unwrap_or(today);
+            (s, e, true, 12usize)
+        }
+        StatsRange::Custom { start, end } => {
+            let (s, e) = if start <= end { (start, end) } else { (end, start) };
+            let days = (e - s).get_days().max(0) as usize + 1;
+            if days <= 45 {
+                (s, e, false, days)
+            } else {
+                let s_m = s.first_of_month();
+                let months = ((i32::from(e.year()) - i32::from(s_m.year())) * 12
+                    + i32::from(e.month())
+                    - i32::from(s_m.month()))
+                .clamp(0, 120) as usize
+                    + 1;
+                (s, e, true, months)
+            }
+        }
+    };
+    let bar_start = if bar_months {
+        start.first_of_month()
+    } else {
+        start
+    };
     let mut summary = Summary {
         bars: vec![0; bars],
-        start,
+        bar_months,
+        start: bar_start,
         ..Summary::default()
     };
     let mut artists: HashMap<&str, Ranked> = HashMap::new();
     let mut songs: HashMap<&str, Ranked> = HashMap::new();
     let mut albums: HashMap<(&str, &str), Ranked> = HashMap::new();
+    let mut days_seen: std::collections::HashSet<jiff::civil::Date> =
+        std::collections::HashSet::new();
+    let unbounded_start = matches!(range, StatsRange::AllTime);
     for play in plays {
         let date = play.at.to_zoned(zone.clone()).date();
-        if period != Period::AllTime && date < start {
+        if !unbounded_start && (date < start || date > end) {
             continue;
         }
         summary.plays += 1;
         summary.listened_ms += u64::from(play.duration_ms);
+        days_seen.insert(date);
         let song = songs.entry(&play.uri).or_insert_with(|| Ranked {
             name: play.title.clone(),
             by: play.artists.clone(),
@@ -273,20 +373,21 @@ pub fn summarize(plays: &[Play], period: Period, now: jiff::Zoned) -> Summary {
                 });
             count(album, &play.album_id, &play.image);
         }
-        if date >= start {
-            let bar = match period {
-                Period::FourWeeks => (date - start).get_days() as usize,
-                _ => {
-                    (date.year() - start.year()) as usize * 12 + date.month() as usize
-                        - start.month() as usize
-                }
+        if date >= bar_start && date <= end {
+            let bar = if !bar_months {
+                (date - bar_start).get_days() as usize
+            } else {
+                (date.year() - bar_start.year()) as usize * 12 + date.month() as usize
+                    - bar_start.month() as usize
             };
             if let Some(count) = summary.bars.get_mut(bar) {
                 *count += 1;
             }
         }
     }
+    summary.active_days = days_seen.len();
     summary.artist_count = artists.len();
+    summary.unique_tracks = songs.len();
     let songs = ranked(songs);
     let mut artists = ranked(artists);
     let mut albums = ranked(albums);
@@ -453,5 +554,48 @@ mod tests {
         assert_eq!(summary.songs[0].id, "igor");
         assert_eq!(summary.albums[0].uri, "spotify:album:igor");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn summarize_range_supports_month_year_and_custom_dates() {
+        let plays = vec![
+            play("2025-11-10T10:00:00Z", "spotify:track:a", "Alpha"),
+            play("2026-03-02T10:00:00Z", "spotify:track:b", "Beta"),
+            play("2026-03-14T15:00:00Z", "spotify:track:b", "Beta"),
+            play("2026-04-01T12:00:00Z", "spotify:track:c", "Gamma"),
+        ];
+        let now: jiff::Zoned = "2026-04-20T12:00:00+00:00[UTC]".parse().unwrap();
+
+        let (months, years) = available_months_and_years(&plays, &now);
+        assert!(months.contains(&(2026, 3)));
+        assert!(years.contains(&2025));
+
+        let march = summarize_range(
+            &plays,
+            &StatsRange::Month {
+                year: 2026,
+                month: 3,
+            },
+            now.clone(),
+        );
+        assert_eq!(march.plays, 2);
+        assert_eq!(march.active_days, 2);
+        assert_eq!(march.unique_tracks, 1);
+        assert!(!march.bar_months);
+
+        let y2026 = summarize_range(&plays, &StatsRange::CalendarYear(2026), now.clone());
+        assert_eq!(y2026.plays, 3);
+        assert_eq!(y2026.artist_count, 2);
+        assert!(y2026.bar_months);
+
+        let custom = summarize_range(
+            &plays,
+            &StatsRange::Custom {
+                start: jiff::civil::date(2026, 3, 10),
+                end: jiff::civil::date(2026, 4, 2),
+            },
+            now,
+        );
+        assert_eq!(custom.plays, 2);
     }
 }

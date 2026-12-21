@@ -3203,6 +3203,16 @@ impl App {
                     gettext(self.locale, "Couldn't import settings: {error}")
                         .replace("{error}", &error),
                 ),
+                Event::WrappedExported(Ok(path)) => self.toast(
+                    gettext(self.locale, "Wrapped card saved to {file}").replace(
+                        "{file}",
+                        &path.file_name().unwrap_or_default().to_string_lossy(),
+                    ),
+                ),
+                Event::WrappedExported(Err(error)) => self.toast_error(
+                    gettext(self.locale, "Couldn't export Wrapped image: {error}")
+                        .replace("{error}", &error),
+                ),
                 Event::LocalFilesFolderChosen(Some(folder)) => {
                     self.set_local_files_folder(Some(folder));
                 }
@@ -14600,6 +14610,17 @@ impl App {
                         },
                     ));
                 }
+            }
+            Action::ExportWrappedPng(export) => {
+                let slug = crate::playlist_tools::sanitize_export_filename(&export.period_title)
+                    .to_lowercase()
+                    .replace(' ', "-");
+                let filename = format!("spotilite-wrapped-{slug}.png");
+                self.backend.export_wrapped_png(
+                    &gettext(self.locale, "Export Wrapped image"),
+                    &filename,
+                    export,
+                );
             }
             Action::ResetShortcuts => {
                 self.settings.shortcuts = crate::hotkeys::ShortcutsConfig::default();

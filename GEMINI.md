@@ -27,7 +27,7 @@ Chaque étape terminée est ajoutée ici avec les fichiers touchés, les choix t
 | 5 | **Raccourcis** : personnalisables dans l'app + globaux Windows (fonctionnels même en jeu) | Fait | `src/hotkeys.rs`, `src/ui/keys.rs`, `src/ui/dialogs.rs`, `src/ui/settings.rs`, `src/settings.rs`, `src/app.rs`, `Cargo.toml` — `1598 passed; 0 failed; 6 ignored` |
 | 6 | **Windows** : notification au changement de titre (optionnelle), playlists récentes au clic droit sur l'icône zone de notif | Fait | `src/win_notify.rs`, `src/app.rs`, `src/settings.rs`, `src/ui/settings.rs` (`Discord` ignoré comme demandé) — `1599 passed; 0 failed; 6 ignored` |
 | 7 | **Mini-lecteur flottant** sobre (toujours au-dessus en option, contrôles essentiels, paroles si place) | Fait | `src/ui/mini_player.rs`, `src/entrypoint.rs`, `src/ui/mod.rs`, `src/ui/player_bar.rs`, `src/ui/keys.rs`, `src/settings.rs`, `src/app.rs` — `1599 passed; 0 failed; 6 ignored` |
-| 8 | **Wrapped** : mensuel, annuel et période libre, avec export en image | À faire | |
+| 8 | **Wrapped** : mensuel, annuel et période libre, avec export en image | Fait | `src/stats.rs`, `src/wrapped_poster.rs`, `src/ui/stats.rs`, `src/backend.rs`, `src/app.rs`, `src/model.rs` — `1601 passed; 0 failed; 6 ignored` |
 | 9 | **README (DA Rub19)** + tests complets + captures + mise à jour `SOLOIST_ROADMAP.md` | À faire | |
 | 10 | **Publication GitHub** : création `Rub19/spotilite` (public), push + `packaging/release.py --publish` | À faire | |
 
@@ -70,7 +70,19 @@ Chaque étape terminée est ajoutée ici avec les fichiers touchés, les choix t
 - Discord Rich Presence ignoré conformément aux instructions.
 - Vérifié par `cargo test --lib --features demo` : `1599 passed; 0 failed; 6 ignored`.
 
+### 2026-12-21 — Lot 8 : Wrapped (mensuel, annuel, période libre et export PNG)
+- Extension de `src/stats.rs` (`StatsRange`, `summarize_range`, `available_months_and_years`, calcul des jours actifs et titres uniques) avec filtrage mensuel, annuel et plage personnalisée `YYYY-MM-DD`.
+- Nouveau module `src/wrapped_poster.rs` : génération hors-ligne de cartes **Spotilite Wrapped** (`900×1180 PNG`) via `tiny-skia`, `skrifa`, `Inter` et `image`, avec intégration optionnelle de la pochette n°1 en cache local.
+- Contrôles de période, résumé Wrapped et export PNG dans `src/ui/stats.rs` via boîte de dialogue native (`src/backend.rs`).
+- Vérifié par `cargo test --lib --features demo` : `1601 passed; 0 failed; 6 ignored`.
+
 ### 2026-12-21 — Lot 7 : Mini-lecteur flottant sobre
 - Nouveau mode fenêtre compacte `src/ui/mini_player.rs` (`390×152 px` déplaçable à la souris, pochette, titre/artiste, ligne de paroles synchronisées active, barre de progression cliquable, contrôles Précédent/Lecture-Pause/Suivant/J'aime/Muet).
 - Option « Toujours au premier plan » épinglable (`mini_player_on_top`) respectant `window_level_supported`, raccourci `Ctrl+M` et bouton dans la barre du lecteur (`src/ui/player_bar.rs`), bascule propre sans écraser la géométrie de la fenêtre principale (`src/entrypoint.rs`).
 - Vérifié par `cargo test --lib --features demo` : `1599 passed; 0 failed; 6 ignored`.
+
+### 2026-12-21 — Lot 8 : Wrapped (mensuel, annuel, période libre et export PNG)
+- Extension de `src/stats.rs` (`StatsRange`, `summarize_range`, `available_months_and_years`, calcul des jours actifs et titres uniques) avec filtrage mensuel, annuel et plage personnalisée `YYYY-MM-DD`.
+- Nouveau module `src/wrapped_poster.rs` : génération hors-ligne de cartes **Spotilite Wrapped** (`900×1180 PNG`) via `tiny-skia`, `skrifa`, `Inter` et `image`, avec intégration optionnelle de la pochette n°1 en cache local.
+- Contrôles de période, résumé Wrapped et export PNG dans `src/ui/stats.rs` via boîte de dialogue native (`src/backend.rs`).
+- Vérifié par `cargo test --lib --features demo` : `1601 passed; 0 failed; 6 ignored`.

@@ -1450,6 +1450,7 @@ pub enum Action {
     ResetShortcuts,
     ToggleMiniPlayer,
     ToggleMiniPlayerOnTop,
+    ExportWrappedPng(crate::wrapped_poster::WrappedExport),
     SetCustomTheme(String),
     /// Follow system shows this palette file (or Spotilite's own with
     /// `None`) while the system is in this appearance.

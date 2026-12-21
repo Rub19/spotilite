@@ -4895,3 +4895,79 @@ msgstr "Toujours au premier plan : Activé"
 #: src/ui/mini_player.rs
 msgid "Always on top: Off"
 msgstr "Toujours au premier plan : Désactivé"
+
+#: src/app.rs
+msgid "Export Wrapped image"
+msgstr "Exporter l'image Wrapped"
+
+#: src/app.rs
+msgid "Wrapped card saved to {file}"
+msgstr "Carte Wrapped enregistrée vers {file}"
+
+#: src/app.rs
+msgid "Couldn't export Wrapped image: {error}"
+msgstr "Impossible d'exporter l'image Wrapped : {error}"
+
+#: src/ui/stats.rs
+msgid "Monthly Wrapped"
+msgstr "Wrapped mensuel"
+
+#: src/ui/stats.rs
+msgid "Yearly Wrapped"
+msgstr "Wrapped annuel"
+
+#: src/ui/stats.rs
+msgid "Custom period"
+msgstr "Période libre"
+
+#: src/ui/stats.rs
+msgid "From"
+msgstr "Du"
+
+#: src/ui/stats.rs
+msgid "To"
+msgstr "Au"
+
+#: src/ui/stats.rs
+msgid "Enter valid YYYY-MM-DD dates."
+msgstr "Saisissez des dates valides au format AAAA-MM-JJ."
+
+#: src/ui/stats.rs
+msgid "Export Wrapped PNG…"
+msgstr "Exporter en image PNG…"
+
+#: src/ui/stats.rs
+msgid "Active days"
+msgstr "Jours actifs"
+
+#: src/ui/stats.rs
+msgid "Unique tracks"
+msgstr "Titres uniques"
+
+#: src/ui/stats.rs
+msgid "MINUTES"
+msgstr "MINUTES"
+
+#: src/ui/stats.rs
+msgid "PLAYS"
+msgstr "ÉCOUTES"
+
+#: src/ui/stats.rs
+msgid "ARTISTS"
+msgstr "ARTISTES"
+
+#: src/ui/stats.rs
+msgid "ACTIVE DAYS"
+msgstr "JOURS ACTIFS"
+
+#: src/ui/stats.rs
+msgid "TOP ARTISTS"
+msgstr "TOP ARTISTES"
+
+#: src/ui/stats.rs
+msgid "TOP SONGS"
+msgstr "TOP TITRES"
+
+#: src/ui/stats.rs
+msgid "Generated locally by Spotilite"
+msgstr "Généré localement par Spotilite"

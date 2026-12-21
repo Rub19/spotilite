@@ -64,4 +64,5 @@ pub mod util;
 pub mod vis;
 pub mod win_notify;
 pub mod window;
+pub mod wrapped_poster;
 pub mod zeroconf;

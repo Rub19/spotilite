@@ -4490,3 +4490,79 @@ msgstr ""
 #: src/ui/mini_player.rs
 msgid "Always on top: Off"
 msgstr ""
+
+#: src/app.rs
+msgid "Export Wrapped image"
+msgstr ""
+
+#: src/app.rs
+msgid "Wrapped card saved to {file}"
+msgstr ""
+
+#: src/app.rs
+msgid "Couldn't export Wrapped image: {error}"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "Monthly Wrapped"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "Yearly Wrapped"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "Custom period"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "From"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "To"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "Enter valid YYYY-MM-DD dates."
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "Export Wrapped PNG…"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "Active days"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "Unique tracks"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "MINUTES"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "PLAYS"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "ARTISTS"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "ACTIVE DAYS"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "TOP ARTISTS"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "TOP SONGS"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "Generated locally by Spotilite"
+msgstr ""

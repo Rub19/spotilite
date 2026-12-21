@@ -782,6 +782,11 @@ pub enum Command {
     },
     /// Read settings JSON from a picked file.
     ImportSettings(PickedFile),
+    /// Render and write a Wrapped PNG poster where a file dialog says.
+    ExportWrappedPng {
+        selected: PickedFile,
+        export: crate::wrapped_poster::WrappedExport,
+    },
     /// Read or change the login registration, off the UI thread: it reads
     /// and writes a file, the registry or D-Bus, and the Flatpak portal may
     /// ask the person first.
@@ -1071,6 +1076,7 @@ pub enum Event {
     },
     SettingsExported(Result<std::path::PathBuf, String>),
     SettingsImported(Result<crate::settings::Settings, String>),
+    WrappedExported(Result<std::path::PathBuf, String>),
     Soloist(crate::soloist::Update),
     AudioCacheCleared(Result<crate::storage::AudioCleared, crate::storage::ClearAudioError>),
     /// The folder picked in the local files dialog; `None` when cancelled.
@@ -1583,6 +1589,26 @@ impl Backend {
             .add_filter("JSON", &["json"])
             .pick_file();
         self.send(Command::ImportSettings(Box::pin(selected)));
+    }
+
+    pub fn export_wrapped_png(
+        &self,
+        title: &str,
+        filename: &str,
+        export: crate::wrapped_poster::WrappedExport,
+    ) {
+        if self.offline {
+            return;
+        }
+        let selected = rfd::AsyncFileDialog::new()
+            .set_title(title)
+            .set_file_name(filename)
+            .add_filter("PNG", &["png"])
+            .save_file();
+        self.send(Command::ExportWrappedPng {
+            selected: Box::pin(selected),
+            export,
+        });
     }
 
     pub fn choose_local_files_folder(&self) {
@@ -2586,6 +2612,27 @@ impl Worker {
                         .await;
                         let result = read.unwrap_or_else(|error| Err(error.to_string()));
                         let _ = events.send(Event::SettingsImported(result));
+                        waker.wake();
+                    });
+                }
+                Command::ExportWrappedPng { selected, export } => {
+                    let events = self.events.clone();
+                    let waker = self.waker.clone();
+                    tokio::spawn(async move {
+                        let Some(file) = selected.await else { return };
+                        let path = file.path().to_path_buf();
+                        let rendered =
+                            tokio::task::spawn_blocking(move || crate::wrapped_poster::render_png(&export))
+                                .await;
+                        let result = match rendered {
+                            Ok(Ok(bytes)) => tokio::fs::write(&path, bytes)
+                                .await
+                                .map(|()| path)
+                                .map_err(|e| e.to_string()),
+                            Ok(Err(e)) => Err(e),
+                            Err(e) => Err(e.to_string()),
+                        };
+                        let _ = events.send(Event::WrappedExported(result));
                         waker.wake();
                     });
                 }

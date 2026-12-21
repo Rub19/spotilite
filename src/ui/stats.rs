@@ -7,10 +7,21 @@ use jiff::ToSpan;
 use crate::app::App;
 use crate::i18n::gettext;
 use crate::model::{Action, Page};
-use crate::stats::{Period, Ranked, Summary};
+use crate::stats::{Ranked, StatsRange, Summary};
 use crate::theme::{self, Icon, Palette};
+use crate::wrapped_poster::{WrappedExport, WrappedLabels};
 
 use super::widgets;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StatsMode {
+    FourWeeks,
+    Year,
+    AllTime,
+    Month,
+    CalendarYear,
+    Custom,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -41,26 +52,179 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     );
     ui.add_space(14.0);
 
-    let period_id = egui::Id::unique("stats-period");
-    let mut period = ui
-        .data(|data| data.get_temp::<Period>(period_id))
-        .unwrap_or_default();
+    let now = jiff::Zoned::now();
+    let today = now.date();
+    let path = app.dirs.stats_file();
+    let (avail_months, avail_years) = crate::stats::available_months_and_years(
+        &crate::stats::load(&path, app.plays.plays()),
+        &now,
+    );
+
+    let mode_id = egui::Id::unique("stats-mode");
+    let month_id = egui::Id::unique("stats-month-pick");
+    let year_id = egui::Id::unique("stats-year-pick");
+    let custom_start_id = egui::Id::unique("stats-custom-start");
+    let custom_end_id = egui::Id::unique("stats-custom-end");
+
+    let mut mode = ui
+        .data(|data| data.get_temp::<StatsMode>(mode_id))
+        .unwrap_or(StatsMode::FourWeeks);
+    let mut month_pick = ui
+        .data(|data| data.get_temp::<(i32, i8)>(month_id))
+        .unwrap_or((i32::from(today.year()), today.month()));
+    let mut year_pick = ui
+        .data(|data| data.get_temp::<i32>(year_id))
+        .unwrap_or_else(|| i32::from(today.year()));
+    let mut custom_start = ui
+        .data(|data| data.get_temp::<String>(custom_start_id))
+        .unwrap_or_else(|| today.saturating_sub(30.days()).strftime("%Y-%m-%d").to_string());
+    let mut custom_end = ui
+        .data(|data| data.get_temp::<String>(custom_end_id))
+        .unwrap_or_else(|| today.strftime("%Y-%m-%d").to_string());
+
     if let Some(chosen) = widgets::chips(
         ui,
         &palette,
         &[
-            (Period::FourWeeks, &*gettext(locale, "Last 4 weeks")),
-            (Period::Year, &*gettext(locale, "Last 12 months")),
-            (Period::AllTime, &*gettext(locale, "All time")),
+            (StatsMode::FourWeeks, &*gettext(locale, "Last 4 weeks")),
+            (StatsMode::Year, &*gettext(locale, "Last 12 months")),
+            (StatsMode::AllTime, &*gettext(locale, "All time")),
+            (StatsMode::Month, &*gettext(locale, "Monthly Wrapped")),
+            (StatsMode::CalendarYear, &*gettext(locale, "Yearly Wrapped")),
+            (StatsMode::Custom, &*gettext(locale, "Custom period")),
         ],
-        period,
+        mode,
     ) {
-        period = chosen;
-        ui.data_mut(|data| data.insert_temp(period_id, period));
+        mode = chosen;
+        ui.data_mut(|data| data.insert_temp(mode_id, mode));
     }
-    ui.add_space(18.0);
 
-    let summary = summary(app, ui, period);
+    let mut custom_invalid = false;
+    let range = match mode {
+        StatsMode::FourWeeks => StatsRange::FourWeeks,
+        StatsMode::Year => StatsRange::Year,
+        StatsMode::AllTime => StatsRange::AllTime,
+        StatsMode::Month => {
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let idx = avail_months
+                    .iter()
+                    .position(|&m| m == month_pick)
+                    .unwrap_or(0);
+                let has_older = idx + 1 < avail_months.len();
+                let has_newer = idx > 0;
+                ui.add_enabled_ui(has_older, |ui| {
+                    if theme::soft_button(ui, &palette, Some(Icon::ChevronLeft), "", false)
+                        .clicked()
+                    {
+                        month_pick = avail_months[idx + 1];
+                        ui.data_mut(|d| d.insert_temp(month_id, month_pick));
+                    }
+                });
+                theme::text(
+                    ui,
+                    format!("{:04}-{:02}", month_pick.0, month_pick.1),
+                    theme::semibold(15.0),
+                    palette.text,
+                );
+                ui.add_enabled_ui(has_newer, |ui| {
+                    if theme::soft_button(ui, &palette, Some(Icon::ChevronRight), "", false)
+                        .clicked()
+                    {
+                        month_pick = avail_months[idx - 1];
+                        ui.data_mut(|d| d.insert_temp(month_id, month_pick));
+                    }
+                });
+            });
+            StatsRange::Month {
+                year: month_pick.0,
+                month: month_pick.1,
+            }
+        }
+        StatsMode::CalendarYear => {
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let idx = avail_years
+                    .iter()
+                    .position(|&y| y == year_pick)
+                    .unwrap_or(0);
+                let has_older = idx + 1 < avail_years.len();
+                let has_newer = idx > 0;
+                ui.add_enabled_ui(has_older, |ui| {
+                    if theme::soft_button(ui, &palette, Some(Icon::ChevronLeft), "", false)
+                        .clicked()
+                    {
+                        year_pick = avail_years[idx + 1];
+                        ui.data_mut(|d| d.insert_temp(year_id, year_pick));
+                    }
+                });
+                theme::text(
+                    ui,
+                    format!("{year_pick}"),
+                    theme::semibold(15.0),
+                    palette.text,
+                );
+                ui.add_enabled_ui(has_newer, |ui| {
+                    if theme::soft_button(ui, &palette, Some(Icon::ChevronRight), "", false)
+                        .clicked()
+                    {
+                        year_pick = avail_years[idx - 1];
+                        ui.data_mut(|d| d.insert_temp(year_id, year_pick));
+                    }
+                });
+            });
+            StatsRange::CalendarYear(year_pick)
+        }
+        StatsMode::Custom => {
+            ui.add_space(10.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                theme::text(ui, gettext(locale, "From"), theme::regular(13.0), palette.secondary);
+                ui.add(
+                    egui::TextEdit::singleline(&mut custom_start)
+                        .desired_width(105.0)
+                        .hint_text("YYYY-MM-DD"),
+                );
+                theme::text(ui, gettext(locale, "To"), theme::regular(13.0), palette.secondary);
+                ui.add(
+                    egui::TextEdit::singleline(&mut custom_end)
+                        .desired_width(105.0)
+                        .hint_text("YYYY-MM-DD"),
+                );
+            });
+            ui.data_mut(|d| {
+                d.insert_temp(custom_start_id, custom_start.clone());
+                d.insert_temp(custom_end_id, custom_end.clone());
+            });
+            match (
+                custom_start.trim().parse::<jiff::civil::Date>(),
+                custom_end.trim().parse::<jiff::civil::Date>(),
+            ) {
+                (Ok(s), Ok(e)) => StatsRange::Custom { start: s, end: e },
+                _ => {
+                    custom_invalid = true;
+                    StatsRange::Custom {
+                        start: today.saturating_sub(30.days()),
+                        end: today,
+                    }
+                }
+            }
+        }
+    };
+    if custom_invalid {
+        ui.add_space(6.0);
+        theme::text(
+            ui,
+            gettext(locale, "Enter valid YYYY-MM-DD dates."),
+            theme::regular(12.5),
+            palette.warning,
+        );
+    }
+    ui.add_space(16.0);
+
+    let summary = summary(app, ui, &range);
     if summary.plays == 0 {
         widgets::empty_state(
             ui,
@@ -74,6 +238,61 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         );
         return;
     }
+
+    // Exportable Wrapped summary card strip.
+    let period_title = match &range {
+        StatsRange::FourWeeks => gettext(locale, "Last 4 weeks").into_owned(),
+        StatsRange::Year => gettext(locale, "Last 12 months").into_owned(),
+        StatsRange::AllTime => gettext(locale, "All time").into_owned(),
+        StatsRange::Month { year, month } => format!("{year:04}-{month:02}"),
+        StatsRange::CalendarYear(year) => format!("{year}"),
+        StatsRange::Custom { start, end } => format!(
+            "{} — {}",
+            start.strftime("%Y-%m-%d"),
+            end.strftime("%Y-%m-%d")
+        ),
+    };
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 12.0;
+        if theme::soft_button(
+            ui,
+            &palette,
+            Some(Icon::ExternalLink),
+            &gettext(locale, "Export Wrapped PNG…"),
+            false,
+        )
+        .clicked()
+        {
+            let cover_path = summary
+                .songs
+                .first()
+                .filter(|s| !s.image.is_empty())
+                .and_then(|s| app.backend.art().cached_file(&s.image));
+            let listener_name = app
+                .user
+                .as_ref()
+                .and_then(|u| u.display_name.clone())
+                .unwrap_or_default();
+            app.actions.push(Action::ExportWrappedPng(WrappedExport {
+                period_title: period_title.clone(),
+                listener_name,
+                summary: summary.clone(),
+                palette,
+                labels: WrappedLabels {
+                    brand: "SPOTILITE WRAPPED".to_string(),
+                    minutes_label: gettext(locale, "MINUTES").into_owned(),
+                    plays_label: gettext(locale, "PLAYS").into_owned(),
+                    artists_label: gettext(locale, "ARTISTS").into_owned(),
+                    days_label: gettext(locale, "ACTIVE DAYS").into_owned(),
+                    top_artists_heading: gettext(locale, "TOP ARTISTS").into_owned(),
+                    top_songs_heading: gettext(locale, "TOP SONGS").into_owned(),
+                    footer: gettext(locale, "Generated locally by Spotilite").into_owned(),
+                },
+                cover_path,
+            }));
+        }
+    });
+    ui.add_space(14.0);
 
     let lists = [
         (
@@ -126,17 +345,30 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             &summary.artist_count.to_string(),
             &gettext(locale, "Artists"),
         );
+        figure(
+            ui,
+            &palette,
+            &summary.active_days.to_string(),
+            &gettext(locale, "Active days"),
+        );
+        figure(
+            ui,
+            &palette,
+            &summary.unique_tracks.to_string(),
+            &gettext(locale, "Unique tracks"),
+        );
     });
     ui.add_space(20.0);
 
-    let title = match period {
-        Period::FourWeeks => gettext(locale, "Plays per day"),
-        _ => gettext(locale, "Plays per month"),
+    let title = if summary.bar_months {
+        gettext(locale, "Plays per month")
+    } else {
+        gettext(locale, "Plays per day")
     };
     theme::text(ui, title, theme::bold(18.0), palette.text);
     ui.add_space(10.0);
     let tint = app.now_playing_tint();
-    bars(ui, &palette, locale, tint, period, &summary);
+    bars(ui, &palette, locale, tint, &summary);
     ui.add_space(26.0);
 
     if wide {
@@ -154,23 +386,23 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     ui.add_space(24.0);
 }
 
-/// The summary for `period`, worked out again only when the log grows or
-/// the period changes, and kept with the page rather than the app.
-fn summary(app: &App, ui: &egui::Ui, period: Period) -> Summary {
+/// The summary for `range`, worked out again only when the log grows or
+/// the range changes, and kept with the page rather than the app.
+fn summary(app: &App, ui: &egui::Ui, range: &StatsRange) -> Summary {
     let path = app.dirs.stats_file();
     let length = || std::fs::metadata(&path).map_or(0, |meta| meta.len());
     let id = egui::Id::unique("stats-summary");
-    if let Some((for_period, for_length, summary)) =
-        ui.data(|data| data.get_temp::<(Period, u64, Summary)>(id))
-        && for_period == period
+    if let Some((for_range, for_length, summary)) =
+        ui.data(|data| data.get_temp::<(StatsRange, u64, Summary)>(id))
+        && &for_range == range
         && for_length == length()
     {
         return summary;
     }
     let now = jiff::Zoned::now();
     let plays = crate::stats::load(&path, app.plays.plays());
-    let summary = crate::stats::summarize(&plays, period, now);
-    ui.data_mut(|data| data.insert_temp(id, (period, length(), summary.clone())));
+    let summary = crate::stats::summarize_range(&plays, range, now);
+    ui.data_mut(|data| data.insert_temp(id, (range.clone(), length(), summary.clone())));
     summary
 }
 
@@ -374,7 +606,6 @@ fn bars(
     palette: &Palette,
     locale: crate::i18n::Locale,
     tint: Option<Color32>,
-    period: Period,
     summary: &Summary,
 ) {
     let height = 120.0;
@@ -386,17 +617,20 @@ fn bars(
     let colour = tint.map_or(palette.accent, |tint| {
         super::blend(tint, palette.text, 0.35)
     });
-    let day = |index: usize| match period {
-        Period::FourWeeks => summary
-            .start
-            .saturating_add((index as i64).days())
-            .strftime("%d/%m")
-            .to_string(),
-        _ => summary
-            .start
-            .saturating_add((index as i64).months())
-            .strftime("%m/%Y")
-            .to_string(),
+    let day = |index: usize| {
+        if !summary.bar_months {
+            summary
+                .start
+                .saturating_add((index as i64).days())
+                .strftime("%d/%m")
+                .to_string()
+        } else {
+            summary
+                .start
+                .saturating_add((index as i64).months())
+                .strftime("%m/%Y")
+                .to_string()
+        }
     };
     // Zero when the listener asked for less motion.
     let slide = ui.style().animation_time * 3.0;
