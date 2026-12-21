@@ -767,6 +767,8 @@ pub struct App {
     pub sleep: Option<Sleep>,
     /// The theme being made, shown on the whole app in place of the saved one.
     pub studio: Option<crate::studio::Studio>,
+    /// The category the Settings page shows, kept until the app closes.
+    pub settings_tab: crate::ui::settings::Tab,
     /// The line the panel last positioned itself for (`Some(None)` before
     /// the first line), so it moves once per change; `None` until it has
     /// positioned itself at all for this track.
@@ -1505,6 +1507,7 @@ impl App {
             lyrics_following: true,
             sleep: None,
             studio: None,
+            settings_tab: Default::default(),
             lyrics_line_shown: None,
             show_devices: false,
             toasts: Vec::new(),
@@ -13507,6 +13510,7 @@ impl App {
                 // A saved search could be hiding the Client ID field the
                 // flow is about to focus, so drop it before landing.
                 crate::ui::settings::clear_search(ctx);
+                self.settings_tab = crate::ui::settings::Tab::Account;
                 ctx.data_mut(|data| {
                     data.insert_temp(
                         egui::Id::unique(crate::ui::settings::PERSONAL_APP_FOCUS_ID),
@@ -16148,6 +16152,8 @@ mod tests {
         app.attach(&ctx);
         crate::demo::populate(&mut app);
         app.apply(Action::Open(Page::Settings), &ctx);
+        // A category taller than the window.
+        app.settings_tab = crate::ui::settings::Tab::Playback;
         app.page_scroll = Some((Page::Settings.encode(), 300.0));
         app.restore_scroll = app.page_scroll.clone();
         for _ in 0..3 {

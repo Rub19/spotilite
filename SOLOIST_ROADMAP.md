@@ -42,6 +42,8 @@ Le nom affiché est **Spotilite** (choix confirmé). « Soloist » désigne le l
 - [~] **Transitions animées entre pages** : seulement des fondus ponctuels.
 - [x] **Theme Studio** : six couleurs à régler (les nuances suivent), aperçu en direct sur toute l'app, alerte de contraste, import/export JSON. Un thème fourni n'est jamais écrasé.
 
+- [x] **Paramètres** : catégories avec icônes (une affichée à la fois), recherche dans toutes les catégories, réglages séparés par de fines lignes.
+
 ### Lecteur
 - [x] **Transport** : lecture/pause, précédent/suivant, barre de progression, volume, aléatoire, répétition.
 - [x] **Lecture** : gapless, normalisation, autoplay.

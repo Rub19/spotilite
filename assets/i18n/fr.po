@@ -1849,11 +1849,10 @@ msgstr "Images par seconde"
 #: src/ui/settings.rs:1323
 msgid ""
 "How often the player bar and mini player visualizers draw. Lower rates use "
-"fewer resources. MilkDrop has its own."
+"fewer resources."
 msgstr ""
 "La fréquence à laquelle les visualiseurs de la barre de lecture et du mini-"
-"lecteur dessinent. Des valeurs plus basses consomment moins de ressources. "
-"MilkDrop a la sienne."
+"lecteur dessinent. Des valeurs plus basses consomment moins de ressources."
 
 #: src/ui/settings.rs:1472
 msgid "Spectrum"
@@ -4532,3 +4531,6 @@ msgstr "Votre titre n° 1"
 
 msgid "Your top album"
 msgstr "Votre album n° 1"
+
+msgid "Playback"
+msgstr "Lecture"

@@ -107,8 +107,9 @@ impl Palette {
     }
 
     /// A colour derived from album art, softened so it can sit behind text:
-    /// deep and muted in the dark theme, pale in the light one. Yellows lean
-    /// to amber, since a darkened yellow turns olive.
+    /// deep and muted in the dark theme, pale in the light one. Darkened
+    /// oranges, yellows and limes turn brown or olive, so they move to the
+    /// nearest hue that stays clean: wine, or emerald for the greenish ones.
     pub fn tint_from_art(&self, rgb: [u8; 3]) -> Color32 {
         let [r, g, b] = rgb.map(|c| f32::from(c) / 255.0);
         let max = r.max(g).max(b);
@@ -129,7 +130,13 @@ impl Palette {
         } else {
             60.0 * ((r - g) / chroma + 4.0)
         };
-        if (38.0..85.0).contains(&hue) {
+        if self.dark {
+            if (5.0..58.0).contains(&hue) {
+                hue = (5.0 - (hue - 5.0) * 0.6).rem_euclid(360.0);
+            } else if (58.0..135.0).contains(&hue) {
+                hue = 160.0 - (hue - 58.0) * 0.3;
+            }
+        } else if (38.0..85.0).contains(&hue) {
             hue = 30.0 + (hue - 38.0) * 0.25;
         }
         let (saturation, lightness) = if self.dark {
@@ -1244,11 +1251,20 @@ pub(crate) mod tests {
     /// The logo drawn in the app is the app icon's own picture, not a
     /// disc in the theme's accent colour: it uploads the icon's pixels.
     #[test]
-    fn a_yellow_cover_tints_amber_not_olive() {
-        let tint = Palette::dark().tint_from_art([240, 220, 30]);
-        // Red leads green: amber. Dark enough to sit behind white text.
-        assert!(tint.r() > tint.g() && tint.g() > tint.b(), "{tint:?}");
-        assert!(tint.r() < 90, "{tint:?}");
+    fn no_cover_tints_the_dark_theme_brown_or_olive() {
+        for hue in 0..360 {
+            let tint = Palette::dark().tint_from_art(hsl(hue as f32, 0.9, 0.5));
+            let [r, g, b, _] = tint.to_array().map(i32::from);
+            // Brown and olive: blue well behind both red and green.
+            assert!(!(r > b + 25 && g > b + 8), "{hue}: {tint:?}");
+            // Dark enough to sit behind white text.
+            assert!(r.max(g).max(b) < 90, "{hue}: {tint:?}");
+        }
+        // A lime cover turns emerald, an orange one wine.
+        let lime = Palette::dark().tint_from_art([170, 200, 40]);
+        assert!(lime.g() > lime.b() && lime.b() > lime.r(), "{lime:?}");
+        let orange = Palette::dark().tint_from_art([230, 140, 30]);
+        assert!(orange.r() > orange.b() && orange.b() > orange.g(), "{orange:?}");
         // A grey cover stays grey.
         let grey = Palette::dark().tint_from_art([128, 128, 128]);
         assert!(grey.r() == grey.g() && grey.g() == grey.b());

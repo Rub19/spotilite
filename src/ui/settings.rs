@@ -1,6 +1,6 @@
 //! The Settings page.
 
-use egui::{Align, CornerRadius, Frame, Layout, Margin, Stroke, Vec2};
+use egui::{Align, CornerRadius, Frame, Layout, Margin, Vec2, vec2};
 
 use crate::api::models::pick_image;
 use crate::app::App;
@@ -240,6 +240,112 @@ fn setting_slider<N: egui::emath::Numeric>(
 pub(crate) fn clear_search(ctx: &egui::Context) {
     ctx.data_mut(|data| data.remove::<String>(egui::Id::unique(SETTINGS_FILTER_ID)));
 }
+
+/// The page shows one of these at a time; a search looks through them all.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tab {
+    #[default]
+    Account,
+    Playback,
+    Appearance,
+    Equalizer,
+    Proxy,
+    Storage,
+    About,
+}
+
+impl Tab {
+    const ALL: [Self; 7] = [
+        Self::Account,
+        Self::Playback,
+        Self::Appearance,
+        Self::Equalizer,
+        Self::Proxy,
+        Self::Storage,
+        Self::About,
+    ];
+
+    fn icon(self) -> Icon {
+        match self {
+            Self::Account => Icon::User,
+            Self::Playback => Icon::Headphones,
+            Self::Appearance => Icon::Sparkles,
+            Self::Equalizer => Icon::AudioLines,
+            Self::Proxy => Icon::Globe,
+            Self::Storage => Icon::Disc,
+            Self::About => Icon::Info,
+        }
+    }
+
+    fn label(self, locale: crate::i18n::Locale) -> std::borrow::Cow<'static, str> {
+        match self {
+            Self::Account => gettext(locale, "Account"),
+            Self::Playback => gettext(locale, "Playback"),
+            Self::Appearance => gettext(locale, "Appearance"),
+            Self::Equalizer => gettext(locale, "Equalizer"),
+            Self::Proxy => gettext(locale, "Proxy"),
+            Self::Storage => gettext(locale, "Storage"),
+            Self::About => gettext(locale, "About"),
+        }
+    }
+}
+
+/// The categories in a column beside the settings. Returns the one clicked.
+fn tab_column(
+    ui: &mut egui::Ui,
+    palette: &Palette,
+    locale: crate::i18n::Locale,
+    tabs: &[Tab],
+    current: Option<Tab>,
+) -> Option<Tab> {
+    let mut chosen = None;
+    ui.spacing_mut().item_spacing.y = 2.0;
+    for &tab in tabs {
+        let label = tab.label(locale);
+        let selected = current == Some(tab);
+        let (rect, response) =
+            ui.allocate_exact_size(vec2(ui.available_width(), 40.0), egui::Sense::click());
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::Button, true, selected, label.as_ref())
+        });
+        let lit = selected || response.hovered() || response.has_focus();
+        if lit {
+            let fill = if selected {
+                palette.surface_hover
+            } else {
+                palette.surface
+            };
+            ui.painter().rect_filled(rect, CornerRadius::same(8), fill);
+        }
+        let icon = egui::Rect::from_center_size(
+            egui::pos2(rect.left() + 22.0, rect.center().y),
+            Vec2::splat(18.0),
+        );
+        let icon_color = if selected {
+            palette.accent
+        } else {
+            palette.secondary
+        };
+        theme::paint_icon(ui, tab.icon(), icon, 18.0, icon_color);
+        crate::bidi::paint_line(
+            &ui.painter().with_clip_rect(rect),
+            rect.left() + 42.0,
+            rect.right() - 8.0,
+            rect.center().y,
+            &label,
+            theme::medium(14.0),
+            if lit { palette.text } else { palette.secondary },
+        );
+        if response
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
+            chosen = Some(tab);
+        }
+    }
+    chosen
+}
+
 const PROXY_DIRTY_ID: &str = "proxy-settings-dirty";
 
 /// A frame-rate dial: 30, 60, the screen's rate once known, the current rate
@@ -316,30 +422,15 @@ fn section(
     title: &str,
     add_contents: impl FnOnce(&mut egui::Ui),
 ) {
-    ui.add_space(10.0);
-    theme::text(ui, title, theme::bold(18.0), palette.text);
-    ui.add_space(8.0);
-    Frame::new()
-        .fill(
-            palette
-                .surface
-                .gamma_multiply(if palette.dark { 0.7 } else { 1.0 }),
-        )
-        .stroke(Stroke::new(1.0, palette.outline))
-        .corner_radius(CornerRadius::same(theme::RADIUS + 2))
-        // Every row leaves 10 points below itself for the next one, so the
-        // bottom margin is that much less than the top one (#1037).
-        .inner_margin(Margin {
-            left: 20,
-            right: 20,
-            top: 16,
-            bottom: 6,
-        })
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width().min(760.0));
-            add_contents(ui);
-        });
-    ui.add_space(8.0);
+    ui.scope(|ui| {
+        ui.set_width(ui.available_width().min(820.0));
+        theme::text(ui, title, theme::bold(20.0), palette.text);
+        ui.add_space(10.0);
+        // No box: a thin line under each row is enough to tell them apart.
+        widgets::setting_line(ui);
+        add_contents(ui);
+    });
+    ui.add_space(26.0);
 }
 
 /// What the local files row says: the folder and how many songs it holds,
@@ -439,7 +530,58 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     );
     let needle = filter.trim().to_lowercase();
     ui.data_mut(|data| data.insert_temp(egui::Id::unique(SETTINGS_FILTER_ID), filter));
-    ui.add_space(4.0);
+    ui.add_space(18.0);
+
+    let mut tab = app.settings_tab;
+    let tabs: Vec<Tab> = Tab::ALL
+        .into_iter()
+        .filter(|tab| *tab != Tab::Equalizer || app.audio_processing_available())
+        .collect();
+    if !tabs.contains(&tab) {
+        tab = Tab::default();
+    }
+    let searching = !needle.is_empty();
+    let current = (!searching).then_some(tab);
+    let chosen = if ui.available_width() >= 760.0 {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 32.0;
+            let chosen = ui
+                .vertical(|ui| {
+                    ui.set_width(190.0);
+                    tab_column(ui, &palette, locale, &tabs, current)
+                })
+                .inner;
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                sections(app, ui, needle, current);
+            });
+            chosen
+        })
+        .inner
+    } else {
+        let labels: Vec<_> = tabs.iter().map(|tab| tab.label(locale)).collect();
+        let options: Vec<_> = tabs
+            .iter()
+            .zip(&labels)
+            .map(|(tab, label)| (Some(*tab), label.as_ref()))
+            .collect();
+        let chosen = widgets::chips(ui, &palette, &options, current);
+        ui.add_space(18.0);
+        sections(app, ui, needle, current);
+        chosen.flatten()
+    };
+    if let Some(chosen) = chosen {
+        app.settings_tab = chosen;
+        // A category picked during a search leaves the search.
+        clear_search(ui.ctx());
+        ui.ctx().request_repaint();
+    }
+}
+
+/// The settings of `tab`, or those of every category that match `needle`.
+fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) {
+    let palette = app.palette;
+    let locale = app.locale;
     let dirty_id = egui::Id::unique(PLAYBACK_DIRTY_ID);
     let mut playback_dirty = ui
         .data(|data| data.get_temp::<bool>(dirty_id))
@@ -457,7 +599,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         &soloist,
         &gettext(locale, "Playback lossless setup key download updates"),
     );
-    if soloist_keywords || section_matches(&needle, &soloist, &soloist_rows) {
+    if tab.is_none_or(|tab| tab == Tab::Playback)
+        && (soloist_keywords || section_matches(&needle, &soloist, &soloist_rows))
+    {
         any_visible = true;
         // A word only the section knows shows it whole.
         let rows_needle = if soloist_keywords {
@@ -532,7 +676,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         .when(!in_use && wanted.is_some()),
         RowText::new(sign_out.clone(), account.clone()),
     ];
-    if section_matches(&needle, &account, &account_rows) {
+    if tab.is_none_or(|tab| tab == Tab::Account) && section_matches(&needle, &account, &account_rows) {
         any_visible = true;
         section(ui, &palette, &account, |ui| {
             if row_matches(&needle, &format!("{sign_out} {account}"), "") {
@@ -803,7 +947,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     for index in [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 12] {
         playback_rows[index].available &= built_in;
     }
-    if section_matches(&needle, &playback, &playback_rows) {
+    if tab.is_none_or(|tab| tab == Tab::Playback) && section_matches(&needle, &playback, &playback_rows) {
         any_visible = true;
         section(ui, &palette, &playback, |ui| {
             filtered_row(ui, &palette, &needle, &playback, &playback_rows[0], |ui| {
@@ -1263,7 +1407,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             gettext(locale, "Frame rate"),
             gettext(
                 locale,
-                "How often the player bar and mini player visualizers draw. Lower rates use fewer resources. MilkDrop has its own.",
+                "How often the player bar and mini player visualizers draw. Lower rates use fewer resources.",
             ),
         ),
         pair_row(fastframe_theme::Base::Light),
@@ -1272,7 +1416,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     for index in [8, 9] {
         appearance_rows[index].available &= visualizers;
     }
-    if section_matches(&needle, &appearance, &appearance_rows) {
+    if tab.is_none_or(|tab| tab == Tab::Appearance) && section_matches(&needle, &appearance, &appearance_rows) {
         any_visible = true;
         section(ui, &palette, &appearance, |ui| {
             // Wide enough for the theme's two buttons side by side.
@@ -1288,6 +1432,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 theme_buttons_width,
                 |ui| {
                     ui.with_layout(Layout::top_down(Align::Max), |ui| {
+                        ui.spacing_mut().item_spacing.y = 8.0;
                         let selected = app
                             .settings
                             .custom_theme
@@ -1597,7 +1742,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             "Off, System, HTTP or SOCKS5 proxy for network requests.",
         ),
     )];
-    if section_matches(&needle, &proxy, &proxy_rows) {
+    if tab.is_none_or(|tab| tab == Tab::Proxy) && section_matches(&needle, &proxy, &proxy_rows) {
         any_visible = true;
         ui.push_id("proxy-settings", |ui| {
     section(ui, &palette, &proxy, |ui| {
@@ -1716,7 +1861,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 .join(" "),
         ),
     ];
-    if audio_processing && section_matches(&needle, &equalizer, &equalizer_rows) {
+    if audio_processing
+        && tab.is_none_or(|tab| tab == Tab::Equalizer)
+        && section_matches(&needle, &equalizer, &equalizer_rows) {
         any_visible = true;
         section(ui, &palette, &equalizer, |ui| {
             filtered_row(
@@ -1830,7 +1977,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             ),
         ),
     ];
-    if section_matches(&needle, &storage, &storage_rows) {
+    if tab.is_none_or(|tab| tab == Tab::Storage) && section_matches(&needle, &storage, &storage_rows) {
         any_visible = true;
         app.storage_usage.update(&app.dirs, ui.ctx());
         for (row, size) in storage_rows.iter_mut().zip(app.storage_usage.sizes) {
@@ -1901,7 +2048,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         ),
         RowText::new(keyboard_shortcuts.clone(), String::new()),
     ];
-    if section_matches(&needle, &about, &about_rows) {
+    if tab.is_none_or(|tab| tab == Tab::About) && section_matches(&needle, &about, &about_rows) {
         any_visible = true;
         section(ui, &palette, &about, |ui| {
             ui.horizontal(|ui| {

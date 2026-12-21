@@ -3671,7 +3671,8 @@ pub fn setting_note(ui: &mut Ui, _palette: &Palette, label: &str, description: &
     fastframe_ui::SettingItem::new(label)
         .description(description)
         .show_note(ui);
-    ui.add_space(10.0);
+    ui.add_space(6.0);
+    setting_line(ui);
 }
 
 /// A settings row whose control needs `control_width` points, such as a
@@ -3701,7 +3702,20 @@ pub fn setting_row_sized(
         ui.set_min_width(reserved);
         control(ui);
     });
-    ui.add_space(10.0);
+    ui.add_space(6.0);
+    setting_line(ui);
+}
+
+/// The space and thin line between two settings.
+pub fn setting_line(ui: &mut Ui) {
+    let color = ui.visuals().widgets.noninteractive.bg_stroke.color;
+    let gap = 11.0;
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0 + gap), Sense::hover());
+    ui.painter().hline(
+        rect.x_range(),
+        rect.top() + 0.5,
+        egui::Stroke::new(1.0, color.gamma_multiply(0.7)),
+    );
 }
 
 /// A labelled text field: the caption sits above the box.

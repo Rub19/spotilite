@@ -1680,6 +1680,9 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                 }
                 app.studio = Some(studio);
             }
+            "settings-playback" => app.settings_tab = crate::ui::settings::Tab::Playback,
+            "settings-appearance" => app.settings_tab = crate::ui::settings::Tab::Appearance,
+            "settings-equalizer" => app.settings_tab = crate::ui::settings::Tab::Equalizer,
             "shortcuts" => app.dialog = Some(Dialog::Shortcuts),
             "premium" => app.dialog = Some(Dialog::PremiumNeeded),
             "edit" => {
@@ -4192,6 +4195,7 @@ mod tests {
     fn settings_search_filters_rows_clearing_and_empty_state() {
         use egui::accesskit::{Action as AccessibleAction, Role};
         let (ctx, mut app) = accessible_app("settings-search");
+        app.settings_tab = crate::ui::settings::Tab::Appearance;
         app.open(Page::Settings);
         accessible_frame(&ctx, &mut app, vec![]);
         let tree = accessible_frame(&ctx, &mut app, vec![]);
@@ -4987,7 +4991,11 @@ mod tests {
         let (ctx, mut app) = accessible_app("autoscroll-setting");
         let text = settings_text(&ctx, &mut app, "Middle-click autoscroll");
         assert_eq!(
-            text.iter().any(|text| text == "Appearance"),
+            // The search field shows the words too.
+            text.iter()
+                .filter(|text| *text == "Middle-click autoscroll")
+                .count()
+                > 1,
             cfg!(target_os = "linux")
         );
         if !cfg!(target_os = "linux") {
@@ -6521,6 +6529,7 @@ mod tests {
         use crate::settings::LanguageChoice;
         use egui::accesskit::Role;
         let (ctx, mut app) = accessible_app("language-picker");
+        app.settings_tab = crate::ui::settings::Tab::Appearance;
         app.open(Page::Settings);
         ctx.data_mut(|data| {
             data.insert_temp(egui::Id::unique("settings-filter"), "Language".to_string())
@@ -6724,7 +6733,8 @@ mod tests {
                 .iter()
                 .filter(|(text, rect)| text == name && rect.center().y > picker.y)
                 .map(|(_, rect)| rect.center().y)
-                .next()
+                // The menu is painted last, over the rows beneath.
+                .last()
                 .expect("theme menu entry")
         };
         assert!(menu_y("Follow system") < menu_y("Light"));
@@ -8016,6 +8026,7 @@ mod tests {
         app.attach(&ctx);
         populate(&mut app);
         app.settings.zoom = 1.0;
+        app.settings_tab = crate::ui::settings::Tab::Appearance;
         app.open(Page::Settings);
 
         let mut placed: Vec<(String, f32, f32)> = Vec::new();
@@ -9102,6 +9113,7 @@ mod tests {
         }
         use egui::accesskit::{Action as AccessibleAction, Role};
         let (ctx, mut app) = accessible_app("soloist-saved-key");
+        app.settings_tab = crate::ui::settings::Tab::Playback;
         app.backend.set_offline(true);
         app.open(Page::Settings);
         let tree = accessible_frame(&ctx, &mut app, vec![]);
@@ -9246,6 +9258,7 @@ mod tests {
     #[test]
     fn soloist_setup_states_render_in_both_themes() {
         let (ctx, mut app) = accessible_app("soloist");
+        app.settings_tab = crate::ui::settings::Tab::Playback;
         app.open(Page::Settings);
         for dark in [false, true] {
             app.settings.theme = if dark {
