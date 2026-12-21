@@ -18,6 +18,9 @@ pub(super) const WINAMP_SHORTCUT: &str = platform_shortcut("Ctrl+M", "Cmd+Shift+
 pub(super) const MILKDROP_SHORTCUT: &str = platform_shortcut("Ctrl+Shift+K", "Cmd+Shift+K");
 
 pub fn handle(app: &mut App, ctx: &egui::Context) {
+    if app.recording_hotkey.is_some() {
+        return;
+    }
     if app.soloist_view() != crate::app::SoloistView::App {
         // Setup owns navigation, but the window must still close and quit.
         // Consume shifted variants first so Cmd+Shift+Q never becomes Quit.
@@ -37,6 +40,8 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
     // its caret.
     let editing_text = ctx.text_edit_focused();
     let songs_picked = app.picked_rows(app.page()).is_some();
+    let shortcuts = app.settings.shortcuts.clone();
+    let is_fullscreen_lyrics = app.lyrics_fullscreen.is_some();
     let mut actions = Vec::new();
     ctx.input_mut(|input| {
         // With songs picked, Shift+Q is the song list's: it queues them.
@@ -50,6 +55,17 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
                 actions.push(action);
             }
         };
+        let mut custom_slots: Vec<(u8, crate::hotkeys::ShortcutSlot, Modifiers, Key)> =
+            crate::hotkeys::ShortcutSlot::ALL
+                .iter()
+                .filter_map(|&slot| {
+                    let binding = shortcuts.get(slot);
+                    let (mods, k) = binding.to_egui()?;
+                    Some((binding.modifier_count(), slot, mods, k))
+                })
+                .collect();
+        // Match shortcuts with more modifiers first so Ctrl+Left precedes Left.
+        custom_slots.sort_by(|a, b| b.0.cmp(&a.0));
         // egui ignores an extra Shift when it matches, so a Shift shortcut
         // is looked for before the plain one it extends: Ctrl+B would
         // otherwise take Ctrl+Shift+B, and Ctrl+Q Ctrl+Shift+Q.
@@ -102,15 +118,55 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
         // Cmd to the end of the line, Up and Down to the end of the text.
         // Taking them here skipped songs while a search was being typed.
         if !editing_text {
-            // Space always controls the current song, even when a song row
-            // or button has focus. Enter still activates the focused control.
-            key(Modifiers::NONE, Key::Space, Action::TogglePlay);
+            for &(_, slot, _, _) in &custom_slots {
+                use crate::hotkeys::ShortcutSlot;
+                let can_act = match slot {
+                    ShortcutSlot::PlayPause
+                    | ShortcutSlot::Previous
+                    | ShortcutSlot::Next
+                    | ShortcutSlot::VolumeUp
+                    | ShortcutSlot::VolumeDown => true,
+                    ShortcutSlot::SeekBack
+                    | ShortcutSlot::SeekForward
+                    | ShortcutSlot::Mute
+                    | ShortcutSlot::Shuffle
+                    | ShortcutSlot::Repeat
+                    | ShortcutSlot::Lyrics
+                    | ShortcutSlot::FullscreenLyrics
+                    | ShortcutSlot::LikeTrack => app.dialog.is_none(),
+                    ShortcutSlot::Queue => {
+                        let q_default =
+                            shortcuts.queue == crate::hotkeys::KeyBinding::new(false, false, false, "Q");
+                        app.dialog.is_none() && !(q_default && queue_key_is_the_lists)
+                    }
+                };
+                let action = match slot {
+                    ShortcutSlot::PlayPause => Some(Action::TogglePlay),
+                    ShortcutSlot::Previous => Some(Action::Previous),
+                    ShortcutSlot::Next => Some(Action::Next),
+                    ShortcutSlot::SeekBack => Some(Action::SeekBy(-10_000)),
+                    ShortcutSlot::SeekForward => Some(Action::SeekBy(10_000)),
+                    ShortcutSlot::VolumeUp => Some(Action::VolumeBy(5)),
+                    ShortcutSlot::VolumeDown => Some(Action::VolumeBy(-5)),
+                    ShortcutSlot::Mute => Some(Action::ToggleMute),
+                    ShortcutSlot::Shuffle => Some(Action::ToggleShuffle),
+                    ShortcutSlot::Repeat => Some(Action::CycleRepeat),
+                    ShortcutSlot::Lyrics => Some(Action::ToggleLyricsPanel),
+                    ShortcutSlot::FullscreenLyrics => {
+                        Some(Action::SetLyricsFullscreen(!is_fullscreen_lyrics))
+                    }
+                    ShortcutSlot::Queue => Some(Action::ToggleQueuePanel),
+                    ShortcutSlot::LikeTrack => Some(Action::OpenUri("like-current".into())),
+                };
+                if can_act
+                    && let Some((mods, k)) = shortcuts.get(slot).to_egui()
+                    && let Some(action) = action
+                {
+                    key(mods, k, action);
+                }
+            }
             key(Modifiers::ALT, Key::ArrowLeft, Action::Back);
             key(Modifiers::ALT, Key::ArrowRight, Action::Forward);
-            key(Modifiers::COMMAND, Key::ArrowLeft, Action::Previous);
-            key(Modifiers::COMMAND, Key::ArrowRight, Action::Next);
-            key(Modifiers::COMMAND, Key::ArrowUp, Action::VolumeBy(5));
-            key(Modifiers::COMMAND, Key::ArrowDown, Action::VolumeBy(-5));
         }
         if !editing_text && app.dialog.is_none() {
             key(
@@ -123,33 +179,17 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
                 Key::Questionmark,
                 Action::ShowDialog(Dialog::Shortcuts),
             );
-            key(Modifiers::SHIFT, Key::ArrowLeft, Action::SeekBy(-10_000));
-            key(Modifiers::SHIFT, Key::ArrowRight, Action::SeekBy(10_000));
-            key(Modifiers::NONE, Key::M, Action::ToggleMute);
-            key(Modifiers::NONE, Key::S, Action::ToggleShuffle);
-            key(Modifiers::NONE, Key::R, Action::CycleRepeat);
-            if !queue_key_is_the_lists {
-                key(Modifiers::NONE, Key::Q, Action::ToggleQueuePanel);
-            }
-            key(Modifiers::NONE, Key::L, Action::ToggleLyricsPanel);
             key(Modifiers::NONE, Key::Slash, Action::FocusSearch);
-            key(
-                Modifiers::NONE,
-                Key::F,
-                Action::SetLyricsFullscreen(app.lyrics_fullscreen.is_none()),
-            );
         }
     });
-    if !editing_text
-        && app.dialog.is_none()
-        && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::B))
-        && let Some(now) = app.now_playing().filter(|now| !now.is_episode)
-    {
-        actions.push(Action::ToggleSaved(now.uri));
-    }
-    // Resolve the "open current artist/album" placeholders.
+    // Resolve the "open current artist/album" and "like current song" placeholders.
     for action in actions {
         match action {
+            Action::OpenUri(kind) if kind == "like-current" => {
+                if let Some(now) = app.now_playing().filter(|now| !now.is_episode) {
+                    app.actions.push(Action::ToggleSaved(now.uri));
+                }
+            }
             Action::OpenUri(kind) if kind == "artist" => {
                 if let Some(id) = app
                     .now_playing()
@@ -385,6 +425,48 @@ pub fn shortcuts(locale: Locale) -> Vec<(Cow<'static, str>, Cow<'static, str>)> 
         ),
         (keys(QUIT_SHORTCUT), gettext(locale, "Quit")),
     ]
+}
+
+pub fn shortcut_slot_label(
+    locale: Locale,
+    slot: crate::hotkeys::ShortcutSlot,
+) -> Cow<'static, str> {
+    use crate::hotkeys::ShortcutSlot;
+    match slot {
+        ShortcutSlot::PlayPause => gettext(locale, "Play or pause"),
+        ShortcutSlot::Previous => gettext(locale, "Previous song"),
+        ShortcutSlot::Next => gettext(locale, "Next song"),
+        ShortcutSlot::SeekBack => gettext(locale, "Seek backward 10s"),
+        ShortcutSlot::SeekForward => gettext(locale, "Seek forward 10s"),
+        ShortcutSlot::VolumeUp => gettext(locale, "Volume up"),
+        ShortcutSlot::VolumeDown => gettext(locale, "Volume down"),
+        ShortcutSlot::Mute => gettext(locale, "Mute or unmute"),
+        ShortcutSlot::Shuffle => gettext(locale, "Toggle shuffle"),
+        ShortcutSlot::Repeat => gettext(locale, "Cycle repeat"),
+        ShortcutSlot::Lyrics => gettext(locale, "Show the lyrics"),
+        ShortcutSlot::FullscreenLyrics => gettext(locale, "Full screen lyrics"),
+        ShortcutSlot::Queue => gettext(locale, "Show the queue"),
+        ShortcutSlot::LikeTrack => gettext(locale, "Like or unlike the playing song"),
+    }
+}
+
+pub fn global_slot_label(
+    locale: Locale,
+    slot: crate::hotkeys::GlobalHotkeySlot,
+) -> Cow<'static, str> {
+    use crate::hotkeys::GlobalHotkeySlot;
+    match slot {
+        GlobalHotkeySlot::PlayPause => gettext(locale, "Play or pause"),
+        GlobalHotkeySlot::Previous => gettext(locale, "Previous song"),
+        GlobalHotkeySlot::Next => gettext(locale, "Next song"),
+        GlobalHotkeySlot::VolumeUp => gettext(locale, "Volume up"),
+        GlobalHotkeySlot::VolumeDown => gettext(locale, "Volume down"),
+        GlobalHotkeySlot::Mute => gettext(locale, "Mute or unmute"),
+    }
+}
+
+pub fn fixed_shortcuts(locale: Locale) -> Vec<(Cow<'static, str>, Cow<'static, str>)> {
+    shortcuts(locale).into_iter().skip(11).collect()
 }
 
 #[cfg(test)]

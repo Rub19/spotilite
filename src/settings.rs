@@ -265,6 +265,10 @@ pub struct Settings {
     /// Pause local playback when the active audio output is unplugged.
     #[serde(default = "default_true")]
     pub pause_on_device_disconnect: bool,
+    #[serde(default)]
+    pub shortcuts: crate::hotkeys::ShortcutsConfig,
+    #[serde(default)]
+    pub global_hotkeys: crate::hotkeys::GlobalHotkeysConfig,
     /// The output local playback uses: the id of a device
     /// `fastframe_audio::output_devices` lists, or `None` for the system
     /// default. Files from 0.13.3 and earlier may hold a device's name instead; see
@@ -459,6 +463,8 @@ impl Default for Settings {
             playback_speed: 1.0,
             crossfade_secs: 0,
             pause_on_device_disconnect: true,
+            shortcuts: crate::hotkeys::ShortcutsConfig::default(),
+            global_hotkeys: crate::hotkeys::GlobalHotkeysConfig::default(),
             audio_device: None,
             local_files_folder: None,
             audio_buffer_ms: default_buffer_ms(),

@@ -4402,3 +4402,67 @@ msgstr ""
 #: src/ui/dialogs.rs
 msgid "Reset"
 msgstr ""
+
+#: src/app.rs
+msgid "Shortcuts reset to defaults"
+msgstr ""
+
+#: src/ui/keys.rs
+msgid "Previous song"
+msgstr ""
+
+#: src/ui/keys.rs
+msgid "Next song"
+msgstr ""
+
+#: src/ui/keys.rs
+msgid "Seek backward 10s"
+msgstr ""
+
+#: src/ui/keys.rs
+msgid "Seek forward 10s"
+msgstr ""
+
+#: src/ui/keys.rs
+msgid "Volume up"
+msgstr ""
+
+#: src/ui/keys.rs
+msgid "Volume down"
+msgstr ""
+
+#: src/ui/dialogs.rs
+msgid "Reset defaults"
+msgstr ""
+
+#: src/ui/dialogs.rs
+msgid "Customizable playback shortcuts"
+msgstr ""
+
+#: src/ui/dialogs.rs
+msgid "Press keys…"
+msgstr ""
+
+#: src/ui/dialogs.rs
+msgid "Global hotkeys (work in games)"
+msgstr ""
+
+#: src/ui/dialogs.rs
+msgid "Use Ctrl/Alt/Shift combos or F1–F12 keys so typing in-game is never stolen."
+msgstr ""
+
+#: src/ui/dialogs.rs
+msgid "Navigation & list shortcuts"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Control playback from anywhere on Windows, including inside fullscreen or borderless games."
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Customize playback shortcuts and global hotkeys."
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Configure shortcuts…"
+msgstr ""

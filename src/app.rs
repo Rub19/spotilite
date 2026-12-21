@@ -1002,6 +1002,8 @@ pub struct App {
     pub audio_prefs: crate::sink::SharedAudioPrefs,
     /// Active A-B section repeat on the current track.
     pub ab_loop: Option<AbLoop>,
+    pub global_hotkeys: crate::hotkeys::GlobalHotkeys,
+    pub recording_hotkey: Option<crate::hotkeys::RecordingTarget>,
     pub player_bar_analyser: crate::vis::WideAnalyser,
     /// The window's pixels per point when it last drew, so artwork chosen
     /// away from the drawing code fits the display it lands on.
@@ -1318,6 +1320,12 @@ impl App {
             .unwrap_or(Page::Home);
 
         let palette = settings.fixed_palette().unwrap_or_else(Palette::dark);
+        let global_hotkeys = if options.media_controls {
+            let wake = waker.clone();
+            crate::hotkeys::GlobalHotkeys::start(&settings.global_hotkeys, move || wake.wake())
+        } else {
+            crate::hotkeys::GlobalHotkeys::disabled()
+        };
         let mut app = Self {
             custom_themes: theme::Catalog::default(),
             storage_usage: crate::storage::Usage::default(),
@@ -1645,6 +1653,8 @@ impl App {
             eq,
             audio_prefs,
             ab_loop: None,
+            global_hotkeys,
+            recording_hotkey: None,
             player_bar_analyser: crate::vis::WideAnalyser::default(),
             pixels_per_point: 1.0,
         };
@@ -3151,6 +3161,7 @@ impl App {
                     self.locale = self.settings.language.resolve();
                     self.mark_settings_dirty();
                     self.sync_audio_prefs();
+                    self.global_hotkeys.sync(&self.settings.global_hotkeys, false);
                     self.push_eq();
                     if let Some(filename) = self.settings.custom_theme.clone() {
                         self.actions.push(Action::ReloadThemes);
@@ -5757,6 +5768,20 @@ impl App {
             if let Some(action) = action {
                 self.actions.push(action);
             }
+        }
+    }
+
+    fn handle_global_hotkeys(&mut self) {
+        for slot in self.global_hotkeys.drain() {
+            let action = match slot {
+                crate::hotkeys::GlobalHotkeySlot::PlayPause => Action::TogglePlay,
+                crate::hotkeys::GlobalHotkeySlot::Previous => Action::Previous,
+                crate::hotkeys::GlobalHotkeySlot::Next => Action::Next,
+                crate::hotkeys::GlobalHotkeySlot::VolumeUp => Action::VolumeBy(5),
+                crate::hotkeys::GlobalHotkeySlot::VolumeDown => Action::VolumeBy(-5),
+                crate::hotkeys::GlobalHotkeySlot::Mute => Action::ToggleMute,
+            };
+            self.actions.push(action);
         }
     }
 
@@ -13412,6 +13437,7 @@ impl App {
                 self.dialog = Some(dialog);
             }
             Action::CloseDialog => {
+                self.recording_hotkey = None;
                 if matches!(self.dialog, Some(Dialog::PersonalAppIntro)) {
                     self.intro_answered(jiff::Timestamp::now());
                 }
@@ -14046,6 +14072,7 @@ impl App {
                 self.locale = self.settings.language.resolve();
                 self.mark_settings_dirty();
                 self.sync_audio_prefs();
+                self.global_hotkeys.sync(&self.settings.global_hotkeys, false);
                 self.push_eq();
                 ctx.set_theme(self.theme_preference());
                 self.apply_theme(ctx);
@@ -14414,6 +14441,25 @@ impl App {
                     self.settings.eq_on = true;
                 }
                 self.push_eq();
+            }
+            Action::SetShortcut(slot, binding) => {
+                self.settings.shortcuts.set(slot, binding);
+                self.recording_hotkey = None;
+                self.mark_settings_dirty();
+            }
+            Action::SetGlobalHotkey(slot, binding) => {
+                self.settings.global_hotkeys.set(slot, binding);
+                self.recording_hotkey = None;
+                self.global_hotkeys.sync(&self.settings.global_hotkeys, false);
+                self.mark_settings_dirty();
+            }
+            Action::ResetShortcuts => {
+                self.settings.shortcuts = crate::hotkeys::ShortcutsConfig::default();
+                self.settings.global_hotkeys = crate::hotkeys::GlobalHotkeysConfig::default();
+                self.recording_hotkey = None;
+                self.global_hotkeys.sync(&self.settings.global_hotkeys, false);
+                self.mark_settings_dirty();
+                self.toast(gettext(self.locale, "Shortcuts reset to defaults"));
             }
             Action::SetBalance(balance) => {
                 self.settings.balance = balance.clamp(-1.0, 1.0);
@@ -14815,6 +14861,11 @@ impl App {
         self.handle_events();
         self.open_pending_link();
         self.handle_media_commands();
+        self.handle_global_hotkeys();
+        self.global_hotkeys.sync(
+            &self.settings.global_hotkeys,
+            self.recording_hotkey.is_some(),
+        );
         self.sync_power(ctx);
         self.sync_motion(ctx);
         self.handle_tray();

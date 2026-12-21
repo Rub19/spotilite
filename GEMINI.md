@@ -24,7 +24,7 @@ Chaque étape terminée est ajoutée ici avec les fichiers touchés, les choix t
 | 2 | **Lecture** : répétition A-B, vitesse de lecture (podcasts/titres), pause au débranchement casque, fondu (crossfade librespot avec mesure RAM) | Fait | `src/sink.rs`, `src/player.rs`, `src/backend.rs`, `src/app.rs`, `src/model.rs`, `src/settings.rs`, `src/ui/player_bar.rs`, `src/ui/settings.rs`, `assets/i18n/*.po(t)` — `1592 passed; 0 failed; 6 ignored` |
 | 3 | **Playlists** : export en fichier, détection des doublons, bouton « aller au titre en cours » | Fait | `src/playlist_tools.rs`, `src/ui/collection.rs`, `src/ui/dialogs.rs`, `src/backend.rs`, `src/app.rs`, `src/model.rs` — `1595 passed; 0 failed; 6 ignored` |
 | 4 | **Réglages & Thèmes & Audio** : export/import/reset réglages, supprimer un thème, boosts Bass/Treble/Vocal en un clic | Fait | `src/settings.rs`, `src/studio.rs`, `src/eq.rs`, `src/ui/settings.rs`, `src/ui/dialogs.rs`, `src/backend.rs`, `src/app.rs` — `1596 passed; 0 failed; 6 ignored` |
-| 5 | **Raccourcis** : personnalisables dans l'app + globaux Windows (fonctionnels même en jeu) | À faire | |
+| 5 | **Raccourcis** : personnalisables dans l'app + globaux Windows (fonctionnels même en jeu) | Fait | `src/hotkeys.rs`, `src/ui/keys.rs`, `src/ui/dialogs.rs`, `src/ui/settings.rs`, `src/settings.rs`, `src/app.rs`, `Cargo.toml` — `1598 passed; 0 failed; 6 ignored` |
 | 6 | **Windows** : notification au changement de titre (optionnelle), playlists récentes au clic droit sur l'icône zone de notif | À faire | *(Discord ignoré)* |
 | 7 | **Mini-lecteur flottant** sobre (toujours au-dessus en option, contrôles essentiels, paroles si place) | À faire | |
 | 8 | **Wrapped** : mensuel, annuel et période libre, avec export en image | À faire | |
@@ -57,3 +57,9 @@ Chaque étape terminée est ajoutée ici avec les fichiers touchés, les choix t
 - Suppression de thème personnalisé (`is_user_theme`, `delete_theme_file`, `Dialog::ConfirmDeleteTheme`) sans jamais toucher aux thèmes intégrés.
 - Boutons rapides « Bass Boost », « Treble Boost » et « Vocal Boost » en 1 clic dans `Settings > Equalizer` (`EqBoost` avec préamp de protection).
 - Vérifié par `cargo test --lib --features demo` : `1596 passed; 0 failed; 6 ignored`.
+
+### 2026-12-21 — Lot 5 : Raccourcis personnalisables et globaux Windows (en jeu)
+- Nouveau module `src/hotkeys.rs` : `KeyBinding`, `ShortcutsConfig`, `GlobalHotkeysConfig` et worker Win32 `RegisterHotKey` (`HWND_MESSAGE` + `MOD_NOREPEAT`) actif même quand Spotilite est réduit dans la zone de notification ou en jeu plein écran/sans bordure.
+- Remplacement des raccourcis fixes par les raccourcis configurables dans `src/ui/keys.rs`, édition interactive dans `Dialog::Shortcuts` (`src/ui/dialogs.rs`) avec pause temporaire des raccourcis globaux pendant l'enregistrement de touche et bouton « Par défaut ».
+- Toggle et accès rapide dans `Settings > Playback`.
+- Vérifié par `cargo test --lib --features demo` : `1598 passed; 0 failed; 6 ignored`.

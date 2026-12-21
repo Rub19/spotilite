@@ -4807,3 +4807,67 @@ msgstr "Les réglages de lecture, d'apparence et d'égaliseur reviendront par d�
 #: src/ui/dialogs.rs
 msgid "Reset"
 msgstr "Réinitialiser"
+
+#: src/app.rs
+msgid "Shortcuts reset to defaults"
+msgstr "Raccourcis réinitialisés par défaut"
+
+#: src/ui/keys.rs
+msgid "Previous song"
+msgstr "Titre précédent"
+
+#: src/ui/keys.rs
+msgid "Next song"
+msgstr "Titre suivant"
+
+#: src/ui/keys.rs
+msgid "Seek backward 10s"
+msgstr "Reculer de 10 s"
+
+#: src/ui/keys.rs
+msgid "Seek forward 10s"
+msgstr "Avancer de 10 s"
+
+#: src/ui/keys.rs
+msgid "Volume up"
+msgstr "Augmenter le volume"
+
+#: src/ui/keys.rs
+msgid "Volume down"
+msgstr "Baisser le volume"
+
+#: src/ui/dialogs.rs
+msgid "Reset defaults"
+msgstr "Par défaut"
+
+#: src/ui/dialogs.rs
+msgid "Customizable playback shortcuts"
+msgstr "Raccourcis de lecture personnalisables"
+
+#: src/ui/dialogs.rs
+msgid "Press keys…"
+msgstr "Appuyez sur une touche…"
+
+#: src/ui/dialogs.rs
+msgid "Global hotkeys (work in games)"
+msgstr "Raccourcis globaux (actifs en jeu)"
+
+#: src/ui/dialogs.rs
+msgid "Use Ctrl/Alt/Shift combos or F1–F12 keys so typing in-game is never stolen."
+msgstr "Utilisez des combinaisons Ctrl/Alt/Shift ou F1–F12 pour ne pas gêner la frappe en jeu."
+
+#: src/ui/dialogs.rs
+msgid "Navigation & list shortcuts"
+msgstr "Raccourcis de navigation et listes"
+
+#: src/ui/settings.rs
+msgid "Control playback from anywhere on Windows, including inside fullscreen or borderless games."
+msgstr "Contrôler la lecture partout sous Windows, y compris dans les jeux plein écran ou sans bordure."
+
+#: src/ui/settings.rs
+msgid "Customize playback shortcuts and global hotkeys."
+msgstr "Personnaliser les raccourcis de lecture et les raccourcis globaux."
+
+#: src/ui/settings.rs
+msgid "Configure shortcuts…"
+msgstr "Configurer les raccourcis…"

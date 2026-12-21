@@ -21,6 +21,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     // click-outside closing, and focus kept inside.
     let mut open = true;
     let done = std::cell::Cell::new(false);
+    let reset_shortcuts = std::cell::Cell::new(false);
     let mut builder = fastframe_ui::Dialog::new("dialog")
         .width(420.0 + 48.0)
         .padding(24.0)
@@ -35,6 +36,11 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             buttons(ui, |ui| {
                 if theme::pill_button(ui, &palette, &gettext(locale, "Done"), true).clicked() {
                     done.set(true);
+                }
+                if theme::pill_button(ui, &palette, &gettext(locale, "Reset defaults"), false)
+                    .clicked()
+                {
+                    reset_shortcuts.set(true);
                 }
             });
         });
@@ -261,11 +267,42 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 }
                 Dialog::Shortcuts => {
                     theme::text(ui, gettext(locale, "Keyboard shortcuts"), theme::bold(20.0), palette.text);
-                    ui.add_space(12.0);
-                    // `theme::text` truncates, which in a grid makes each cell
-                    // claim almost no width and turns "Ctrl+Shift+A" into
-                    // "Ctrl…". A shortcut is unusable when abbreviated, so
-                    // these cells are sized to their content.
+                    ui.add_space(6.0);
+                    if let Some(target) = app.recording_hotkey {
+                        let captured = ctx.input_mut(|input| {
+                            let mut found = None;
+                            for event in &input.events {
+                                if let egui::Event::Key {
+                                    key,
+                                    pressed: true,
+                                    modifiers,
+                                    ..
+                                } = event
+                                {
+                                    found = Some((*modifiers, *key));
+                                    break;
+                                }
+                            }
+                            found
+                        });
+                        if let Some((modifiers, key)) = captured {
+                            if key == egui::Key::Escape {
+                                app.recording_hotkey = None;
+                            } else if let Some(binding) =
+                                crate::hotkeys::KeyBinding::from_egui(modifiers, key)
+                            {
+                                match target {
+                                    crate::hotkeys::RecordingTarget::InApp(slot) => {
+                                        app.actions.push(Action::SetShortcut(slot, binding));
+                                    }
+                                    crate::hotkeys::RecordingTarget::Global(slot) => {
+                                        app.actions
+                                            .push(Action::SetGlobalHotkey(slot, Some(binding)));
+                                    }
+                                }
+                            }
+                        }
+                    }
                     let cell = |ui: &mut egui::Ui, text: &str, font: egui::FontId, color| {
                         ui.add(
                             egui::Label::new(egui::RichText::new(text).font(font).color(color))
@@ -273,23 +310,152 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                                 .selectable(false),
                         );
                     };
-                    // The list scrolls in the room the dialog's body has
-                    // left, above the footer that holds Done.
                     let room = ui.clip_rect().bottom() - ui.cursor().top() - 1.0;
                     crate::autoscroll::show(
                         ui,
-                        // egui's own salt for a scroll area that names none.
                         "scroll_area",
                         egui::ScrollArea::vertical()
-                        .max_height(room.max(120.0))
-                        .auto_shrink([false, true]),
+                            .max_height(room.max(120.0))
+                            .auto_shrink([false, true]),
                         egui::Vec2b::new(false, true),
                         |ui| {
+                            theme::text(
+                                ui,
+                                gettext(locale, "Customizable playback shortcuts"),
+                                theme::semibold(13.5),
+                                palette.text,
+                            );
+                            ui.add_space(6.0);
+                            egui::Grid::new("custom-shortcuts")
+                                .num_columns(2)
+                                .spacing([16.0, 6.0])
+                                .show(ui, |ui| {
+                                    for slot in crate::hotkeys::ShortcutSlot::ALL {
+                                        let target =
+                                            crate::hotkeys::RecordingTarget::InApp(slot);
+                                        let recording = app.recording_hotkey == Some(target);
+                                        let label = if recording {
+                                            gettext(locale, "Press keys…")
+                                        } else {
+                                            std::borrow::Cow::Owned(
+                                                app.settings.shortcuts.get(slot).display(),
+                                            )
+                                        };
+                                        if theme::soft_button(ui, &palette, None, &label, recording)
+                                            .clicked()
+                                        {
+                                            app.recording_hotkey =
+                                                if recording { None } else { Some(target) };
+                                        }
+                                        cell(
+                                            ui,
+                                            &super::keys::shortcut_slot_label(locale, slot),
+                                            theme::regular(13.5),
+                                            palette.secondary,
+                                        );
+                                        ui.end_row();
+                                    }
+                                });
+                            #[cfg(windows)]
+                            {
+                                ui.add_space(14.0);
+                                ui.horizontal(|ui| {
+                                    theme::text(
+                                        ui,
+                                        gettext(locale, "Global hotkeys (work in games)"),
+                                        theme::semibold(13.5),
+                                        palette.text,
+                                    );
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        if super::widgets::switch(
+                                            ui,
+                                            &palette,
+                                            &gettext(locale, "Global hotkeys (work in games)"),
+                                            &mut app.settings.global_hotkeys.enabled,
+                                        )
+                                        .changed()
+                                        {
+                                            app.mark_settings_dirty();
+                                        }
+                                    });
+                                });
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(gettext(
+                                            locale,
+                                            "Use Ctrl/Alt/Shift combos or F1–F12 keys so typing in-game is never stolen.",
+                                        ))
+                                        .font(theme::regular(12.0))
+                                        .color(palette.secondary),
+                                    )
+                                    .wrap(),
+                                );
+                                ui.add_space(6.0);
+                                egui::Grid::new("global-hotkeys")
+                                    .num_columns(3)
+                                    .spacing([10.0, 6.0])
+                                    .show(ui, |ui| {
+                                        for slot in crate::hotkeys::GlobalHotkeySlot::ALL {
+                                            let target =
+                                                crate::hotkeys::RecordingTarget::Global(slot);
+                                            let recording = app.recording_hotkey == Some(target);
+                                            let bound = app.settings.global_hotkeys.get(slot);
+                                            let label = if recording {
+                                                gettext(locale, "Press keys…")
+                                            } else {
+                                                std::borrow::Cow::Owned(
+                                                    bound
+                                                        .map(|b| b.display())
+                                                        .unwrap_or_else(|| "—".to_string()),
+                                                )
+                                            };
+                                            if theme::soft_button(
+                                                ui,
+                                                &palette,
+                                                None,
+                                                &label,
+                                                recording,
+                                            )
+                                            .clicked()
+                                            {
+                                                app.recording_hotkey =
+                                                    if recording { None } else { Some(target) };
+                                            }
+                                            if theme::soft_button(
+                                                ui,
+                                                &palette,
+                                                None,
+                                                "×",
+                                                false,
+                                            )
+                                            .clicked()
+                                            {
+                                                app.actions
+                                                    .push(Action::SetGlobalHotkey(slot, None));
+                                            }
+                                            cell(
+                                                ui,
+                                                &super::keys::global_slot_label(locale, slot),
+                                                theme::regular(13.5),
+                                                palette.secondary,
+                                            );
+                                            ui.end_row();
+                                        }
+                                    });
+                            }
+                            ui.add_space(14.0);
+                            theme::text(
+                                ui,
+                                gettext(locale, "Navigation & list shortcuts"),
+                                theme::semibold(13.5),
+                                palette.text,
+                            );
+                            ui.add_space(6.0);
                             egui::Grid::new("shortcuts")
                                 .num_columns(2)
                                 .spacing([24.0, 8.0])
                                 .show(ui, |ui| {
-                                    for (keys, description) in super::keys::shortcuts(locale) {
+                                    for (keys, description) in super::keys::fixed_shortcuts(locale) {
                                         cell(ui, &keys, theme::semibold(13.0), palette.text);
                                         cell(
                                             ui,
@@ -402,6 +568,9 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         });
     if let Some(surface) = &response.response {
         app.dialog_rect = Some(surface.rect);
+    }
+    if reset_shortcuts.get() {
+        app.actions.push(Action::ResetShortcuts);
     }
     if response.closed || !open || done.get() {
         app.actions.push(Action::CloseDialog);

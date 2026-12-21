@@ -956,6 +956,15 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
             pause_disconnect.clone(),
             gettext(locale, "Pause local playback when headphones or speakers unplug."),
         ),
+        RowText::new(
+            gettext(locale, "Global hotkeys (work in games)"),
+            gettext(locale, "Control playback from anywhere on Windows, including inside fullscreen or borderless games."),
+        )
+        .when(cfg!(windows)),
+        RowText::new(
+            gettext(locale, "Keyboard shortcuts"),
+            gettext(locale, "Customize playback shortcuts and global hotkeys."),
+        ),
     ];
     for index in [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 12, 16, 17, 18] {
         playback_rows[index].available &= built_in;
@@ -1337,6 +1346,32 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
                 {
                     app.sync_audio_prefs();
                     changed = true;
+                }
+            });
+            let global_hotkeys_label = gettext(locale, "Global hotkeys (work in games)");
+            filtered_row(ui, &palette, &needle, &playback, &playback_rows[19], |ui| {
+                if widgets::switch(
+                    ui,
+                    &palette,
+                    &global_hotkeys_label,
+                    &mut app.settings.global_hotkeys.enabled,
+                )
+                .changed()
+                {
+                    changed = true;
+                }
+            });
+            filtered_row(ui, &palette, &needle, &playback, &playback_rows[20], |ui| {
+                if theme::soft_button(
+                    ui,
+                    &palette,
+                    Some(Icon::Settings),
+                    &gettext(locale, "Configure shortcuts…"),
+                    false,
+                )
+                .clicked()
+                {
+                    app.actions.push(Action::ShowDialog(Dialog::Shortcuts));
                 }
             });
             ui.add_space(4.0);
