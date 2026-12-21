@@ -4570,3 +4570,32 @@ msgstr "{count} j"
 #, rust-format
 msgid "{count}w"
 msgstr "{count} sem."
+
+#: src/ui/lyrics.rs
+msgid "Lyrics options"
+msgstr "Options des paroles"
+
+#: src/ui/lyrics.rs
+msgid "Copy lyrics"
+msgstr "Copier les paroles"
+
+#: src/ui/lyrics.rs
+msgid "Read freely"
+msgstr "Lecture libre"
+
+#. Translators: {seconds} is how far the lyrics are shifted, such as +0.5.
+#: src/ui/lyrics.rs
+msgid "Shift: {seconds} s"
+msgstr "Décalage : {seconds} s"
+
+#: src/ui/lyrics.rs
+msgid "Show the lyrics sooner"
+msgstr "Afficher les paroles plus tôt"
+
+#: src/ui/lyrics.rs
+msgid "Show the lyrics later"
+msgstr "Afficher les paroles plus tard"
+
+#: src/ui/lyrics.rs
+msgid "Reset the shift"
+msgstr "Annuler le décalage"

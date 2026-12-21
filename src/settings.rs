@@ -318,6 +318,11 @@ pub struct Settings {
     pub lyrics_width: f32,
     /// How large the lyrics are, 1 being their usual size.
     pub lyrics_scale: f32,
+    /// Lyrics as plain text to scroll freely, not following the song.
+    pub lyrics_free: bool,
+    /// Songs whose lyrics are shifted, by URI, in milliseconds: above zero
+    /// shows the words sooner.
+    pub lyrics_offsets: std::collections::BTreeMap<String, i32>,
     pub queue_width: f32,
     /// Use compact single-line rows without cover art in track lists.
     pub tracklist_compact: bool,
@@ -465,6 +470,8 @@ impl Default for Settings {
             sidebar_width: 250.0,
             lyrics_width: 360.0,
             lyrics_scale: 1.0,
+            lyrics_free: false,
+            lyrics_offsets: std::collections::BTreeMap::new(),
             queue_width: 360.0,
             tracklist_compact: false,
             middle_click_autoscroll: false,

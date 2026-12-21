@@ -4165,3 +4165,32 @@ msgstr ""
 #, rust-format
 msgid "{count}w"
 msgstr ""
+
+#: src/ui/lyrics.rs
+msgid "Lyrics options"
+msgstr ""
+
+#: src/ui/lyrics.rs
+msgid "Copy lyrics"
+msgstr ""
+
+#: src/ui/lyrics.rs
+msgid "Read freely"
+msgstr ""
+
+#. Translators: {seconds} is how far the lyrics are shifted, such as +0.5.
+#: src/ui/lyrics.rs
+msgid "Shift: {seconds} s"
+msgstr ""
+
+#: src/ui/lyrics.rs
+msgid "Show the lyrics sooner"
+msgstr ""
+
+#: src/ui/lyrics.rs
+msgid "Show the lyrics later"
+msgstr ""
+
+#: src/ui/lyrics.rs
+msgid "Reset the shift"
+msgstr ""

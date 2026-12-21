@@ -241,6 +241,77 @@ fn scaled(galley: std::sync::Arc<egui::Galley>, scale: f32) -> std::sync::Arc<eg
     shape.galley
 }
 
+/// `position` moved by `offset` milliseconds, never before the start.
+fn shifted(position: u32, offset: i32) -> u32 {
+    position.saturating_add_signed(offset)
+}
+
+/// The song's lyrics menu: copy them, read them freely, or shift them when
+/// they come too soon or too late.
+fn options_menu(app: &mut App, ui: &mut egui::Ui, palette: &theme::Palette) {
+    const STEP_MS: i32 = 250;
+    let text = match &app.lyrics {
+        Loadable::Loaded(Some(lyrics)) if !lyrics.instrumental => lyrics
+            .lines
+            .iter()
+            .map(|line| line.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => return,
+    };
+    let synced = matches!(&app.lyrics, Loadable::Loaded(Some(lyrics)) if lyrics.synced);
+    let Some(uri) = app.lyrics_uri.clone() else {
+        return;
+    };
+    let locale = app.locale;
+    let button = theme::icon_button(
+        ui,
+        Icon::Ellipsis,
+        18.0,
+        palette.secondary,
+        palette.text,
+        &gettext(locale, "Lyrics options"),
+    );
+    fastframe_ui::Menu::new().show(&button, |menu| {
+        if widgets::menu_item(menu, palette, Some(Icon::Copy), &gettext(locale, "Copy lyrics")) {
+            app.actions.push(Action::CopyText(text.trim().to_string()));
+        }
+        if !synced {
+            return;
+        }
+        let mut free = app.settings.lyrics_free;
+        if menu.checkbox(gettext(locale, "Read freely"), &mut free).clicked() {
+            app.settings.lyrics_free = !app.settings.lyrics_free;
+            app.lyrics_following = true;
+            app.lyrics_line_shown = None;
+            app.actions.push(Action::SettingsChanged);
+        }
+        widgets::menu_separator(menu, palette);
+        let offset = app.settings.lyrics_offsets.get(&uri).copied().unwrap_or(0);
+        menu.label(
+            // Translators: {seconds} is how far the lyrics are shifted, such as +0.5.
+            gettext(locale, "Shift: {seconds} s")
+                .replace("{seconds}", &format!("{:+.2}", offset as f32 / 1000.0)),
+        );
+        for (label, step) in [
+            (gettext(locale, "Show the lyrics sooner"), STEP_MS),
+            (gettext(locale, "Show the lyrics later"), -STEP_MS),
+            (gettext(locale, "Reset the shift"), -offset),
+        ] {
+            let item = fastframe_ui::MenuItem::new(label).disabled(step == 0).keep_open();
+            if menu.add(item).clicked() && step != 0 {
+                let moved = (offset + step).clamp(-10_000, 10_000);
+                if moved == 0 {
+                    app.settings.lyrics_offsets.remove(&uri);
+                } else {
+                    app.settings.lyrics_offsets.insert(uri.clone(), moved);
+                }
+                app.actions.push(Action::SettingsChanged);
+            }
+        }
+    });
+}
+
 pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let fit = super::yielding_panel(
@@ -334,7 +405,8 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
                         app.actions.push(Action::SettingsChanged);
                     }
                 }
-                let loaded = matches!(&app.lyrics, Loadable::Loaded(Some(_)));
+                options_menu(app, ui, &palette);
+                let loaded = !app.settings.lyrics_free && matches!(&app.lyrics, Loadable::Loaded(Some(_)));
                 if loaded
                     && !app.lyrics_following
                     && theme::pill_button(
@@ -443,6 +515,14 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
         }
         Loadable::Loaded(Some(lyrics)) => lyrics.clone(),
     };
+    let offset = app.settings.lyrics_offsets.get(&now.uri).copied().unwrap_or(0);
+    let mut now = now;
+    now.position_ms = shifted(now.position_ms, offset);
+    let mut lyrics = lyrics;
+    let free = app.settings.lyrics_free && lyrics.synced;
+    if free {
+        lyrics.synced = false;
+    }
 
     let active = lyrics.active_line(now.position_ms);
     let follow = app.lyrics_following && app.lyrics_line_shown != Some(active);
@@ -570,7 +650,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
                     && response.clicked()
                     && let Some(at_ms) = line.at_ms
                 {
-                    app.actions.push(Action::Seek(at_ms));
+                    app.actions.push(Action::Seek(shifted(at_ms, -offset)));
                     app.lyrics_following = true;
                 }
                 if is_active && follow {
@@ -580,7 +660,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
             }
             // Words without timing can only be followed by the clock: sit
             // at the part of the text the song is probably at.
-            if app.lyrics_following && !lyrics.synced && now.duration_ms > 0 {
+            if app.lyrics_following && !free && !lyrics.synced && now.duration_ms > 0 {
                 let fraction =
                     (f64::from(now.position_ms) / f64::from(now.duration_ms)).clamp(0.0, 1.0);
                 let content = ui.min_rect();
@@ -966,7 +1046,8 @@ fn fullscreen_header(app: &mut App, ui: &mut egui::Ui) {
             {
                 app.actions.push(Action::SetLyricsFullscreen(false));
             }
-            let loaded = matches!(&app.lyrics, Loadable::Loaded(Some(_)));
+            options_menu(app, ui, &palette);
+            let loaded = !app.settings.lyrics_free && matches!(&app.lyrics, Loadable::Loaded(Some(_)));
             if loaded
                 && !app.lyrics_following
                 && theme::pill_button(
@@ -1074,6 +1155,14 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
         }
         Loadable::Loaded(Some(lyrics)) => lyrics.clone(),
     };
+    let offset = app.settings.lyrics_offsets.get(&now.uri).copied().unwrap_or(0);
+    let mut now = now;
+    now.position_ms = shifted(now.position_ms, offset);
+    let mut lyrics = lyrics;
+    let free = app.settings.lyrics_free && lyrics.synced;
+    if free {
+        lyrics.synced = false;
+    }
 
     let active = lyrics.active_line(now.position_ms);
     // A Follow click resets the remembered line after drawing. Other frames
@@ -1210,7 +1299,7 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
                     && response.clicked()
                     && let Some(at_ms) = line.at_ms
                 {
-                    app.actions.push(Action::Seek(at_ms));
+                    app.actions.push(Action::Seek(shifted(at_ms, -offset)));
                     app.actions.push(Action::FollowLyrics);
                 }
                 if is_active && follow {
@@ -1220,7 +1309,7 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
             }
             // Words without timing can only be followed by the clock: sit
             // at the part of the text the song is probably at.
-            if following && !lyrics.synced && now.duration_ms > 0 {
+            if following && !free && !lyrics.synced && now.duration_ms > 0 {
                 let fraction =
                     (f64::from(now.position_ms) / f64::from(now.duration_ms)).clamp(0.0, 1.0);
                 let content = ui.min_rect();
@@ -1491,4 +1580,13 @@ mod tests {
     }
 
 
+}
+
+#[cfg(test)]
+mod shift_tests {
+    #[test]
+    fn a_shift_never_goes_before_the_start() {
+        assert_eq!(super::shifted(1_000, 250), 1_250);
+        assert_eq!(super::shifted(100, -250), 0);
+    }
 }
