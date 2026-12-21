@@ -4204,10 +4204,6 @@ msgid "Playback speed"
 msgstr ""
 
 #: src/ui/player_bar.rs
-msgid "Playback speed (built-in player only)"
-msgstr ""
-
-#: src/ui/player_bar.rs
 msgid "Loop {a} – {b}"
 msgstr ""
 
@@ -4352,18 +4348,6 @@ msgid "Delete theme"
 msgstr ""
 
 #: src/ui/settings.rs
-msgid "Bass Boost"
-msgstr ""
-
-#: src/ui/settings.rs
-msgid "Treble Boost"
-msgstr ""
-
-#: src/ui/settings.rs
-msgid "Vocal Boost"
-msgstr ""
-
-#: src/ui/settings.rs
 msgid "Settings backup"
 msgstr ""
 
@@ -4448,7 +4432,7 @@ msgid "Global hotkeys (work in games)"
 msgstr ""
 
 #: src/ui/dialogs.rs
-msgid "Use Ctrl/Alt/Shift combos or F1–F12 keys so typing in-game is never stolen."
+msgid "Use combinations with Ctrl or Alt, or F1–F12, so typing in games is never stolen."
 msgstr ""
 
 #: src/ui/dialogs.rs
@@ -4528,10 +4512,6 @@ msgid "Enter valid YYYY-MM-DD dates."
 msgstr ""
 
 #: src/ui/stats.rs
-msgid "Export Wrapped PNG…"
-msgstr ""
-
-#: src/ui/stats.rs
 msgid "Active days"
 msgstr ""
 
@@ -4563,6 +4543,18 @@ msgstr ""
 msgid "TOP SONGS"
 msgstr ""
 
+#: src/app.rs
+msgid "Loading the whole playlist…"
+msgstr ""
+
 #: src/ui/stats.rs
-msgid "Generated locally by Spotilite"
+msgid "Save as an image…"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "Earlier"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "Later"
 msgstr ""

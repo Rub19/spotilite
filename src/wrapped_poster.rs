@@ -37,7 +37,8 @@ pub struct WrappedLabels {
     pub days_label: String,
     pub top_artists_heading: String,
     pub top_songs_heading: String,
-    pub footer: String,
+    /// The plays of a row, with `{count}` for the number.
+    pub row_plays: String,
 }
 
 impl Default for WrappedLabels {
@@ -50,7 +51,7 @@ impl Default for WrappedLabels {
             days_label: "ACTIVE DAYS".to_string(),
             top_artists_heading: "TOP ARTISTS".to_string(),
             top_songs_heading: "TOP SONGS".to_string(),
-            footer: "Generated locally by Spotilite".to_string(),
+            row_plays: "{count} plays".to_string(),
         }
     }
 }
@@ -80,17 +81,6 @@ pub fn render_png(data: &WrappedExport) -> Result<Vec<u8>, String> {
             None,
         );
     }
-
-    // Accent glow bar at top.
-    fill_rounded_rect(
-        &mut pixmap,
-        48.0,
-        44.0,
-        72.0,
-        6.0,
-        3.0,
-        skia_color(data.palette.accent, 255),
-    );
 
     let font = FontRef::new(fastframe_fonts::INTER).map_err(|e| e.to_string())?;
     let accent = skia_color(data.palette.accent, 255);
@@ -233,10 +223,11 @@ pub fn render_png(data: &WrappedExport) -> Result<Vec<u8>, String> {
                 &item.name,
                 col_w - 94.0,
             );
+            let plays = data.labels.row_plays.replace("{count}", &item.plays.to_string());
             let sub = if item.by.is_empty() {
-                format!("{} plays", item.plays)
+                plays
             } else {
-                format!("{} · {} plays", item.by, item.plays)
+                format!("{plays} \u{2022} {}", item.by)
             };
             draw_text(
                 &mut pixmap,
@@ -274,7 +265,7 @@ pub fn render_png(data: &WrappedExport) -> Result<Vec<u8>, String> {
         14.0,
         500.0,
         secondary,
-        &data.labels.footer,
+        "Spotilite",
         800.0,
     );
 
@@ -519,6 +510,16 @@ mod tests {
 
     #[test]
     fn renders_valid_png_poster() {
+        let ranked = |name: &str, by: &str| {
+            (0..8)
+                .map(|rank| Ranked {
+                    name: name.into(),
+                    by: by.into(),
+                    plays: 31 - rank * 3,
+                    ..Default::default()
+                })
+                .collect::<Vec<_>>()
+        };
         let export = WrappedExport {
             period_title: "December 2026".into(),
             listener_name: "Rub19".into(),
@@ -528,24 +529,19 @@ mod tests {
                 artist_count: 34,
                 active_days: 19,
                 unique_tracks: 87,
-                artists: vec![Ranked {
-                    name: "Daft Punk".into(),
-                    plays: 31,
-                    ..Default::default()
-                }],
-                songs: vec![Ranked {
-                    name: "Veridis Quo".into(),
-                    by: "Daft Punk".into(),
-                    plays: 18,
-                    ..Default::default()
-                }],
+                artists: ranked("Daft Punk", ""),
+                songs: ranked("Veridis Quo", "Daft Punk"),
                 ..Default::default()
             },
             palette: Palette::dark(),
             labels: WrappedLabels::default(),
-            cover_path: None,
+            cover_path: std::env::var_os("POPUP_COVER").map(Into::into),
         };
         let png = render_png(&export).unwrap();
+        // For a look at it.
+        if let Some(path) = std::env::var_os("POSTER_OUT") {
+            std::fs::write(path, &png).unwrap();
+        }
         assert!(png.starts_with(&[137, 80, 78, 71, 13, 10, 26, 10]));
         let decoded = image::load_from_memory(&png).unwrap();
         assert_eq!(decoded.width(), CARD_WIDTH);

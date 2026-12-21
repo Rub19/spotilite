@@ -1683,6 +1683,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
             "settings-playback" => app.settings_tab = crate::ui::settings::Tab::Playback,
             "settings-appearance" => app.settings_tab = crate::ui::settings::Tab::Appearance,
             "settings-equalizer" => app.settings_tab = crate::ui::settings::Tab::Equalizer,
+            "mini" => app.mini_player = true,
             "shortcuts" => app.dialog = Some(Dialog::Shortcuts),
             "premium" => app.dialog = Some(Dialog::PremiumNeeded),
             "edit" => {

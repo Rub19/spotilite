@@ -86,3 +86,8 @@ Chaque étape terminée est ajoutée ici avec les fichiers touchés, les choix t
 - Nouveau module `src/wrapped_poster.rs` : génération hors-ligne de cartes **Spotilite Wrapped** (`900×1180 PNG`) via `tiny-skia`, `skrifa`, `Inter` et `image`, avec intégration optionnelle de la pochette n°1 en cache local.
 - Contrôles de période, résumé Wrapped et export PNG dans `src/ui/stats.rs` via boîte de dialogue native (`src/backend.rs`).
 - Vérifié par `cargo test --lib --features demo` : `1601 passed; 0 failed; 6 ignored`.
+
+### 2026-12-21 — Relecture (Claude)
+- Corrigé : la réinitialisation et l'import gardent la connexion, l'export et la recherche de doublons chargent toute la playlist, un raccourci déjà pris quitte son ancienne action, `Shift+lettre` refusé en global, fin du dernier titre et pause pendant un fondu, premier encart de notification perdu, fichier de statistiques relu à chaque image.
+- Refait : mini-lecteur, fenêtre des raccourcis, notification (pochette, échelle de l'écran), sélecteur de période, boutons A-B et vitesse.
+- Retiré : les trois « Boost », doublons des préréglages Bass, Treble et Vocal Booster.

@@ -1027,28 +1027,57 @@ fn format_speed(speed: f32) -> String {
     }
 }
 
+/// A short text control beside the bar's icons, drawn as they are: bare,
+/// brighter under the pointer, green while it does something.
+fn text_control(
+    ui: &mut egui::Ui,
+    palette: &theme::Palette,
+    label: &str,
+    active: bool,
+    tip: &str,
+) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(TEXT_CONTROL_WIDTH, 28.0), Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, true, active, tip)
+    });
+    let color = if active {
+        palette.accent
+    } else if response.hovered() {
+        palette.text
+    } else {
+        palette.secondary
+    };
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        label,
+        theme::semibold(13.0),
+        color,
+    );
+    theme::focus_ring(ui, &response);
+    response.on_hover_text(tip)
+}
+
+const TEXT_CONTROL_WIDTH: f32 = 36.0;
+
+/// Whether the playing sound goes through this app's own output, the only
+/// one whose speed it can change.
+fn speed_works(app: &App, now: Option<&NowPlaying>) -> bool {
+    !app.settings.soloist_enabled && now.is_none_or(|now| now.local)
+}
+
 /// Playback speed selector for the built-in player.
-fn speed_button(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>) {
+fn speed_button(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let locale = app.locale;
-    let can_speed = !app.settings.soloist_enabled && now.is_none_or(|now| now.local);
     let current = app.settings.playback_speed;
-    let active = can_speed && (current - 1.0).abs() >= 0.01;
-    let label = format_speed(if can_speed { current } else { 1.0 });
-    let tip = if can_speed {
-        gettext(locale, "Playback speed")
-    } else {
-        gettext(locale, "Playback speed (built-in player only)")
-    };
-    let button = ui
-        .add_enabled_ui(can_speed, |ui| {
-            theme::soft_button(ui, &palette, None, &label, active)
-        })
-        .inner
-        .on_hover_text(tip);
-    if !can_speed {
-        return;
-    }
+    let button = text_control(
+        ui,
+        &palette,
+        &format_speed(current),
+        (current - 1.0).abs() >= 0.01,
+        &gettext(locale, "Playback speed"),
+    );
     fastframe_ui::Menu::new()
         .placement(fastframe_ui::PopoverPlacement::TopEnd)
         .show(&button, |menu| {
@@ -1094,15 +1123,7 @@ fn ab_button(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>) {
         },
         None => gettext(locale, "Repeat passage (A-B)").into_owned(),
     };
-    let button = ui
-        .add_enabled_ui(now.is_some(), |ui| {
-            theme::soft_button(ui, &palette, None, label, active)
-        })
-        .inner
-        .on_hover_text(tip);
-    if now.is_none() {
-        return;
-    }
+    let button = text_control(ui, &palette, label, active, &tip);
     fastframe_ui::Menu::new()
         .placement(fastframe_ui::PopoverPlacement::TopEnd)
         .show(&button, |menu| {
@@ -1307,12 +1328,12 @@ fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_
     if left - transport_right >= TRANSPORT_GAP {
         sleep_button(app, ui);
     }
-    let left = ui.min_rect().left() - ui.spacing().item_spacing.x - 42.0;
-    if left - transport_right >= TRANSPORT_GAP {
-        speed_button(app, ui, now);
+    let left = ui.min_rect().left() - ui.spacing().item_spacing.x - TEXT_CONTROL_WIDTH;
+    if left - transport_right >= TRANSPORT_GAP && speed_works(app, now) {
+        speed_button(app, ui);
     }
-    let left = ui.min_rect().left() - ui.spacing().item_spacing.x - 44.0;
-    if left - transport_right >= TRANSPORT_GAP {
+    let left = ui.min_rect().left() - ui.spacing().item_spacing.x - TEXT_CONTROL_WIDTH;
+    if left - transport_right >= TRANSPORT_GAP && now.is_some() {
         ab_button(app, ui, now);
     }
     let left = ui.min_rect().left() - ui.spacing().item_spacing.x - (18.0 + theme::ICON_BUTTON_PAD);

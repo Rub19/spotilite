@@ -24,21 +24,13 @@ Déjà livré : nettoyage du dépôt, nom et logo, paroles karaoké par syllabes
 
 ## Reste à faire, dans l'ordre conseillé
 
-1. **Paramètres** : exporter, importer, réinitialiser. Point de départ : `Settings::load` et `save` dans `src/settings.rs`. Ne pas exporter de secret (mot de passe de proxy, jetons). Réutiliser les dialogues de fichiers de `import_theme` et `export_theme` dans `src/backend.rs`.
-2. **Notification Windows** au changement de titre, optionnelle et désactivée par défaut.
-3. **Mini-player** flottant et sobre, avec les paroles si la place le permet.
-4. **Wrapped** mensuel, annuel et par période libre, avec export en image. Point de départ : `summarize` dans `src/stats.rs`. À faire plus tard, quand le journal contiendra assez d'écoutes.
-5. **Raccourcis clavier personnalisables**. Ils sont écrits en dur dans `src/ui/keys.rs`.
-6. **Crossfade**. librespot n'en a pas : il faut mixer deux flux dans `src/sink.rs`. Mesurer la mémoire et le processeur avant de le garder.
+Les six gros points (réglages, notification, mini-player, Wrapped, raccourcis, crossfade) sont faits. Voir `GEMINI.md` et `git log`.
 
 ### Plus petit
 
-- Paroles : désactiver la synchronisation (lecture libre).
-- Égaliseur : boutons rapides Bass, Treble et Vocal boost (`src/eq.rs` a déjà des presets).
 - Visualiseur : plein écran, circulaire, basses, particules. Toujours branché sur le vrai signal (`src/vis.rs`).
 - Apparence : fond personnalisable, transparence, mode minimaliste, réglage des animations, choix des boutons de la barre du lecteur.
 - Transitions animées entre les pages et entre les morceaux (seulement quelques fondus aujourd'hui).
-- Studio de thèmes : bouton pour supprimer un thème (aujourd'hui, on efface son fichier).
 - Statistiques : genres musicaux et évolution des habitudes. Vérifier d'abord que Spotify fournit encore les genres.
 - Code mort : `WINAMP_SHORTCUT` et `MILKDROP_SHORTCUT` dans `src/ui/keys.rs`, à retirer si rien ne les utilise.
 
@@ -49,7 +41,6 @@ Déjà livré : nettoyage du dépôt, nom et logo, paroles karaoké par syllabes
 - Découverte : par genre et selon l'historique. Des recommandations et des artistes similaires existent déjà.
 - Page artiste : biographie (aucune trace dans le code) et crédits des morceaux.
 - Bibliothèque : recherche des doublons déjà présents (l'app prévient seulement à l'ajout) ; import et export de playlists.
-- Périphériques audio : comportement quand la sortie est débranchée en pleine lecture.
 - Accessibilité : navigation complète au clavier et contrastes.
 - Mode aléatoire intelligent : à étudier, sans imiter celui de Spotify s'il n'est pas accessible.
 

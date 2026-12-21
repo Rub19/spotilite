@@ -1302,7 +1302,8 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
             filtered_row(ui, &palette, &needle, &playback, &playback_rows[16], |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    for secs in [0u8, 2, 5, 8, 12] {
+                    // Laid from the right, as every control of these rows.
+                    for secs in [12u8, 8, 5, 2, 0] {
                         let label = if secs == 0 {
                             gettext(locale, "Off").into_owned()
                         } else {
@@ -1328,7 +1329,7 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
             filtered_row(ui, &palette, &needle, &playback, &playback_rows[17], |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    for speed in [0.75f32, 1.0, 1.25, 1.5, 2.0] {
+                    for speed in [2.0f32, 1.5, 1.25, 1.0, 0.75] {
                         let label = if (speed - 1.0).abs() < 0.01 {
                             "1×".to_string()
                         } else {
@@ -2054,22 +2055,6 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
                 .unwrap_or(usize::MAX);
             let eq_extra_visible = equalizer_rows[1].matches(&needle, &equalizer);
             if eq_extra_visible {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::splat(6.0);
-                    for boost in crate::eq::EqBoost::ALL {
-                        let label = match boost {
-                            crate::eq::EqBoost::Bass => gettext(locale, "Bass Boost"),
-                            crate::eq::EqBoost::Treble => gettext(locale, "Treble Boost"),
-                            crate::eq::EqBoost::Vocal => gettext(locale, "Vocal Boost"),
-                        };
-                        let active =
-                            app.settings.eq_on && app.settings.eq_bands_db == boost.bands_db();
-                        if theme::soft_button(ui, &palette, None, &label, active).clicked() {
-                            app.actions.push(Action::ToggleEqBoost(boost));
-                        }
-                    }
-                });
-                ui.add_space(6.0);
                 if let Some(picked) = widgets::wrapped_chips(ui, &palette, &names, current) {
                     app.actions.push(match picked.checked_sub(built_in) {
                         Some(user) => Action::ApplyUserEqPreset(user_presets[user].name.clone()),

@@ -926,7 +926,7 @@ fn mini_native_options(always_on_top: bool) -> eframe::NativeOptions {
         .with_title("Spotilite Mini")
         .with_decorations(false)
         .with_inner_size([390.0, 152.0])
-        .with_min_inner_size([320.0, 132.0])
+        .with_min_inner_size([340.0, 146.0])
         .with_max_inner_size([560.0, 220.0])
         .with_resizable(true)
         .with_taskbar(true)

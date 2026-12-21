@@ -1012,6 +1012,8 @@ pub struct App {
     pub ab_loop: Option<AbLoop>,
     pub global_hotkeys: crate::hotkeys::GlobalHotkeys,
     pub recording_hotkey: Option<crate::hotkeys::RecordingTarget>,
+    /// An export or duplicate search held until its playlist is all loaded.
+    whole_playlist_wait: Option<(String, Action)>,
     pub player_bar_analyser: crate::vis::WideAnalyser,
     /// The window's pixels per point when it last drew, so artwork chosen
     /// away from the drawing code fits the display it lands on.
@@ -1682,6 +1684,7 @@ impl App {
             ab_loop: None,
             global_hotkeys,
             recording_hotkey: None,
+            whole_playlist_wait: None,
             player_bar_analyser: crate::vis::WideAnalyser::default(),
             pixels_per_point: 1.0,
         };
@@ -3184,6 +3187,7 @@ impl App {
                     if let Some(old_key) = old_key {
                         let _ = imported.restore_proxy_password(&old_key);
                     }
+                    imported.keep_device(&self.settings);
                     self.settings = imported;
                     self.locale = self.settings.language.resolve();
                     self.mark_settings_dirty();
@@ -4951,6 +4955,40 @@ impl App {
         }
     }
 
+    /// Whether every row of playlist `id` is loaded, or as many as can be.
+    fn whole_playlist(&self, id: &str) -> bool {
+        self.playlist_pages.get(id).is_none_or(|page| {
+            page.items.is_complete() || page.items.error.is_some() || !self.network_reachable
+        })
+    }
+
+    fn wait_for_playlist(&mut self, id: String, action: Action) {
+        self.toast(gettext(self.locale, "Loading the whole playlist…"));
+        self.whole_playlist_wait = Some((id, action));
+    }
+
+    /// Loads the rest of the playlist an export or a duplicate search waits
+    /// for, a page at a time, then runs it.
+    fn load_whole_playlist(&mut self) {
+        let Some((id, _)) = &self.whole_playlist_wait else {
+            return;
+        };
+        let id = id.clone();
+        if self.whole_playlist(&id) {
+            if let Some((_, action)) = self.whole_playlist_wait.take() {
+                self.actions.push(action);
+            }
+        } else if self
+            .playlist_pages
+            .get(&id)
+            .is_some_and(|page| page.items.base_offset > 0 && !page.items.loading)
+        {
+            self.load_playlist_items_at(&id, 0);
+        } else {
+            self.load_more(Page::Playlist(id));
+        }
+    }
+
     fn check_ab_loop(&mut self, now: Instant) {
         let Some(playing) = self.now_playing() else {
             self.ab_loop = None;
@@ -4980,6 +5018,7 @@ impl App {
         let tick_now = Instant::now();
         self.check_sleep(tick_now);
         self.check_ab_loop(tick_now);
+        self.load_whole_playlist();
         self.poll_custom_themes(ctx);
         self.retry_soloist_when_due(ctx);
         self.apply_soloist_prefs_when_due(ctx);
@@ -6010,7 +6049,12 @@ impl App {
                 format!("{} · {}", now.subtitle, now.album_name)
             };
             let dark = ctx.system_theme() != Some(egui::Theme::Light);
-            self.notifier.notify(&now.title, &sub, dark);
+            let cover = now
+                .art_small
+                .as_deref()
+                .or(now.art_url.as_deref())
+                .and_then(|url| self.backend.art().cached_file(url));
+            self.notifier.notify(&now.title, &sub, cover, dark);
         }
         #[cfg(target_os = "macos")]
         crate::mac_menu::set_playing(playing);
@@ -14112,6 +14156,12 @@ impl App {
                     );
                 }
             }
+            Action::ExportPlaylist(id) if !self.whole_playlist(&id) => {
+                self.wait_for_playlist(id.clone(), Action::ExportPlaylist(id));
+            }
+            Action::FindPlaylistDuplicates(id) if !self.whole_playlist(&id) => {
+                self.wait_for_playlist(id.clone(), Action::FindPlaylistDuplicates(id));
+            }
             Action::ExportPlaylist(id) => {
                 if let Some(page) = self.playlist_pages.get(&id) {
                     let name = page
@@ -14200,7 +14250,7 @@ impl App {
             }
             Action::ConfirmResetSettings => {
                 self.dialog = None;
-                self.settings = Settings::default();
+                self.settings = self.settings.reset();
                 self.locale = self.settings.language.resolve();
                 self.mark_settings_dirty();
                 self.sync_audio_prefs();
@@ -14569,26 +14619,13 @@ impl App {
                     self.push_eq();
                 }
             }
-            Action::ToggleEqBoost(boost) => {
-                let already =
-                    self.settings.eq_on && self.settings.eq_bands_db == boost.bands_db();
-                if already {
-                    self.settings.eq_bands_db = [0.0; 10];
-                    self.settings.eq_preamp_db = 0.0;
-                } else {
-                    self.settings.eq_bands_db = boost.bands_db();
-                    self.settings.eq_preamp_db = boost.preamp_db();
-                    self.settings.eq_on = true;
-                }
-                self.push_eq();
-            }
             Action::SetShortcut(slot, binding) => {
-                self.settings.shortcuts.set(slot, binding);
+                self.settings.shortcuts.assign(slot, binding);
                 self.recording_hotkey = None;
                 self.mark_settings_dirty();
             }
             Action::SetGlobalHotkey(slot, binding) => {
-                self.settings.global_hotkeys.set(slot, binding);
+                self.settings.global_hotkeys.assign(slot, binding);
                 self.recording_hotkey = None;
                 self.global_hotkeys.sync(&self.settings.global_hotkeys, false);
                 self.mark_settings_dirty();
@@ -25327,6 +25364,27 @@ mod tests {
         );
         app.reveal_theme_changes = false;
         app
+    }
+
+    #[test]
+    fn a_duplicate_search_waits_for_the_whole_playlist() {
+        let mut app = test_app("whole-playlist");
+        let ctx = egui::Context::default();
+        let mut page = crate::model::PlaylistPage::default();
+        page.items.loaded_once = true;
+        page.items.next_offset = Some(100);
+        app.playlist_pages.insert("p".into(), page);
+        app.apply(Action::FindPlaylistDuplicates("p".into()), &ctx);
+        app.load_whole_playlist();
+        assert!(app.whole_playlist_wait.is_some());
+        assert!(app.actions.is_empty());
+        app.playlist_pages.get_mut("p").unwrap().items.next_offset = None;
+        app.load_whole_playlist();
+        assert!(app.whole_playlist_wait.is_none());
+        assert!(matches!(
+            app.actions.as_slice(),
+            [Action::FindPlaylistDuplicates(id)] if id == "p"
+        ));
     }
 
     /// #1233: pages are made sure of on every frame. A playlist whose songs

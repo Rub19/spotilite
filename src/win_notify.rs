@@ -57,17 +57,28 @@ impl Notifier {
         }
     }
 
-    pub fn notify(&mut self, title: &str, subtitle: &str, dark: bool) {
+    pub fn notify(
+        &mut self,
+        title: &str,
+        subtitle: &str,
+        cover: Option<std::path::PathBuf>,
+        dark: bool,
+    ) {
         if !self.enabled {
             return;
         }
         #[cfg(windows)]
         {
             let worker = self.worker.get_or_insert_with(win::NotifyWorker::spawn);
-            worker.show(title.to_string(), subtitle.to_string(), dark);
+            worker.show(win::ToastPayload {
+                title: title.to_string(),
+                subtitle: subtitle.to_string(),
+                cover,
+                dark,
+            });
         }
         #[cfg(not(windows))]
-        let _ = (title, subtitle, dark);
+        let _ = (title, subtitle, cover, dark);
     }
 }
 
@@ -79,13 +90,14 @@ mod win {
 
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows_sys::Win32::Graphics::Gdi::{
-        BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, CreateRoundRectRgn,
-        CreateSolidBrush, DEFAULT_CHARSET, DEFAULT_PITCH, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX,
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, CreateRoundRectRgn,
+        CreateSolidBrush, DEFAULT_CHARSET, DEFAULT_PITCH, DIB_RGB_COLORS, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX,
         DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW, EndPaint, FF_DONTCARE, FillRect,
-        InvalidateRect, OUT_DEFAULT_PRECIS, PAINTSTRUCT, SelectObject, SetBkMode, SetTextColor,
+        InvalidateRect, OUT_DEFAULT_PRECIS, PAINTSTRUCT, SelectObject, SetBkMode, SetDIBitsToDevice, SetTextColor,
         SetWindowRgn, TRANSPARENT,
     };
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
         GetWindowLongPtrW, GWLP_USERDATA, KillTimer, MSG, PostMessageW, PostQuitMessage,
@@ -95,19 +107,24 @@ mod win {
         WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, HWND_TOPMOST, SWP_NOACTIVATE,
     };
 
+    // At 100%; `scaled` takes them to the display's scale.
     const WIDTH: i32 = 340;
     const HEIGHT: i32 = 72;
     const MARGIN: i32 = 16;
+    const COVER: i32 = 52;
+    const PAD: i32 = 10;
     const WM_SHOW_TOAST: u32 = WM_APP + 10;
     const WM_STOP: u32 = WM_APP + 11;
     const TIMER_HIDE: usize = 1;
     const DISPLAY_MS: u32 = 3800;
 
     #[derive(Clone, Default)]
-    struct ToastPayload {
-        title: String,
-        subtitle: String,
-        dark: bool,
+    pub struct ToastPayload {
+        pub title: String,
+        pub subtitle: String,
+        /// The cover's file, once downloaded.
+        pub cover: Option<std::path::PathBuf>,
+        pub dark: bool,
     }
 
     pub struct NotifyWorker {
@@ -133,12 +150,8 @@ mod win {
             }
         }
 
-        pub fn show(&self, title: String, subtitle: String, dark: bool) {
-            *self.payload.lock().unwrap_or_else(|p| p.into_inner()) = ToastPayload {
-                title,
-                subtitle,
-                dark,
-            };
+        pub fn show(&self, payload: ToastPayload) {
+            *self.payload.lock().unwrap_or_else(|p| p.into_inner()) = payload;
             let raw = self.hwnd.load(Ordering::Acquire);
             if raw != 0 {
                 unsafe {
@@ -156,10 +169,33 @@ mod win {
                     PostMessageW(raw as HWND, WM_STOP, 0, 0);
                 }
             }
-            if let Some(handle) = self.thread.take() {
+            // Without its window yet the thread cannot be told to stop, and
+            // the process ending ends it.
+            if raw != 0
+                && let Some(handle) = self.thread.take()
+            {
                 let _ = handle.join();
             }
         }
+    }
+
+    /// `length` at the primary display's scale, where the popup is shown.
+    fn scaled(length: i32) -> i32 {
+        length * unsafe { GetDpiForSystem() } as i32 / 96
+    }
+
+    /// The cover at `side` pixels as the BGRX rows GDI draws.
+    fn cover_pixels(path: &std::path::Path, side: i32) -> Option<Vec<u8>> {
+        let image = image::load_from_memory(&std::fs::read(path).ok()?).ok()?;
+        let side = side as u32;
+        let mut pixels = image
+            .resize_to_fill(side, side, image::imageops::FilterType::Triangle)
+            .to_rgba8()
+            .into_raw();
+        for pixel in pixels.chunks_exact_mut(4) {
+            pixel.swap(0, 2);
+        }
+        Some(pixels)
     }
 
     const fn colorref(r: u8, g: u8, b: u8) -> u32 {
@@ -187,8 +223,8 @@ mod win {
                     )
                 } != 0
                 {
-                    x = area.right - WIDTH - MARGIN;
-                    y = area.bottom - HEIGHT - MARGIN;
+                    x = area.right - scaled(WIDTH + MARGIN);
+                    y = area.bottom - scaled(HEIGHT + MARGIN);
                 } else {
                     x = 32;
                     y = 32;
@@ -199,8 +235,8 @@ mod win {
                         HWND_TOPMOST,
                         x,
                         y,
-                        WIDTH,
-                        HEIGHT,
+                        scaled(WIDTH),
+                        scaled(HEIGHT),
                         SWP_NOACTIVATE,
                     );
                     ShowWindow(hwnd, SW_SHOWNOACTIVATE);
@@ -229,57 +265,76 @@ mod win {
                 } else {
                     ToastPayload::default()
                 };
-                let (bg, border, fg, sub) = if payload.dark {
+                // Spotify's own raised surface and text greys.
+                let (bg, fg, sub) = if payload.dark {
                     (
-                        colorref(24, 24, 28),
-                        colorref(48, 48, 56),
-                        colorref(245, 245, 247),
-                        colorref(170, 174, 184),
+                        colorref(40, 40, 40),
+                        colorref(255, 255, 255),
+                        colorref(179, 179, 179),
                     )
                 } else {
                     (
-                        colorref(248, 248, 250),
-                        colorref(216, 218, 224),
-                        colorref(18, 18, 22),
-                        colorref(96, 100, 110),
+                        colorref(255, 255, 255),
+                        colorref(18, 18, 18),
+                        colorref(95, 95, 95),
                     )
                 };
                 let full = RECT {
                     left: 0,
                     top: 0,
-                    right: WIDTH,
-                    bottom: HEIGHT,
+                    right: scaled(WIDTH),
+                    bottom: scaled(HEIGHT),
                 };
-                let inner = RECT {
-                    left: 1,
-                    top: 1,
-                    right: WIDTH - 1,
-                    bottom: HEIGHT - 1,
-                };
-                let accent_bar = RECT {
-                    left: 0,
-                    top: 0,
-                    right: 5,
-                    bottom: HEIGHT,
+                let side = scaled(COVER);
+                let cover = payload
+                    .cover
+                    .as_deref()
+                    .and_then(|path| cover_pixels(path, side));
+                let text_left = if cover.is_some() {
+                    scaled(PAD + COVER + 12)
+                } else {
+                    scaled(16)
                 };
                 unsafe {
-                    let b_brush = CreateSolidBrush(border);
-                    FillRect(hdc, &full, b_brush);
-                    DeleteObject(b_brush as _);
+                    let brush = CreateSolidBrush(bg);
+                    FillRect(hdc, &full, brush);
+                    DeleteObject(brush as _);
 
-                    let bg_brush = CreateSolidBrush(bg);
-                    FillRect(hdc, &inner, bg_brush);
-                    DeleteObject(bg_brush as _);
-
-                    let green_brush = CreateSolidBrush(colorref(30, 215, 96));
-                    FillRect(hdc, &accent_bar, green_brush);
-                    DeleteObject(green_brush as _);
+                    if let Some(pixels) = &cover {
+                        let info = BITMAPINFO {
+                            bmiHeader: BITMAPINFOHEADER {
+                                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                                biWidth: side,
+                                // Rows from the top down.
+                                biHeight: -side,
+                                biPlanes: 1,
+                                biBitCount: 32,
+                                biCompression: BI_RGB,
+                                ..Default::default()
+                            },
+                            ..Default::default()
+                        };
+                        SetDIBitsToDevice(
+                            hdc,
+                            scaled(PAD),
+                            scaled(PAD),
+                            side as u32,
+                            side as u32,
+                            0,
+                            0,
+                            0,
+                            side as u32,
+                            pixels.as_ptr().cast(),
+                            &info,
+                            DIB_RGB_COLORS,
+                        );
+                    }
 
                     SetBkMode(hdc, TRANSPARENT as i32);
 
                     let font_face: Vec<u16> = "Segoe UI\0".encode_utf16().collect();
                     let title_font = CreateFontW(
-                        17,
+                        -scaled(14),
                         0,
                         0,
                         0,
@@ -295,7 +350,7 @@ mod win {
                         font_face.as_ptr(),
                     );
                     let sub_font = CreateFontW(
-                        14,
+                        -scaled(12),
                         0,
                         0,
                         0,
@@ -315,10 +370,10 @@ mod win {
                     SetTextColor(hdc, fg);
                     let mut title_w: Vec<u16> = payload.title.encode_utf16().collect();
                     let mut title_rect = RECT {
-                        left: 16,
-                        top: 13,
-                        right: WIDTH - 14,
-                        bottom: 37,
+                        left: text_left,
+                        top: scaled(14),
+                        right: scaled(WIDTH - 14),
+                        bottom: scaled(36),
                     };
                     DrawTextW(
                         hdc,
@@ -332,10 +387,10 @@ mod win {
                     SetTextColor(hdc, sub);
                     let mut sub_w: Vec<u16> = payload.subtitle.encode_utf16().collect();
                     let mut sub_rect = RECT {
-                        left: 16,
-                        top: 38,
-                        right: WIDTH - 14,
-                        bottom: 60,
+                        left: text_left,
+                        top: scaled(36),
+                        right: scaled(WIDTH - 14),
+                        bottom: scaled(56),
                     };
                     DrawTextW(
                         hdc,
@@ -405,11 +460,20 @@ mod win {
         }
         let payload_ptr = Arc::into_raw(payload);
         unsafe {
-            let rgn = CreateRoundRectRgn(0, 0, WIDTH + 1, HEIGHT + 1, 14, 14);
+            let rgn = CreateRoundRectRgn(
+                0,
+                0,
+                scaled(WIDTH) + 1,
+                scaled(HEIGHT) + 1,
+                scaled(16),
+                scaled(16),
+            );
             SetWindowRgn(hwnd, rgn, 0);
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, payload_ptr as isize);
         }
         hwnd_out.store(hwnd as isize, Ordering::Release);
+        // The first song was handed over before there was a window to tell.
+        unsafe { PostMessageW(hwnd, WM_SHOW_TOAST, 0, 0) };
 
         let mut msg = MSG::default();
         while unsafe { GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) } > 0 {
@@ -423,6 +487,20 @@ mod win {
         unsafe {
             drop(Arc::from_raw(payload_ptr));
         }
+    }
+
+    /// Shows the popup for real, for a look at it: `cargo test -- --ignored popup`.
+    #[test]
+    #[ignore = "shows a window on the desktop"]
+    fn popup() {
+        let worker = NotifyWorker::spawn();
+        worker.show(ToastPayload {
+            title: "Rosewood".into(),
+            subtitle: "Bonobo · Fragments".into(),
+            cover: std::env::var_os("POPUP_COVER").map(Into::into),
+            dark: true,
+        });
+        std::thread::sleep(std::time::Duration::from_secs(4));
     }
 }
 

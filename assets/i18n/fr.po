@@ -4609,10 +4609,6 @@ msgid "Playback speed"
 msgstr "Vitesse de lecture"
 
 #: src/ui/player_bar.rs
-msgid "Playback speed (built-in player only)"
-msgstr "Vitesse de lecture (lecteur intégré uniquement)"
-
-#: src/ui/player_bar.rs
 msgid "Loop {a} – {b}"
 msgstr "Boucle {a} – {b}"
 
@@ -4757,18 +4753,6 @@ msgid "Delete theme"
 msgstr "Supprimer le thème"
 
 #: src/ui/settings.rs
-msgid "Bass Boost"
-msgstr "Boost basses"
-
-#: src/ui/settings.rs
-msgid "Treble Boost"
-msgstr "Boost aigus"
-
-#: src/ui/settings.rs
-msgid "Vocal Boost"
-msgstr "Boost voix"
-
-#: src/ui/settings.rs
 msgid "Settings backup"
 msgstr "Sauvegarde des réglages"
 
@@ -4853,8 +4837,8 @@ msgid "Global hotkeys (work in games)"
 msgstr "Raccourcis globaux (actifs en jeu)"
 
 #: src/ui/dialogs.rs
-msgid "Use Ctrl/Alt/Shift combos or F1–F12 keys so typing in-game is never stolen."
-msgstr "Utilisez des combinaisons Ctrl/Alt/Shift ou F1–F12 pour ne pas gêner la frappe en jeu."
+msgid "Use combinations with Ctrl or Alt, or F1–F12, so typing in games is never stolen."
+msgstr "Utilisez des combinaisons avec Ctrl ou Alt, ou F1–F12, pour ne pas gêner la frappe en jeu."
 
 #: src/ui/dialogs.rs
 msgid "Navigation & list shortcuts"
@@ -4933,10 +4917,6 @@ msgid "Enter valid YYYY-MM-DD dates."
 msgstr "Saisissez des dates valides au format AAAA-MM-JJ."
 
 #: src/ui/stats.rs
-msgid "Export Wrapped PNG…"
-msgstr "Exporter en image PNG…"
-
-#: src/ui/stats.rs
 msgid "Active days"
 msgstr "Jours actifs"
 
@@ -4968,6 +4948,18 @@ msgstr "TOP ARTISTES"
 msgid "TOP SONGS"
 msgstr "TOP TITRES"
 
+#: src/app.rs
+msgid "Loading the whole playlist…"
+msgstr "Chargement de toute la playlist…"
+
 #: src/ui/stats.rs
-msgid "Generated locally by Spotilite"
-msgstr "Généré localement par Spotilite"
+msgid "Save as an image…"
+msgstr "Enregistrer en image…"
+
+#: src/ui/stats.rs
+msgid "Earlier"
+msgstr "Plus ancien"
+
+#: src/ui/stats.rs
+msgid "Later"
+msgstr "Plus récent"

@@ -341,34 +341,6 @@ pub const PRESETS: &[Preset] = &[
     },
 ];
 
-/// One-click equalizer boost curves with protective negative preamp headroom.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EqBoost {
-    Bass,
-    Treble,
-    Vocal,
-}
-
-impl EqBoost {
-    pub const ALL: [Self; 3] = [Self::Bass, Self::Treble, Self::Vocal];
-
-    pub fn preamp_db(self) -> f32 {
-        match self {
-            Self::Bass => -2.0,
-            Self::Treble => -2.0,
-            Self::Vocal => -1.5,
-        }
-    }
-
-    pub fn bands_db(self) -> [f32; 10] {
-        match self {
-            Self::Bass => [8.8, 7.2, 5.6, 3.2, 0.8, 0.0, 0.0, 0.0, 0.0, 0.0],
-            Self::Treble => [0.0, 0.0, 0.0, 0.0, 0.0, 0.8, 3.2, 5.6, 7.2, 8.8],
-            Self::Vocal => [-2.4, -4.8, -4.8, 1.6, 5.6, 5.6, 4.0, 1.6, 0.0, -2.4],
-        }
-    }
-}
-
 /// The settings as the window and the player's thread share them.
 pub type SharedEq = Arc<Mutex<EqSettings>>;
 

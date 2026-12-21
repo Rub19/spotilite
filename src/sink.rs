@@ -343,6 +343,13 @@ impl AudioControl {
         self.crossfade_draining.load(Ordering::SeqCst)
     }
 
+    /// Whether the decoder has handed over the current track to its end.
+    fn decoded_to_the_end(&self) -> bool {
+        let written = self.written_frames.load(Ordering::Relaxed) * 1_000 / u64::from(SAMPLE_RATE);
+        let decoded = u64::from(self.track_pos_ms.load(Ordering::Relaxed)) + written;
+        decoded + 1_000 >= u64::from(self.track_duration_ms.load(Ordering::Relaxed))
+    }
+
     /// Advances the decoded position by `source_frames` (at 44.1 kHz) and
     /// returns `Some(crossfade_ms)` the first time the current track enters
     /// its crossfade tail.
@@ -1015,8 +1022,24 @@ impl Sink for RodioSink {
             // what is in it. During steady playback that is the whole
             // 50 ms; just after a seek or a track change it is whatever has
             // been decoded since.
-            output.transport.fade_out_over(output.queued.frames());
-            let deadline = Instant::now() + DRAIN_TIMEOUT;
+            let queued = output.queued.frames();
+            let deadline = if self.control.is_crossfade_draining() {
+                let left = Duration::from_secs_f64(queued as f64 / f64::from(output.sample_rate));
+                if self.control.decoded_to_the_end() {
+                    // Nothing follows the last song: its tail, already on
+                    // its way down, plays out. A new song stops the queue.
+                    Instant::now() + left + DRAIN_TIMEOUT
+                } else {
+                    // Pause: the tail queued ahead is kept for Play.
+                    output.transport.fade_out_over(queued);
+                    Instant::now()
+                        + TRANSPORT_FADE
+                        + Duration::from_millis(u64::from(self.control.buffer_ms))
+                }
+            } else {
+                output.transport.fade_out_over(queued);
+                Instant::now() + DRAIN_TIMEOUT
+            };
             while !output.sink.empty() && !output.failed() && Instant::now() < deadline {
                 thread::sleep(Duration::from_millis(10));
             }
@@ -2354,6 +2377,9 @@ mod tests {
         assert_eq!(control.note_decoded_frames(44_100 * 16), Some(5_000));
         assert!(control.is_crossfade_draining());
         assert_eq!(control.note_decoded_frames(44_100), None);
+        assert!(!control.decoded_to_the_end());
+        assert_eq!(control.note_decoded_frames(44_100 * 3), None);
+        assert!(control.decoded_to_the_end());
 
         control.handle_player_event(&PlayerEvent::TrackChanged {
             audio_item: Box::new(track1),

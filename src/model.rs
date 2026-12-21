@@ -1441,7 +1441,6 @@ pub enum Action {
     ConfirmResetSettings,
     DeleteCustomThemePrompt(String),
     ConfirmDeleteCustomTheme(String),
-    ToggleEqBoost(crate::eq::EqBoost),
     SetShortcut(crate::hotkeys::ShortcutSlot, crate::hotkeys::KeyBinding),
     SetGlobalHotkey(
         crate::hotkeys::GlobalHotkeySlot,

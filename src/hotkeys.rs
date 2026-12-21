@@ -5,6 +5,8 @@ use std::sync::{Arc, Mutex};
 use egui::{Key, Modifiers};
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::{Locale, pgettext};
+
 /// A serializable keyboard shortcut combination.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -69,7 +71,7 @@ impl KeyBinding {
         self.ctrl as u8 + self.alt as u8 + self.shift as u8
     }
 
-    pub fn display(&self) -> String {
+    pub fn display(&self, locale: Locale) -> String {
         if self.is_empty() {
             return String::from("—");
         }
@@ -83,8 +85,11 @@ impl KeyBinding {
         if self.shift {
             parts.push("Shift");
         }
-        let key_label = pretty_key_name(&self.key);
-        parts.push(key_label);
+        let key = match self.key.as_str() {
+            "Space" => pgettext(locale, "key", "Space"),
+            key => pretty_key_name(key).into(),
+        };
+        parts.push(&key);
         parts.join("+")
     }
 
@@ -104,13 +109,13 @@ impl KeyBinding {
         if self.shift {
             mods |= MOD_SHIFT;
         }
-        // Global hotkeys without modifiers other than F-keys or media keys risk
-        // stealing normal typing; still allow F1..F12 or media keys bare.
-        let bare_allowed = is_function_or_media_key(&self.key);
-        if !self.ctrl && !self.alt && !self.shift && !bare_allowed {
-            return None;
-        }
-        Some((mods, vk))
+        self.allowed_globally().then_some((mods, vk))
+    }
+
+    /// Whether the whole system can give this combination up: a plain or
+    /// shifted letter would be stolen from everything typed.
+    pub fn allowed_globally(&self) -> bool {
+        self.ctrl || self.alt || is_function_or_media_key(&self.key)
     }
 }
 
@@ -212,7 +217,17 @@ impl ShortcutsConfig {
         }
     }
 
-    pub fn set(&mut self, slot: ShortcutSlot, binding: KeyBinding) {
+    /// Gives `slot` this binding and takes it from any slot that had it.
+    pub fn assign(&mut self, slot: ShortcutSlot, binding: KeyBinding) {
+        for other in ShortcutSlot::ALL {
+            if *self.get(other) == binding {
+                self.set(other, KeyBinding::default());
+            }
+        }
+        self.set(slot, binding);
+    }
+
+    fn set(&mut self, slot: ShortcutSlot, binding: KeyBinding) {
         let target = match slot {
             ShortcutSlot::PlayPause => &mut self.play_pause,
             ShortcutSlot::Previous => &mut self.previous,
@@ -316,7 +331,17 @@ impl GlobalHotkeysConfig {
         }
     }
 
-    pub fn set(&mut self, slot: GlobalHotkeySlot, binding: Option<KeyBinding>) {
+    /// Gives `slot` this binding and takes it from any slot that had it.
+    pub fn assign(&mut self, slot: GlobalHotkeySlot, binding: Option<KeyBinding>) {
+        for other in GlobalHotkeySlot::ALL {
+            if self.get(other).is_some() && self.get(other) == binding.as_ref() {
+                self.set(other, None);
+            }
+        }
+        self.set(slot, binding);
+    }
+
+    fn set(&mut self, slot: GlobalHotkeySlot, binding: Option<KeyBinding>) {
         let target = match slot {
             GlobalHotkeySlot::PlayPause => &mut self.play_pause,
             GlobalHotkeySlot::Previous => &mut self.previous,
@@ -713,7 +738,11 @@ mod win {
                     PostMessageW(raw as HWND, WM_STOP, 0, 0);
                 }
             }
-            if let Some(handle) = self.thread.take() {
+            // Without its window yet the thread cannot be told to stop, and
+            // the process ending ends it.
+            if raw != 0
+                && let Some(handle) = self.thread.take()
+            {
                 let _ = handle.join();
             }
         }
@@ -792,7 +821,7 @@ mod win {
             if ok == 0 {
                 log::debug!(
                     "Global hotkey {} ({}) could not be registered (already in use?)",
-                    binding.display(),
+                    binding.key,
                     slot.id()
                 );
             }
@@ -863,7 +892,7 @@ mod tests {
     #[test]
     fn key_binding_round_trips_egui_and_win32() {
         let binding = KeyBinding::new(true, true, false, "Space");
-        assert_eq!(binding.display(), if cfg!(target_os = "macos") { "Cmd+Option+Space" } else { "Ctrl+Alt+Space" });
+        assert_eq!(binding.display(Locale::English), if cfg!(target_os = "macos") { "Cmd+Option+Space" } else { "Ctrl+Alt+Space" });
         let (mods, key) = binding.to_egui().unwrap();
         assert_eq!(key, Key::Space);
         assert!(mods.command && mods.alt && !mods.shift);
@@ -877,9 +906,18 @@ mod tests {
             assert_eq!(vk, 0x20);
             // Unmodified regular keys are rejected for global hotkeys so typing stays safe.
             assert!(KeyBinding::new(false, false, false, "Space").to_win32().is_none());
+            assert!(KeyBinding::new(false, false, true, "A").to_win32().is_none());
             // Unmodified F-keys work globally (e.g. in-game).
             assert!(KeyBinding::new(false, false, false, "F9").to_win32().is_some());
         }
+    }
+
+    #[test]
+    fn a_reused_binding_leaves_its_old_slot() {
+        let mut cfg = ShortcutsConfig::default();
+        cfg.assign(ShortcutSlot::Shuffle, cfg.mute.clone());
+        assert_eq!(cfg.shuffle.key, "M");
+        assert!(cfg.mute.is_empty());
     }
 
     #[test]

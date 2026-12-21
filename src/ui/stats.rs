@@ -34,7 +34,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let locale = app.locale;
     ui.add_space(12.0);
-    theme::text(
+    let title = theme::text(
         ui,
         gettext(locale, "Statistics"),
         theme::bold(30.0),
@@ -54,11 +54,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 
     let now = jiff::Zoned::now();
     let today = now.date();
-    let path = app.dirs.stats_file();
-    let (avail_months, avail_years) = crate::stats::available_months_and_years(
-        &crate::stats::load(&path, app.plays.plays()),
-        &now,
-    );
+    let (avail_months, avail_years) = calendar(app, ui, &now);
 
     let mode_id = egui::Id::unique("stats-mode");
     let month_id = egui::Id::unique("stats-month-pick");
@@ -115,8 +111,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 let has_older = idx + 1 < avail_months.len();
                 let has_newer = idx > 0;
                 ui.add_enabled_ui(has_older, |ui| {
-                    if theme::soft_button(ui, &palette, Some(Icon::ChevronLeft), "", false)
-                        .clicked()
+                    if step_button(ui, &palette, Icon::ChevronLeft, &gettext(locale, "Earlier"))
                     {
                         month_pick = avail_months[idx + 1];
                         ui.data_mut(|d| d.insert_temp(month_id, month_pick));
@@ -124,13 +119,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 });
                 theme::text(
                     ui,
-                    format!("{:04}-{:02}", month_pick.0, month_pick.1),
+                    month_name(locale, month_pick.0, month_pick.1),
                     theme::semibold(15.0),
                     palette.text,
                 );
                 ui.add_enabled_ui(has_newer, |ui| {
-                    if theme::soft_button(ui, &palette, Some(Icon::ChevronRight), "", false)
-                        .clicked()
+                    if step_button(ui, &palette, Icon::ChevronRight, &gettext(locale, "Later"))
                     {
                         month_pick = avail_months[idx - 1];
                         ui.data_mut(|d| d.insert_temp(month_id, month_pick));
@@ -153,8 +147,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 let has_older = idx + 1 < avail_years.len();
                 let has_newer = idx > 0;
                 ui.add_enabled_ui(has_older, |ui| {
-                    if theme::soft_button(ui, &palette, Some(Icon::ChevronLeft), "", false)
-                        .clicked()
+                    if step_button(ui, &palette, Icon::ChevronLeft, &gettext(locale, "Earlier"))
                     {
                         year_pick = avail_years[idx + 1];
                         ui.data_mut(|d| d.insert_temp(year_id, year_pick));
@@ -167,8 +160,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     palette.text,
                 );
                 ui.add_enabled_ui(has_newer, |ui| {
-                    if theme::soft_button(ui, &palette, Some(Icon::ChevronRight), "", false)
-                        .clicked()
+                    if step_button(ui, &palette, Icon::ChevronRight, &gettext(locale, "Later"))
                     {
                         year_pick = avail_years[idx - 1];
                         ui.data_mut(|d| d.insert_temp(year_id, year_pick));
@@ -184,13 +176,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 theme::text(ui, gettext(locale, "From"), theme::regular(13.0), palette.secondary);
                 ui.add(
                     egui::TextEdit::singleline(&mut custom_start)
-                        .desired_width(105.0)
+                        .desired_width(130.0)
                         .hint_text("YYYY-MM-DD"),
                 );
                 theme::text(ui, gettext(locale, "To"), theme::regular(13.0), palette.secondary);
                 ui.add(
                     egui::TextEdit::singleline(&mut custom_end)
-                        .desired_width(105.0)
+                        .desired_width(130.0)
                         .hint_text("YYYY-MM-DD"),
                 );
             });
@@ -239,26 +231,31 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         return;
     }
 
-    // Exportable Wrapped summary card strip.
     let period_title = match &range {
         StatsRange::FourWeeks => gettext(locale, "Last 4 weeks").into_owned(),
         StatsRange::Year => gettext(locale, "Last 12 months").into_owned(),
         StatsRange::AllTime => gettext(locale, "All time").into_owned(),
-        StatsRange::Month { year, month } => format!("{year:04}-{month:02}"),
+        StatsRange::Month { year, month } => month_name(locale, *year, *month),
         StatsRange::CalendarYear(year) => format!("{year}"),
         StatsRange::Custom { start, end } => format!(
-            "{} — {}",
-            start.strftime("%Y-%m-%d"),
-            end.strftime("%Y-%m-%d")
+            "{} – {}",
+            crate::util::format_date(locale, &start.to_string()),
+            crate::util::format_date(locale, &end.to_string())
         ),
     };
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 12.0;
+    // The picture of these figures, across from the page's title.
+    let corner = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), title.rect.y_range());
+    let mut corner = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(corner)
+            .layout(egui::Layout::right_to_left(egui::Align::Center)),
+    );
+    corner.scope(|ui| {
         if theme::soft_button(
             ui,
             &palette,
             Some(Icon::ExternalLink),
-            &gettext(locale, "Export Wrapped PNG…"),
+            &gettext(locale, "Save as an image…"),
             false,
         )
         .clicked()
@@ -286,13 +283,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     days_label: gettext(locale, "ACTIVE DAYS").into_owned(),
                     top_artists_heading: gettext(locale, "TOP ARTISTS").into_owned(),
                     top_songs_heading: gettext(locale, "TOP SONGS").into_owned(),
-                    footer: gettext(locale, "Generated locally by Spotilite").into_owned(),
+                    row_plays: gettext(locale, "{count} plays").into_owned(),
                 },
                 cover_path,
             }));
         }
     });
-    ui.add_space(14.0);
 
     let lists = [
         (
@@ -384,6 +380,34 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         }
     }
     ui.add_space(24.0);
+}
+
+fn step_button(ui: &mut egui::Ui, palette: &Palette, icon: Icon, tip: &str) -> bool {
+    theme::icon_button(ui, icon, 18.0, palette.secondary, palette.text, tip).clicked()
+}
+
+fn month_name(locale: crate::i18n::Locale, year: i32, month: i8) -> String {
+    crate::util::format_date(locale, &format!("{year:04}-{month:02}"))
+}
+
+/// The months and years with plays, newest first, read again only when the
+/// log grows.
+fn calendar(app: &App, ui: &egui::Ui, now: &jiff::Zoned) -> (Vec<(i32, i8)>, Vec<i32>) {
+    let path = app.dirs.stats_file();
+    let key = (std::fs::metadata(&path).map_or(0, |meta| meta.len()), now.date());
+    let id = egui::Id::unique("stats-calendar");
+    type Kept = ((u64, jiff::civil::Date), (Vec<(i32, i8)>, Vec<i32>));
+    if let Some((for_key, found)) = ui.data(|data| data.get_temp::<Kept>(id))
+        && for_key == key
+    {
+        return found;
+    }
+    let found = crate::stats::available_months_and_years(
+        &crate::stats::load(&path, app.plays.plays()),
+        now,
+    );
+    ui.data_mut(|data| data.insert_temp::<Kept>(id, (key, found.clone())));
+    found
 }
 
 /// The summary for `range`, worked out again only when the log grows or

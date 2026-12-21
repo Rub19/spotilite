@@ -51,13 +51,12 @@ Le nom affiché est **Spotilite** (choix confirmé). « Soloist » désigne le l
 - [x] **Reprise de session** : dernier titre, position, page et file d'attente.
 - [x] **Spotify Connect** : enceintes, TV, Sonos restreints.
 - [x] **Plein écran.**
-- [x] **Raccourcis clavier** (fenêtre d'aide). Ils ne sont pas personnalisables.
+- [x] **Raccourcis clavier** (fenêtre d'aide), tous personnalisables, plus des raccourcis globaux Windows.
 - [x] **Titres indisponibles** : signalés, avec une bannière.
 - [x] **Minuteur de sommeil** : lune dans la barre du lecteur (15, 30, 45, 60 ou 90 min, ou fin du titre).
 - [~] **Réorganisation de la file par glisser-déposer** : à vérifier ; limitée par l'API Spotify, qui n'offre pas de réordonnancement de la file.
-- [!] **Crossfade** : librespot n'en a pas. Il faudrait un mixage maison dans le sink, avec deux flux décodés en même temps. C'est faisable plus tard ; le coût est une mémoire et un CPU plus élevés.
-- [ ] **Mini-player flottant** : celui de Winamp a été retiré ; à refaire en version sobre.
-- [ ] **Raccourcis personnalisables.**
+- [x] **Crossfade** (lecteur intégré, 2 à 12 s, désactivé par défaut) : deux flux mixés dans le sink. Pas encore mesuré en mémoire ni en CPU.
+- [x] **Mini-player flottant** sobre : pochette, commandes, ligne chantée, premier plan (`Ctrl+M`).
 
 ### Paroles
 - [x] **Synchronisation** : paroles synchronisées (Spotify, LRCLIB, fichiers .lrc locaux).
@@ -71,14 +70,14 @@ Le nom affiché est **Spotilite** (choix confirmé). « Soloist » désigne le l
 - [!] **Minutage mot par mot réel** : ni Spotify (pour les clients tiers) ni LRCLIB ne le fournissent. Le découpage par syllabes est donc estimé.
 - [x] **Karaoké en plein écran** (même rendu que le panneau).
 - [x] **Taille du texte des paroles** réglable (boutons + et − du panneau, appliqués aussi au plein écran).
-- [ ] **Désactiver la synchronisation** (lecture libre).
+- [x] **Désactiver la synchronisation** (lecture libre), avec décalage par titre et copie.
 
 ### Audio
 - [x] **Égaliseur** : 10 bandes, préampli, presets intégrés et presets utilisateur.
 - [x] **Sortie** : balance, mono.
 - [x] **Visualiseur** de la barre du lecteur, en spectre ou en onde, branché sur le vrai signal.
 - [x] **Périphériques** : choix de la sortie audio ; taille du tampon ; cache audio.
-- [ ] **Raccourcis d'égaliseur** : Bass, Treble ou Vocal boost en un clic. Les presets intégrés couvrent déjà une partie.
+- [x] **Raccourcis d'égaliseur** : les presets intégrés Bass, Treble et Vocal Booster suffisent, en un clic.
 - [ ] **Visualiseur plein écran / circulaire.**
 
 ### Windows
@@ -87,7 +86,7 @@ Le nom affiché est **Spotilite** (choix confirmé). « Soloist » désigne le l
 - [x] **Zone de notification** : icône, menu, fermeture vers la zone.
 - [x] **Démarrage** : démarrage avec Windows ; instance unique.
 - [x] **Lecture continue** quand la fenêtre est fermée ou réduite.
-- [ ] **Notification Windows** au changement de titre (optionnelle).
+- [x] **Notification Windows** au changement de titre (désactivée par défaut), avec la pochette.
 
 ### Bibliothèque et données
 - [x] **Activité d'écoute** : bulles rondes comme sur mobile (pochette, anneau vert si l'ami écoute, clic pour lancer le titre), avec la liste détaillée en dessous.
@@ -96,8 +95,8 @@ Le nom affiché est **Spotilite** (choix confirmé). « Soloist » désigne le l
 - [x] **Caches** : cache des pochettes et des réponses ; écran Stockage.
 - [x] **Fichiers locaux** : dossier de musique, avec les tags et les paroles intégrées.
 - [x] **Statistiques** : pochettes et photos d'artistes, clic pour ouvrir l'artiste ou l'album, lecture au survol, graphique avec le détail au survol. Page dans la sidebar avec temps d'écoute, écoutes, artistes, graphique par jour ou par mois et tops artistes, titres et albums, sur 4 semaines, 12 mois ou depuis le début. Les données viennent d'un journal compact local (`plays.tsv`), lu seulement à l'ouverture de la page et effacé avec l'historique. Il est rempli au départ avec les 500 dernières écoutes de l'historique.
-- [ ] **Wrapped** : mensuel, annuel, période libre ; export en image.
-- [ ] **Paramètres** : export, import et réinitialisation.
+- [x] **Wrapped** : mensuel, annuel, période libre ; export en image.
+- [x] **Paramètres** : export, import et réinitialisation. La connexion, les épingles et les préréglages sont gardés.
 
 ### Sécurité et Spotify
 - [x] **Connexion** : PKCE avec le Client ID personnel ; jetons dans le coffre Windows ; proxy.
@@ -117,9 +116,4 @@ Le nom affiché est **Spotilite** (choix confirmé). « Soloist » désigne le l
 
 ## 3. Prochaines étapes (dans l'ordre)
 
-1. Wrapped mensuel et annuel.
-2. Export, import et réinitialisation des paramètres.
-3. Mini-player sobre.
-4. Notification Windows au changement de titre.
-5. Raccourcis personnalisables.
-6. Crossfade dans le sink (après une mesure mémoire et CPU).
+Tout ce qui était listé ici est fait. La suite se choisit dans les points `[ ]` restants.

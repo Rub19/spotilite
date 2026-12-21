@@ -671,7 +671,51 @@ impl Settings {
         let mut sanitized = self.clone();
         sanitized.proxy_password.clear();
         sanitized.proxy_password_legacy = false;
+        // The old single-field address can hold `user:password@`.
+        if sanitized.proxy.contains('@') {
+            sanitized.proxy.clear();
+        }
         sanitized.encode()
+    }
+
+    /// Takes back from `current` what belongs to this computer and its
+    /// sign-in, which settings written elsewhere must not replace.
+    pub fn keep_device(&mut self, current: &Self) {
+        let current = current.clone();
+        self.soloist_enabled = current.soloist_enabled;
+        self.device_name = current.device_name;
+        self.audio_device = current.audio_device;
+        self.local_files_folder = current.local_files_folder;
+        self.web_client_id = current.web_client_id;
+        self.personal_app_nudge_at = current.personal_app_nudge_at;
+        self.personal_app_intro_seen = current.personal_app_intro_seen;
+        self.slow_app_banner = current.slow_app_banner;
+        self.playback_authorized = current.playback_authorized;
+        self.newest_run = current.newest_run;
+        self.custom_titlebar = current.custom_titlebar;
+    }
+
+    /// The defaults, keeping the sign-in, the network access and what the
+    /// listener made: pins, order, saved equalizers and lyric shifts.
+    pub fn reset(&self) -> Self {
+        let mut settings = Self::default();
+        settings.keep_device(self);
+        let current = self.clone();
+        settings.language = current.language;
+        settings.search_history = current.search_history;
+        settings.pinned_contexts = current.pinned_contexts;
+        settings.liked_songs_pinned = current.liked_songs_pinned;
+        settings.sidebar_order = current.sidebar_order;
+        settings.eq_user_presets = current.eq_user_presets;
+        settings.lyrics_offsets = current.lyrics_offsets;
+        settings.proxy_mode = current.proxy_mode;
+        settings.proxy = current.proxy;
+        settings.proxy_host = current.proxy_host;
+        settings.proxy_port = current.proxy_port;
+        settings.proxy_username = current.proxy_username;
+        settings.proxy_password = current.proxy_password;
+        settings.proxy_password_legacy = current.proxy_password_legacy;
+        settings
     }
 
     /// Imports preferences from an exported JSON string, rejecting invalid JSON and stripping secrets.
@@ -1966,5 +2010,21 @@ mod session_tests {
         assert_eq!(imported.playback_speed, 2.0);
         assert_eq!(imported.crossfade_secs, 12);
         assert!(super::Settings::import_json("{not valid json").is_err());
+    }
+
+    #[test]
+    fn resetting_keeps_the_sign_in_and_what_the_listener_made() {
+        let settings = super::Settings {
+            playback_authorized: true,
+            web_client_id: Some("mine".into()),
+            soloist_enabled: true,
+            pinned_contexts: vec!["spotify:playlist:a".into()],
+            gapless: false,
+            ..Default::default()
+        };
+        let reset = settings.reset();
+        assert!(reset.playback_authorized && reset.soloist_enabled && reset.gapless);
+        assert_eq!(reset.web_client_id.as_deref(), Some("mine"));
+        assert_eq!(reset.pinned_contexts, settings.pinned_contexts);
     }
 }
