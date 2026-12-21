@@ -96,6 +96,24 @@ pub struct Studio {
     source: Option<String>,
 }
 
+/// Whether `filename` is a user-created theme file in the themes folder
+/// (never built-in presets or Omarchy).
+pub fn is_user_theme(filename: &str) -> bool {
+    filename != fastframe_theme::omarchy::FILENAME
+        && !fastframe_theme::presets::contains(filename)
+        && !filename.is_empty()
+        && !filename.contains(['/', '\\'])
+        && filename.ends_with(".json")
+}
+
+/// Deletes a user-created theme file from `directory`.
+pub fn delete_theme_file(directory: &Path, filename: &str) -> Result<(), String> {
+    if !is_user_theme(filename) {
+        return Err("Built-in themes cannot be deleted.".into());
+    }
+    std::fs::remove_file(directory.join(filename)).map_err(|error| error.to_string())
+}
+
 /// Why a theme cannot be saved under its name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NameProblem {
@@ -329,6 +347,10 @@ mod tests {
         assert_eq!((preset.name.as_str(), &preset.source), ("Mine", &None));
         studio.name = " ".into();
         assert_eq!(studio.name_problem(&directory), Some(NameProblem::Empty));
+        assert!(is_user_theme(&saved.filename));
+        assert!(!is_user_theme(fastframe_theme::omarchy::FILENAME));
+        delete_theme_file(&directory, &saved.filename).unwrap();
+        assert!(!directory.join(&saved.filename).exists());
         std::fs::remove_dir_all(&directory).unwrap();
     }
 }

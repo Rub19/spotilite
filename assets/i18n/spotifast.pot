@@ -4310,3 +4310,95 @@ msgstr ""
 #: src/ui/dialogs.rs
 msgid "Remove {count} exact copies"
 msgstr ""
+
+#: src/app.rs
+msgid "Export settings"
+msgstr ""
+
+#: src/app.rs
+msgid "Import settings"
+msgstr ""
+
+#: src/app.rs
+msgid "Settings exported to {file}"
+msgstr ""
+
+#: src/app.rs
+msgid "Couldn't export settings: {error}"
+msgstr ""
+
+#: src/app.rs
+msgid "Settings imported"
+msgstr ""
+
+#: src/app.rs
+msgid "Couldn't import settings: {error}"
+msgstr ""
+
+#: src/app.rs
+msgid "Settings reset to defaults"
+msgstr ""
+
+#: src/app.rs
+msgid "Theme deleted"
+msgstr ""
+
+#: src/app.rs
+msgid "Couldn't delete theme: {error}"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Delete theme"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Bass Boost"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Treble Boost"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Vocal Boost"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Settings backup"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Export or import your preferences without passwords, or reset settings to defaults."
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Export settings…"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Import settings…"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Reset settings…"
+msgstr ""
+
+#: src/ui/dialogs.rs
+msgid "Delete custom theme?"
+msgstr ""
+
+#: src/ui/dialogs.rs
+msgid "Delete “{name}” from your themes folder? This cannot be undone."
+msgstr ""
+
+#: src/ui/dialogs.rs
+msgid "Reset settings to defaults?"
+msgstr ""
+
+#: src/ui/dialogs.rs
+msgid "Playback, appearance, and equalizer settings will return to their defaults. Your Spotify sign-in and custom themes will stay intact."
+msgstr ""
+
+#: src/ui/dialogs.rs
+msgid "Reset"
+msgstr ""

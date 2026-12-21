@@ -652,6 +652,32 @@ impl Settings {
             .ok()
     }
 
+    /// Exports preferences as JSON without any in-memory passwords or legacy secrets.
+    pub fn export_json(&self) -> Option<String> {
+        let mut sanitized = self.clone();
+        sanitized.proxy_password.clear();
+        sanitized.proxy_password_legacy = false;
+        sanitized.encode()
+    }
+
+    /// Imports preferences from an exported JSON string, rejecting invalid JSON and stripping secrets.
+    pub fn import_json(text: &str) -> Result<Self, String> {
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+        let mut settings: Self =
+            serde_json::from_str(text).map_err(|error| error.to_string())?;
+        settings.migrate_proxy(text);
+        settings.proxy_password.clear();
+        settings.proxy_password_legacy = false;
+        settings.playback_speed = settings.playback_speed.clamp(0.5, 2.0);
+        settings.crossfade_secs = settings.crossfade_secs.min(12);
+        let eq_range = -crate::eq::RANGE_DB..=crate::eq::RANGE_DB;
+        settings.eq_preamp_db = settings.eq_preamp_db.clamp(*eq_range.start(), *eq_range.end());
+        for band in &mut settings.eq_bands_db {
+            *band = band.clamp(*eq_range.start(), *eq_range.end());
+        }
+        Ok(settings)
+    }
+
     /// Writes the settings and waits for the disk. The app saves through
     /// its [`fastframe_file::Writer`] instead.
     pub fn save(&self, path: &Path) {
@@ -1905,5 +1931,26 @@ mod session_tests {
         );
         assert!(crate::util::temporary_files(path.parent().unwrap()).is_empty());
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn export_and_import_strip_secrets_and_clamp_playback_ranges() {
+        let mut settings = super::Settings::default();
+        settings.proxy_password = "super-secret-password".into();
+        settings.playback_speed = 1.5;
+        settings.crossfade_secs = 8;
+
+        let json = settings.export_json().unwrap();
+        assert!(!json.contains("super-secret-password"));
+
+        let mut value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        value["proxy_password"] = serde_json::json!("leak");
+        value["playback_speed"] = serde_json::json!(9.0);
+        value["crossfade_secs"] = serde_json::json!(99);
+        let imported = super::Settings::import_json(&value.to_string()).unwrap();
+        assert!(imported.proxy_password.is_empty());
+        assert_eq!(imported.playback_speed, 2.0);
+        assert_eq!(imported.crossfade_secs, 12);
+        assert!(super::Settings::import_json("{not valid json").is_err());
     }
 }

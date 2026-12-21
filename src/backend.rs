@@ -775,6 +775,13 @@ pub enum Command {
         playlist_name: String,
         rows: Vec<crate::playlist_tools::PlaylistExportRow>,
     },
+    /// Write settings JSON (without secrets) where a file dialog says.
+    ExportSettings {
+        selected: PickedFile,
+        contents: String,
+    },
+    /// Read settings JSON from a picked file.
+    ImportSettings(PickedFile),
     /// Read or change the login registration, off the UI thread: it reads
     /// and writes a file, the registry or D-Bus, and the Flatpak portal may
     /// ask the person first.
@@ -1062,6 +1069,8 @@ pub enum Event {
         count: usize,
         result: Result<std::path::PathBuf, String>,
     },
+    SettingsExported(Result<std::path::PathBuf, String>),
+    SettingsImported(Result<crate::settings::Settings, String>),
     Soloist(crate::soloist::Update),
     AudioCacheCleared(Result<crate::storage::AudioCleared, crate::storage::ClearAudioError>),
     /// The folder picked in the local files dialog; `None` when cancelled.
@@ -1548,6 +1557,32 @@ impl Backend {
             playlist_name,
             rows,
         });
+    }
+
+    pub fn export_settings(&self, title: &str, filename: &str, contents: String) {
+        if self.offline {
+            return;
+        }
+        let selected = rfd::AsyncFileDialog::new()
+            .set_title(title)
+            .set_file_name(filename)
+            .add_filter("JSON", &["json"])
+            .save_file();
+        self.send(Command::ExportSettings {
+            selected: Box::pin(selected),
+            contents,
+        });
+    }
+
+    pub fn import_settings(&self, title: &str) {
+        if self.offline {
+            return;
+        }
+        let selected = rfd::AsyncFileDialog::new()
+            .set_title(title)
+            .add_filter("JSON", &["json"])
+            .pick_file();
+        self.send(Command::ImportSettings(Box::pin(selected)));
     }
 
     pub fn choose_local_files_folder(&self) {
@@ -2520,6 +2555,37 @@ impl Worker {
                             .map(|()| path)
                             .map_err(|error| error.to_string());
                         let _ = events.send(Event::PlaylistExported { count, result });
+                        waker.wake();
+                    });
+                }
+                Command::ExportSettings { selected, contents } => {
+                    let events = self.events.clone();
+                    let waker = self.waker.clone();
+                    tokio::spawn(async move {
+                        let Some(file) = selected.await else { return };
+                        let path = file.path().to_path_buf();
+                        let result = tokio::fs::write(&path, contents)
+                            .await
+                            .map(|()| path)
+                            .map_err(|error| error.to_string());
+                        let _ = events.send(Event::SettingsExported(result));
+                        waker.wake();
+                    });
+                }
+                Command::ImportSettings(selected) => {
+                    let events = self.events.clone();
+                    let waker = self.waker.clone();
+                    tokio::spawn(async move {
+                        let Some(file) = selected.await else { return };
+                        let path = file.path().to_path_buf();
+                        let read = tokio::task::spawn_blocking(move || {
+                            let text =
+                                std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+                            crate::settings::Settings::import_json(&text)
+                        })
+                        .await;
+                        let result = read.unwrap_or_else(|error| Err(error.to_string()));
+                        let _ = events.send(Event::SettingsImported(result));
                         waker.wake();
                     });
                 }

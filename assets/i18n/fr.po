@@ -4715,3 +4715,95 @@ msgstr "Similaire"
 #: src/ui/dialogs.rs
 msgid "Remove {count} exact copies"
 msgstr "Supprimer {count} doublons exacts"
+
+#: src/app.rs
+msgid "Export settings"
+msgstr "Exporter les réglages"
+
+#: src/app.rs
+msgid "Import settings"
+msgstr "Importer les réglages"
+
+#: src/app.rs
+msgid "Settings exported to {file}"
+msgstr "Réglages exportés vers {file}"
+
+#: src/app.rs
+msgid "Couldn't export settings: {error}"
+msgstr "Impossible d'exporter les réglages : {error}"
+
+#: src/app.rs
+msgid "Settings imported"
+msgstr "Réglages importés"
+
+#: src/app.rs
+msgid "Couldn't import settings: {error}"
+msgstr "Impossible d'importer les réglages : {error}"
+
+#: src/app.rs
+msgid "Settings reset to defaults"
+msgstr "Réglages réinitialisés par défaut"
+
+#: src/app.rs
+msgid "Theme deleted"
+msgstr "Thème supprimé"
+
+#: src/app.rs
+msgid "Couldn't delete theme: {error}"
+msgstr "Impossible de supprimer le thème : {error}"
+
+#: src/ui/settings.rs
+msgid "Delete theme"
+msgstr "Supprimer le thème"
+
+#: src/ui/settings.rs
+msgid "Bass Boost"
+msgstr "Boost basses"
+
+#: src/ui/settings.rs
+msgid "Treble Boost"
+msgstr "Boost aigus"
+
+#: src/ui/settings.rs
+msgid "Vocal Boost"
+msgstr "Boost voix"
+
+#: src/ui/settings.rs
+msgid "Settings backup"
+msgstr "Sauvegarde des réglages"
+
+#: src/ui/settings.rs
+msgid "Export or import your preferences without passwords, or reset settings to defaults."
+msgstr "Exporter ou importer vos préférences sans mots de passe, ou réinitialiser les réglages."
+
+#: src/ui/settings.rs
+msgid "Export settings…"
+msgstr "Exporter les réglages…"
+
+#: src/ui/settings.rs
+msgid "Import settings…"
+msgstr "Importer les réglages…"
+
+#: src/ui/settings.rs
+msgid "Reset settings…"
+msgstr "Réinitialiser les réglages…"
+
+#: src/ui/dialogs.rs
+msgid "Delete custom theme?"
+msgstr "Supprimer le thème personnalisé ?"
+
+#: src/ui/dialogs.rs
+msgid "Delete “{name}” from your themes folder? This cannot be undone."
+msgstr "Supprimer « {name} » du dossier des thèmes ? Cette action est irréversible."
+
+#: src/ui/dialogs.rs
+msgid "Reset settings to defaults?"
+msgstr "Réinitialiser les réglages par défaut ?"
+
+#: src/ui/dialogs.rs
+msgid "Playback, appearance, and equalizer settings will return to their defaults. Your Spotify sign-in and custom themes will stay intact."
+msgstr "Les réglages de lecture, d'apparence et d'égaliseur reviendront par défaut. Votre connexion Spotify et vos thèmes personnalisés seront conservés."
+
+#: src/ui/dialogs.rs
+msgid "Reset"
+msgstr "Réinitialiser"

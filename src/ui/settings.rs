@@ -1554,6 +1554,13 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
                         // The studio sits beside the folder its themes go in,
                         // and above it when both do not fit.
                         let (studio, folder) = (&theme_studio, &themes_folder);
+                        let deletable = app
+                            .settings
+                            .custom_theme
+                            .as_deref()
+                            .filter(|name| crate::studio::is_user_theme(name))
+                            .map(str::to_owned);
+                        let delete_label = gettext(locale, "Delete theme");
                         let gap = 6.0;
                         let mut buttons = |ui: &mut egui::Ui| {
                             if theme::soft_button(ui, &palette, Some(Icon::Pencil), studio, false)
@@ -1572,11 +1579,29 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
                             {
                                 app.actions.push(Action::OpenThemesFolder);
                             }
+                            if let Some(filename) = &deletable
+                                && theme::soft_button(
+                                    ui,
+                                    &palette,
+                                    Some(Icon::Trash),
+                                    &delete_label,
+                                    false,
+                                )
+                                .clicked()
+                            {
+                                app.actions
+                                    .push(Action::DeleteCustomThemePrompt(filename.clone()));
+                            }
                         };
-                        let both = theme::soft_button_width(ui, studio)
+                        let total_w = theme::soft_button_width(ui, studio)
                             + theme::soft_button_width(ui, folder)
-                            + gap;
-                        if ui.available_width() >= both {
+                            + gap
+                            + if deletable.is_some() {
+                                theme::soft_button_width(ui, &delete_label) + gap
+                            } else {
+                                0.0
+                            };
+                        if ui.available_width() >= total_w {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = gap;
                                 buttons(ui);
@@ -1973,6 +1998,22 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
                 .unwrap_or(usize::MAX);
             let eq_extra_visible = equalizer_rows[1].matches(&needle, &equalizer);
             if eq_extra_visible {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::splat(6.0);
+                    for boost in crate::eq::EqBoost::ALL {
+                        let label = match boost {
+                            crate::eq::EqBoost::Bass => gettext(locale, "Bass Boost"),
+                            crate::eq::EqBoost::Treble => gettext(locale, "Treble Boost"),
+                            crate::eq::EqBoost::Vocal => gettext(locale, "Vocal Boost"),
+                        };
+                        let active =
+                            app.settings.eq_on && app.settings.eq_bands_db == boost.bands_db();
+                        if theme::soft_button(ui, &palette, None, &label, active).clicked() {
+                            app.actions.push(Action::ToggleEqBoost(boost));
+                        }
+                    }
+                });
+                ui.add_space(6.0);
                 if let Some(picked) = widgets::wrapped_chips(ui, &palette, &names, current) {
                     app.actions.push(match picked.checked_sub(built_in) {
                         Some(user) => Action::ApplyUserEqPreset(user_presets[user].name.clone()),
@@ -2046,6 +2087,13 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
                 "Sign-ins are saved in the system credential store when available.",
             ),
         ),
+        RowText::new(
+            gettext(locale, "Settings backup"),
+            gettext(
+                locale,
+                "Export or import your preferences without passwords, or reset settings to defaults.",
+            ),
+        ),
     ];
     if tab.is_none_or(|tab| tab == Tab::Storage) && section_matches(&needle, &storage, &storage_rows) {
         any_visible = true;
@@ -2102,6 +2150,33 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
                 }
             });
             filtered_row(ui, &palette, &needle, &storage, &storage_rows[3], |_| {});
+            let export_label = gettext(locale, "Export settings…");
+            let import_label = gettext(locale, "Import settings…");
+            let reset_label = gettext(locale, "Reset settings…");
+            let backup_w = theme::soft_button_width(ui, &export_label)
+                + theme::soft_button_width(ui, &import_label)
+                + theme::soft_button_width(ui, &reset_label)
+                + 16.0;
+            filtered_row_sized(ui, &palette, &needle, &storage, &storage_rows[4], backup_w, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::splat(6.0);
+                    if theme::soft_button(ui, &palette, Some(Icon::ExternalLink), &export_label, false)
+                        .clicked()
+                    {
+                        app.actions.push(Action::ExportSettings);
+                    }
+                    if theme::soft_button(ui, &palette, Some(Icon::Plus), &import_label, false)
+                        .clicked()
+                    {
+                        app.actions.push(Action::ImportSettings);
+                    }
+                    if theme::soft_button(ui, &palette, Some(Icon::Refresh), &reset_label, false)
+                        .clicked()
+                    {
+                        app.actions.push(Action::ResetSettingsPrompt);
+                    }
+                });
+            });
         });
     }
 

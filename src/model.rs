@@ -1132,6 +1132,10 @@ pub enum Dialog {
         duplicate_uris: Vec<String>,
     },
     PlaylistDuplicates(crate::playlist_tools::DuplicateReport),
+    ConfirmDeleteTheme {
+        filename: String,
+    },
+    ConfirmResetSettings,
     Shortcuts,
     /// The signed-in account is not Premium, so nothing will play.
     PremiumNeeded,
@@ -1431,6 +1435,13 @@ pub enum Action {
         rows: Vec<crate::session_reads::RemovedRow>,
     },
     JumpToCurrentTrack(Page),
+    ExportSettings,
+    ImportSettings,
+    ResetSettingsPrompt,
+    ConfirmResetSettings,
+    DeleteCustomThemePrompt(String),
+    ConfirmDeleteCustomTheme(String),
+    ToggleEqBoost(crate::eq::EqBoost),
     SetCustomTheme(String),
     /// Follow system shows this palette file (or Spotilite's own with
     /// `None`) while the system is in this appearance.

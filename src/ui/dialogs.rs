@@ -329,6 +329,75 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         }
                     });
                 }
+                Dialog::ConfirmDeleteTheme { filename } => {
+                    theme::text(
+                        ui,
+                        gettext(locale, "Delete custom theme?"),
+                        theme::bold(20.0),
+                        palette.text,
+                    );
+                    ui.add_space(8.0);
+                    let body = gettext(
+                        locale,
+                        "Delete “{name}” from your themes folder? This cannot be undone.",
+                    )
+                    .replace("{name}", fastframe_theme::display_name(&filename));
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(body)
+                                .font(theme::regular(14.0))
+                                .color(palette.secondary),
+                        )
+                        .wrap(),
+                    );
+                    ui.add_space(20.0);
+                    buttons(ui, |ui| {
+                        if theme::pill_button(ui, &palette, &gettext(locale, "Delete"), true)
+                            .clicked()
+                        {
+                            app.actions
+                                .push(Action::ConfirmDeleteCustomTheme(filename.clone()));
+                        }
+                        if theme::pill_button(ui, &palette, &gettext(locale, "Cancel"), false)
+                            .clicked()
+                        {
+                            app.actions.push(Action::CloseDialog);
+                        }
+                    });
+                }
+                Dialog::ConfirmResetSettings => {
+                    theme::text(
+                        ui,
+                        gettext(locale, "Reset settings to defaults?"),
+                        theme::bold(20.0),
+                        palette.text,
+                    );
+                    ui.add_space(8.0);
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(gettext(
+                                locale,
+                                "Playback, appearance, and equalizer settings will return to their defaults. Your Spotify sign-in and custom themes will stay intact.",
+                            ))
+                            .font(theme::regular(14.0))
+                            .color(palette.secondary),
+                        )
+                        .wrap(),
+                    );
+                    ui.add_space(20.0);
+                    buttons(ui, |ui| {
+                        if theme::pill_button(ui, &palette, &gettext(locale, "Reset"), true)
+                            .clicked()
+                        {
+                            app.actions.push(Action::ConfirmResetSettings);
+                        }
+                        if theme::pill_button(ui, &palette, &gettext(locale, "Cancel"), false)
+                            .clicked()
+                        {
+                            app.actions.push(Action::CloseDialog);
+                        }
+                    });
+                }
             }
         });
     if let Some(surface) = &response.response {

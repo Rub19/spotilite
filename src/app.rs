@@ -3131,6 +3131,40 @@ impl App {
                     gettext(self.locale, "Couldn't export the playlist: {error}")
                         .replace("{error}", &error),
                 ),
+                Event::SettingsExported(Ok(path)) => self.toast(
+                    // Translators: {file} is a file name.
+                    gettext(self.locale, "Settings exported to {file}").replace(
+                        "{file}",
+                        &path.file_name().unwrap_or_default().to_string_lossy(),
+                    ),
+                ),
+                Event::SettingsExported(Err(error)) => self.toast_error(
+                    gettext(self.locale, "Couldn't export settings: {error}")
+                        .replace("{error}", &error),
+                ),
+                Event::SettingsImported(Ok(mut imported)) => {
+                    let old_key = self.settings.proxy_password_record().ok().flatten();
+                    if let Some(old_key) = old_key {
+                        let _ = imported.restore_proxy_password(&old_key);
+                    }
+                    self.settings = imported;
+                    self.locale = self.settings.language.resolve();
+                    self.mark_settings_dirty();
+                    self.sync_audio_prefs();
+                    self.push_eq();
+                    if let Some(filename) = self.settings.custom_theme.clone() {
+                        self.actions.push(Action::ReloadThemes);
+                        self.actions.push(Action::SetCustomTheme(filename));
+                    } else {
+                        self.actions.push(Action::SetTheme(self.settings.theme));
+                    }
+                    self.request_proxy(false);
+                    self.toast(gettext(self.locale, "Settings imported"));
+                }
+                Event::SettingsImported(Err(error)) => self.toast_error(
+                    gettext(self.locale, "Couldn't import settings: {error}")
+                        .replace("{error}", &error),
+                ),
                 Event::LocalFilesFolderChosen(Some(folder)) => {
                     self.set_local_files_folder(Some(folder));
                 }
@@ -13990,6 +14024,62 @@ impl App {
                     self.linked_song = Some((page, [uri.clone(), uri]));
                 }
             }
+            Action::ExportSettings => {
+                if let Some(contents) = self.settings.export_json() {
+                    self.backend.export_settings(
+                        &gettext(self.locale, "Export settings"),
+                        "spotilite-settings.json",
+                        contents,
+                    );
+                }
+            }
+            Action::ImportSettings => {
+                self.backend
+                    .import_settings(&gettext(self.locale, "Import settings"));
+            }
+            Action::ResetSettingsPrompt => {
+                self.dialog = Some(Dialog::ConfirmResetSettings);
+            }
+            Action::ConfirmResetSettings => {
+                self.dialog = None;
+                self.settings = Settings::default();
+                self.locale = self.settings.language.resolve();
+                self.mark_settings_dirty();
+                self.sync_audio_prefs();
+                self.push_eq();
+                ctx.set_theme(self.theme_preference());
+                self.apply_theme(ctx);
+                self.request_proxy(false);
+                self.toast(gettext(self.locale, "Settings reset to defaults"));
+            }
+            Action::DeleteCustomThemePrompt(filename) => {
+                if crate::studio::is_user_theme(&filename) {
+                    self.dialog = Some(Dialog::ConfirmDeleteTheme { filename });
+                }
+            }
+            Action::ConfirmDeleteCustomTheme(filename) => {
+                self.dialog = None;
+                let dir = self.dirs.config.join("themes");
+                match crate::studio::delete_theme_file(&dir, &filename) {
+                    Ok(()) => {
+                        if self.settings.custom_theme.as_deref() == Some(filename.as_str()) {
+                            self.settings.custom_theme = None;
+                            self.settings.custom_theme_cache = None;
+                        }
+                        self.mark_settings_dirty();
+                        ctx.set_theme(self.theme_preference());
+                        self.apply_theme(ctx);
+                        let waker = Waker::default();
+                        waker.attach(ctx);
+                        self.load_custom_themes(&waker);
+                        self.toast(gettext(self.locale, "Theme deleted"));
+                    }
+                    Err(error) => self.toast_error(
+                        gettext(self.locale, "Couldn't delete theme: {error}")
+                            .replace("{error}", &error),
+                    ),
+                }
+            }
             Action::OpenThemesFolder => {
                 self.backend.send(Command::OpenThemesFolder);
             }
@@ -14311,6 +14401,19 @@ impl App {
                     self.settings.eq_on = true;
                     self.push_eq();
                 }
+            }
+            Action::ToggleEqBoost(boost) => {
+                let already =
+                    self.settings.eq_on && self.settings.eq_bands_db == boost.bands_db();
+                if already {
+                    self.settings.eq_bands_db = [0.0; 10];
+                    self.settings.eq_preamp_db = 0.0;
+                } else {
+                    self.settings.eq_bands_db = boost.bands_db();
+                    self.settings.eq_preamp_db = boost.preamp_db();
+                    self.settings.eq_on = true;
+                }
+                self.push_eq();
             }
             Action::SetBalance(balance) => {
                 self.settings.balance = balance.clamp(-1.0, 1.0);

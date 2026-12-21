@@ -23,7 +23,7 @@ Chaque étape terminée est ajoutée ici avec les fichiers touchés, les choix t
 | 1 | **Paroles** : décalage (±0,25 s / reset), copie, lecture libre | Fait | `src/ui/lyrics.rs`, `src/settings.rs`, `assets/i18n/*.po(t)` — vérifié par tests + capture `shot-lyrics.png` |
 | 2 | **Lecture** : répétition A-B, vitesse de lecture (podcasts/titres), pause au débranchement casque, fondu (crossfade librespot avec mesure RAM) | Fait | `src/sink.rs`, `src/player.rs`, `src/backend.rs`, `src/app.rs`, `src/model.rs`, `src/settings.rs`, `src/ui/player_bar.rs`, `src/ui/settings.rs`, `assets/i18n/*.po(t)` — `1592 passed; 0 failed; 6 ignored` |
 | 3 | **Playlists** : export en fichier, détection des doublons, bouton « aller au titre en cours » | Fait | `src/playlist_tools.rs`, `src/ui/collection.rs`, `src/ui/dialogs.rs`, `src/backend.rs`, `src/app.rs`, `src/model.rs` — `1595 passed; 0 failed; 6 ignored` |
-| 4 | **Réglages & Thèmes & Audio** : export/import/reset réglages, supprimer un thème, boosts Bass/Treble/Vocal en un clic | À faire | |
+| 4 | **Réglages & Thèmes & Audio** : export/import/reset réglages, supprimer un thème, boosts Bass/Treble/Vocal en un clic | Fait | `src/settings.rs`, `src/studio.rs`, `src/eq.rs`, `src/ui/settings.rs`, `src/ui/dialogs.rs`, `src/backend.rs`, `src/app.rs` — `1596 passed; 0 failed; 6 ignored` |
 | 5 | **Raccourcis** : personnalisables dans l'app + globaux Windows (fonctionnels même en jeu) | À faire | |
 | 6 | **Windows** : notification au changement de titre (optionnelle), playlists récentes au clic droit sur l'icône zone de notif | À faire | *(Discord ignoré)* |
 | 7 | **Mini-lecteur flottant** sobre (toujours au-dessus en option, contrôles essentiels, paroles si place) | À faire | |
@@ -51,3 +51,9 @@ Chaque étape terminée est ajoutée ici avec les fichiers touchés, les choix t
 - Détection des doublons exacts (même URI) et similaires (titre + artiste + durée proche), avec suppression sécurisée des copies en trop dans `src/ui/dialogs.rs` + `src/app.rs`.
 - Bouton « Aller au titre en cours » dans `src/ui/collection.rs` réutilisant `linked_song` + `scroll_to`.
 - Vérifié par `cargo test --lib --features demo` : `1595 passed; 0 failed; 6 ignored`.
+
+### 2026-12-21 — Lot 4 : Réglages, Thèmes & Audio
+- Export / import des réglages JSON sans aucun mot de passe proxy ni secret (`Settings::export_json`, `Settings::import_json`) et réinitialisation sécurisée avec confirmation (`Dialog::ConfirmResetSettings`).
+- Suppression de thème personnalisé (`is_user_theme`, `delete_theme_file`, `Dialog::ConfirmDeleteTheme`) sans jamais toucher aux thèmes intégrés.
+- Boutons rapides « Bass Boost », « Treble Boost » et « Vocal Boost » en 1 clic dans `Settings > Equalizer` (`EqBoost` avec préamp de protection).
+- Vérifié par `cargo test --lib --features demo` : `1596 passed; 0 failed; 6 ignored`.
