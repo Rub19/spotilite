@@ -25,7 +25,7 @@ Chaque étape terminée est ajoutée ici avec les fichiers touchés, les choix t
 | 3 | **Playlists** : export en fichier, détection des doublons, bouton « aller au titre en cours » | Fait | `src/playlist_tools.rs`, `src/ui/collection.rs`, `src/ui/dialogs.rs`, `src/backend.rs`, `src/app.rs`, `src/model.rs` — `1595 passed; 0 failed; 6 ignored` |
 | 4 | **Réglages & Thèmes & Audio** : export/import/reset réglages, supprimer un thème, boosts Bass/Treble/Vocal en un clic | Fait | `src/settings.rs`, `src/studio.rs`, `src/eq.rs`, `src/ui/settings.rs`, `src/ui/dialogs.rs`, `src/backend.rs`, `src/app.rs` — `1596 passed; 0 failed; 6 ignored` |
 | 5 | **Raccourcis** : personnalisables dans l'app + globaux Windows (fonctionnels même en jeu) | Fait | `src/hotkeys.rs`, `src/ui/keys.rs`, `src/ui/dialogs.rs`, `src/ui/settings.rs`, `src/settings.rs`, `src/app.rs`, `Cargo.toml` — `1598 passed; 0 failed; 6 ignored` |
-| 6 | **Windows** : notification au changement de titre (optionnelle), playlists récentes au clic droit sur l'icône zone de notif | À faire | *(Discord ignoré)* |
+| 6 | **Windows** : notification au changement de titre (optionnelle), playlists récentes au clic droit sur l'icône zone de notif | Fait | `src/win_notify.rs`, `src/app.rs`, `src/settings.rs`, `src/ui/settings.rs` (`Discord` ignoré comme demandé) — `1599 passed; 0 failed; 6 ignored` |
 | 7 | **Mini-lecteur flottant** sobre (toujours au-dessus en option, contrôles essentiels, paroles si place) | À faire | |
 | 8 | **Wrapped** : mensuel, annuel et période libre, avec export en image | À faire | |
 | 9 | **README (DA Rub19)** + tests complets + captures + mise à jour `SOLOIST_ROADMAP.md` | À faire | |
@@ -63,3 +63,9 @@ Chaque étape terminée est ajoutée ici avec les fichiers touchés, les choix t
 - Remplacement des raccourcis fixes par les raccourcis configurables dans `src/ui/keys.rs`, édition interactive dans `Dialog::Shortcuts` (`src/ui/dialogs.rs`) avec pause temporaire des raccourcis globaux pendant l'enregistrement de touche et bouton « Par défaut ».
 - Toggle et accès rapide dans `Settings > Playback`.
 - Vérifié par `cargo test --lib --features demo` : `1598 passed; 0 failed; 6 ignored`.
+
+### 2026-12-21 — Lot 6 : Windows (notifications de titre et playlists récentes zone de notif)
+- Encart Windows natif discret (`src/win_notify.rs`) activable dans `Settings > Playback` (`track_notifications`, désactivé par défaut), non intrusif (`WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOPMOST`), sans vol de focus en jeu et sans double icône.
+- Jusqu'à 5 playlists récentes affichées dynamiquement dans le menu clic droit de la zone de notification (`TRAY_RECENT_IDS`) + info-bulle titre en cours sur l'icône (`tray.set_tooltip`).
+- Discord Rich Presence ignoré conformément aux instructions.
+- Vérifié par `cargo test --lib --features demo` : `1599 passed; 0 failed; 6 ignored`.

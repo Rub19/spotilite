@@ -4871,3 +4871,15 @@ msgstr "Personnaliser les raccourcis de lecture et les raccourcis globaux."
 #: src/ui/settings.rs
 msgid "Configure shortcuts…"
 msgstr "Configurer les raccourcis…"
+
+#: src/ui/settings.rs
+msgid "Track notifications"
+msgstr "Notifications de titre"
+
+#: src/ui/settings.rs
+msgid "Show a non-intrusive corner popup on Windows when the playing song changes."
+msgstr "Afficher un encart discret sous Windows au changement de titre."
+
+#: src/app.rs
+msgid "Recent playlists"
+msgstr "Playlists récentes"

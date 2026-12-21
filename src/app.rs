@@ -467,6 +467,11 @@ pub struct App {
     autostart_sent: Vec<crate::backend::AutostartRequest>,
     /// Whether the tray menu last offered Pause rather than Play.
     tray_playing: bool,
+    tray_recent_uris: Vec<String>,
+    tray_recent_shown: Vec<(String, String)>,
+    tray_tooltip: String,
+    notify_gate: crate::win_notify::NotifyGate,
+    notifier: crate::win_notify::Notifier,
     /// The system's power and session state.
     power: crate::power::Power,
     /// Whether the system's word on reaching the internet goes to the
@@ -1042,6 +1047,10 @@ const TRAY_PLAY_PAUSE: &str = "play-pause";
 const TRAY_NEXT: &str = "next";
 const TRAY_PREVIOUS: &str = "previous";
 const TRAY_QUIT: &str = "quit";
+const TRAY_RECENT_HEADER: &str = "recent-header";
+const TRAY_RECENT_IDS: [&str; 5] = [
+    "recent-0", "recent-1", "recent-2", "recent-3", "recent-4",
+];
 
 /// What the shell around `eframe::run_native` does with the app between
 /// windows.
@@ -1195,6 +1204,15 @@ fn tray_config() -> fastframe_tray::Config {
             MenuItem::action(TRAY_PLAY_PAUSE, play_pause_label(false)),
             MenuItem::action(TRAY_NEXT, "Next"),
             MenuItem::action(TRAY_PREVIOUS, "Previous"),
+            MenuItem::Separator,
+            MenuItem::action(TRAY_RECENT_HEADER, "Recent playlists")
+                .enabled(false)
+                .visible(false),
+            MenuItem::action(TRAY_RECENT_IDS[0], String::new()).visible(false),
+            MenuItem::action(TRAY_RECENT_IDS[1], String::new()).visible(false),
+            MenuItem::action(TRAY_RECENT_IDS[2], String::new()).visible(false),
+            MenuItem::action(TRAY_RECENT_IDS[3], String::new()).visible(false),
+            MenuItem::action(TRAY_RECENT_IDS[4], String::new()).visible(false),
             MenuItem::Separator,
             MenuItem::action(TRAY_QUIT, "Quit"),
         ],
@@ -1354,6 +1372,11 @@ impl App {
             #[cfg(test)]
             autostart_sent: Vec::new(),
             tray_playing: false,
+            tray_recent_uris: Vec::new(),
+            tray_recent_shown: Vec::new(),
+            tray_tooltip: String::new(),
+            notify_gate: crate::win_notify::NotifyGate::default(),
+            notifier: crate::win_notify::Notifier::new(options.media_controls),
             power,
             follows_reachability: cfg!(target_os = "macos"),
             reachable: true,
@@ -5559,7 +5582,20 @@ impl App {
                 Event::Menu(TRAY_NEXT) => Action::Next,
                 Event::Menu(TRAY_PREVIOUS) => Action::Previous,
                 Event::Menu(TRAY_QUIT) => Action::Quit,
-                Event::Menu(_) | _ => continue,
+                Event::Menu(id) => {
+                    if let Some(index) = TRAY_RECENT_IDS.iter().position(|slot| *slot == id)
+                        && let Some(uri) = self.tray_recent_uris.get(index).cloned()
+                    {
+                        Action::PlayContext {
+                            uri,
+                            offset_uri: None,
+                            offset_index: None,
+                        }
+                    } else {
+                        continue;
+                    }
+                }
+                _ => continue,
             };
             self.actions.push(action);
         }
@@ -5910,6 +5946,57 @@ impl App {
         if let Some(tray) = &mut self.tray {
             // Changes the item only when the setting did.
             tray.set_icon_colour(tray_icon_colour(self.settings.tray_icon));
+        }
+        let now_snapshot = self.now_playing();
+        let tooltip = match &now_snapshot {
+            Some(now) if !now.title.is_empty() => {
+                if now.subtitle.is_empty() {
+                    format!("Spotilite — {}", now.title)
+                } else {
+                    format!("Spotilite — {} · {}", now.title, now.subtitle)
+                }
+            }
+            _ => "Spotilite".to_string(),
+        };
+        if self.tray_tooltip != tooltip {
+            self.tray_tooltip = tooltip.clone();
+            if let Some(tray) = &mut self.tray {
+                tray.set_tooltip(tooltip);
+            }
+        }
+        let recent_playlists = self.resolve_recent_playlists(TRAY_RECENT_IDS.len());
+        if recent_playlists != self.tray_recent_shown {
+            self.tray_recent_shown = recent_playlists.clone();
+            self.tray_recent_uris = recent_playlists.iter().map(|(uri, _)| uri.clone()).collect();
+            if let Some(tray) = &mut self.tray {
+                let any = !recent_playlists.is_empty();
+                tray.set_label(TRAY_RECENT_HEADER, gettext(self.locale, "Recent playlists"));
+                tray.set_visible(TRAY_RECENT_HEADER, any);
+                for (index, id) in TRAY_RECENT_IDS.iter().enumerate() {
+                    if let Some((_, name)) = recent_playlists.get(index) {
+                        tray.set_label(id, name);
+                        tray.set_visible(id, true);
+                    } else {
+                        tray.set_visible(id, false);
+                    }
+                }
+            }
+        }
+        if self.notify_gate.check(
+            self.settings.track_notifications,
+            now_snapshot.as_ref().map(|n| n.uri.as_str()),
+            playing,
+        ) && let Some(now) = &now_snapshot
+        {
+            let sub = if now.album_name.is_empty() {
+                now.subtitle.clone()
+            } else if now.subtitle.is_empty() {
+                now.album_name.clone()
+            } else {
+                format!("{} · {}", now.subtitle, now.album_name)
+            };
+            let dark = ctx.system_theme() != Some(egui::Theme::Light);
+            self.notifier.notify(&now.title, &sub, dark);
         }
         #[cfg(target_os = "macos")]
         crate::mac_menu::set_playing(playing);
@@ -10546,6 +10633,37 @@ impl App {
     /// Merges local and Spotify history for the Recent tab.
     fn rebuild_recents(&mut self) {
         self.recents_view = crate::history::merged(self.plays.plays(), &self.recents.items).into();
+    }
+
+    /// Up to `limit` most recently played playlists whose names are known.
+    pub fn resolve_recent_playlists(&self, limit: usize) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        for uri in &self.recent_contexts {
+            let Some(id) = uri.strip_prefix("spotify:playlist:") else {
+                continue;
+            };
+            let name = self
+                .library
+                .playlists
+                .get()
+                .and_then(|list| list.iter().find(|p| p.uri == *uri || p.id == id))
+                .map(|p| p.name.as_str())
+                .or_else(|| {
+                    self.playlist_pages
+                        .get(id)
+                        .and_then(|page| page.playlist.get())
+                        .map(|p| p.name.as_str())
+                })
+                .or_else(|| self.playlist_headers.get(id).map(|p| p.name.as_str()))
+                .filter(|name| !name.trim().is_empty());
+            if let Some(name) = name {
+                out.push((uri.clone(), name.to_string()));
+                if out.len() >= limit {
+                    break;
+                }
+            }
+        }
+        out
     }
 
     /// Adds a page of play history to the Recents tab.

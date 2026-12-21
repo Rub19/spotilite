@@ -62,5 +62,6 @@ pub mod ui;
 pub mod updates;
 pub mod util;
 pub mod vis;
+pub mod win_notify;
 pub mod window;
 pub mod zeroconf;

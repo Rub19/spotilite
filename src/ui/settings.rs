@@ -965,6 +965,14 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
             gettext(locale, "Keyboard shortcuts"),
             gettext(locale, "Customize playback shortcuts and global hotkeys."),
         ),
+        RowText::new(
+            gettext(locale, "Track notifications"),
+            gettext(
+                locale,
+                "Show a non-intrusive corner popup on Windows when the playing song changes.",
+            ),
+        )
+        .when(cfg!(windows)),
     ];
     for index in [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 12, 16, 17, 18] {
         playback_rows[index].available &= built_in;
@@ -1372,6 +1380,19 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
                 .clicked()
                 {
                     app.actions.push(Action::ShowDialog(Dialog::Shortcuts));
+                }
+            });
+            let track_notify_label = gettext(locale, "Track notifications");
+            filtered_row(ui, &palette, &needle, &playback, &playback_rows[21], |ui| {
+                if widgets::switch(
+                    ui,
+                    &palette,
+                    &track_notify_label,
+                    &mut app.settings.track_notifications,
+                )
+                .changed()
+                {
+                    changed = true;
                 }
             });
             ui.add_space(4.0);

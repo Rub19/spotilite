@@ -265,6 +265,9 @@ pub struct Settings {
     /// Pause local playback when the active audio output is unplugged.
     #[serde(default = "default_true")]
     pub pause_on_device_disconnect: bool,
+    /// Show a non-intrusive corner popup on Windows when the playing track changes.
+    #[serde(default)]
+    pub track_notifications: bool,
     #[serde(default)]
     pub shortcuts: crate::hotkeys::ShortcutsConfig,
     #[serde(default)]
@@ -463,6 +466,7 @@ impl Default for Settings {
             playback_speed: 1.0,
             crossfade_secs: 0,
             pause_on_device_disconnect: true,
+            track_notifications: false,
             shortcuts: crate::hotkeys::ShortcutsConfig::default(),
             global_hotkeys: crate::hotkeys::GlobalHotkeysConfig::default(),
             audio_device: None,

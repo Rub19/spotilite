@@ -4466,3 +4466,15 @@ msgstr ""
 #: src/ui/settings.rs
 msgid "Configure shortcuts…"
 msgstr ""
+
+#: src/ui/settings.rs
+msgid "Track notifications"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Show a non-intrusive corner popup on Windows when the playing song changes."
+msgstr ""
+
+#: src/app.rs
+msgid "Recent playlists"
+msgstr ""
