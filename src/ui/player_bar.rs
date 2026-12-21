@@ -899,6 +899,33 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
     );
     let slider_rect =
         Rect::from_center_size(pos2(region.center().x, row_cy), vec2(slider_width, 16.0));
+    if let (Some(now), Some(ab)) = (now, &app.ab_loop)
+        && ab.uri == now.uri
+        && duration > 0
+    {
+        let x_for = |ms: u32| {
+            let f = (ms as f32 / duration as f32).clamp(0.0, 1.0);
+            slider_rect.left() + f * slider_rect.width()
+        };
+        if let (Some(a), Some(b)) = (ab.a_ms, ab.b_ms)
+            && a < b
+        {
+            let band = Rect::from_x_y_ranges(
+                x_for(a)..=x_for(b),
+                (row_cy - 3.0)..=(row_cy + 3.0),
+            );
+            ui.painter()
+                .rect_filled(band, 1.5, palette.accent.gamma_multiply(0.28));
+        }
+        for ms in [ab.a_ms, ab.b_ms].into_iter().flatten() {
+            let x = x_for(ms);
+            ui.painter().vline(
+                x,
+                (row_cy - 5.0)..=(row_cy + 5.0),
+                egui::Stroke::new(2.0, palette.accent),
+            );
+        }
+    }
     // The slider fills its rectangle, as it did in a child Ui of its own;
     // the id that child took stays taken, so the bar's later ids keep.
     ui.skip_ahead_auto_ids(1);
@@ -984,6 +1011,116 @@ fn sleep_button(app: &mut App, ui: &mut egui::Ui) {
                 super::widgets::menu_separator(menu, &palette);
                 if super::widgets::menu_item(menu, &palette, Some(Icon::X), &gettext(app.locale, "Turn off timer")) {
                     app.actions.push(Action::SetSleepTimer(None));
+                }
+            }
+        });
+}
+
+fn format_speed(speed: f32) -> String {
+    let hundredths = (speed * 100.0).round() as i32;
+    if hundredths % 100 == 0 {
+        format!("{}×", hundredths / 100)
+    } else if hundredths % 10 == 0 {
+        format!("{:.1}×", speed)
+    } else {
+        format!("{:.2}×", speed)
+    }
+}
+
+/// Playback speed selector for the built-in player.
+fn speed_button(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let can_speed = !app.settings.soloist_enabled && now.is_none_or(|now| now.local);
+    let current = app.settings.playback_speed;
+    let active = can_speed && (current - 1.0).abs() >= 0.01;
+    let label = format_speed(if can_speed { current } else { 1.0 });
+    let tip = if can_speed {
+        gettext(locale, "Playback speed")
+    } else {
+        gettext(locale, "Playback speed (built-in player only)")
+    };
+    let button = ui
+        .add_enabled_ui(can_speed, |ui| {
+            theme::soft_button(ui, &palette, None, &label, active)
+        })
+        .inner
+        .on_hover_text(tip);
+    if !can_speed {
+        return;
+    }
+    fastframe_ui::Menu::new()
+        .placement(fastframe_ui::PopoverPlacement::TopEnd)
+        .show(&button, |menu| {
+            for speed in [0.5f32, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0] {
+                let text = format_speed(speed);
+                let chosen = (current - speed).abs() < 0.01;
+                if super::widgets::menu_item(
+                    menu,
+                    &palette,
+                    chosen.then_some(Icon::Check),
+                    &text,
+                ) {
+                    app.actions.push(Action::SetPlaybackSpeed(speed));
+                }
+            }
+        });
+}
+
+/// A-B loop control for repeating a passage of the current track.
+fn ab_button(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let current_ab = now.and_then(|now| {
+        app.ab_loop
+            .as_ref()
+            .filter(|ab| ab.uri == now.uri)
+            .cloned()
+    });
+    let active = current_ab.is_some();
+    let label = match &current_ab {
+        Some(ab) if ab.a_ms.is_some() && ab.b_ms.is_some() => "A-B",
+        Some(ab) if ab.a_ms.is_some() => "A…",
+        _ => "A-B",
+    };
+    let tip = match &current_ab {
+        Some(ab) => match (ab.a_ms, ab.b_ms) {
+            (Some(a), Some(b)) => gettext(locale, "Loop {a} – {b}")
+                .replace("{a}", &util::format_duration_ms(a))
+                .replace("{b}", &util::format_duration_ms(b)),
+            (Some(a), None) => gettext(locale, "Point A: {a}")
+                .replace("{a}", &util::format_duration_ms(a)),
+            _ => gettext(locale, "Repeat passage (A-B)").into_owned(),
+        },
+        None => gettext(locale, "Repeat passage (A-B)").into_owned(),
+    };
+    let button = ui
+        .add_enabled_ui(now.is_some(), |ui| {
+            theme::soft_button(ui, &palette, None, label, active)
+        })
+        .inner
+        .on_hover_text(tip);
+    if now.is_none() {
+        return;
+    }
+    fastframe_ui::Menu::new()
+        .placement(fastframe_ui::PopoverPlacement::TopEnd)
+        .show(&button, |menu| {
+            if super::widgets::menu_item(menu, &palette, None, &gettext(locale, "Set point A")) {
+                app.actions.push(Action::SetAbPointA(None));
+            }
+            if super::widgets::menu_item(menu, &palette, None, &gettext(locale, "Set point B")) {
+                app.actions.push(Action::SetAbPointB(None));
+            }
+            if active {
+                super::widgets::menu_separator(menu, &palette);
+                if super::widgets::menu_item(
+                    menu,
+                    &palette,
+                    Some(Icon::X),
+                    &gettext(locale, "Clear A-B loop"),
+                ) {
+                    app.actions.push(Action::ClearAbLoop);
                 }
             }
         });
@@ -1169,6 +1306,14 @@ fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_
     let left = ui.min_rect().left() - ui.spacing().item_spacing.x - (18.0 + theme::ICON_BUTTON_PAD);
     if left - transport_right >= TRANSPORT_GAP {
         sleep_button(app, ui);
+    }
+    let left = ui.min_rect().left() - ui.spacing().item_spacing.x - 42.0;
+    if left - transport_right >= TRANSPORT_GAP {
+        speed_button(app, ui, now);
+    }
+    let left = ui.min_rect().left() - ui.spacing().item_spacing.x - 44.0;
+    if left - transport_right >= TRANSPORT_GAP {
+        ab_button(app, ui, now);
     }
 }
 

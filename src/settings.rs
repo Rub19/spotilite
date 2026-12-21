@@ -256,6 +256,15 @@ pub struct Settings {
     pub normalisation: bool,
     pub autoplay: bool,
     pub gapless: bool,
+    /// Playback speed for local playback (0.5 to 2.0, 1.0 being normal).
+    #[serde(default = "default_playback_speed")]
+    pub playback_speed: f32,
+    /// Crossfade duration between tracks in seconds (0 = off, up to 12).
+    #[serde(default)]
+    pub crossfade_secs: u8,
+    /// Pause local playback when the active audio output is unplugged.
+    #[serde(default = "default_true")]
+    pub pause_on_device_disconnect: bool,
     /// The output local playback uses: the id of a device
     /// `fastframe_audio::output_devices` lists, or `None` for the system
     /// default. Files from 0.13.3 and earlier may hold a device's name instead; see
@@ -447,6 +456,9 @@ impl Default for Settings {
             normalisation: false,
             autoplay: true,
             gapless: true,
+            playback_speed: 1.0,
+            crossfade_secs: 0,
+            pause_on_device_disconnect: true,
             audio_device: None,
             local_files_folder: None,
             audio_buffer_ms: default_buffer_ms(),
@@ -514,6 +526,14 @@ impl Default for Settings {
 
 fn default_buffer_ms() -> u32 {
     crate::sink::DEFAULT_BUFFER_MS
+}
+
+fn default_playback_speed() -> f32 {
+    1.0
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Settings {
@@ -617,6 +637,8 @@ impl Settings {
                 });
                 settings.migrate_proxy(text);
                 settings.proxy_password_legacy = !settings.proxy_password.is_empty();
+                settings.playback_speed = settings.playback_speed.clamp(0.5, 2.0);
+                settings.crossfade_secs = settings.crossfade_secs.min(12);
                 settings
             }
             Err(_) => Self::default(),

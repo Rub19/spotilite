@@ -38,6 +38,70 @@ pub type ErrorHook = Arc<dyn Fn(String) + Send + Sync>;
 /// the id from then on.
 pub type DeviceHook = Arc<dyn Fn(String, DeviceId) + Send + Sync>;
 
+/// Told when the active audio output was unplugged or disappeared while
+/// playback was running, so the app can pause instead of switching speakers.
+pub type DisconnectHook = Arc<dyn Fn() + Send + Sync>;
+
+/// Live local playback preferences shared between the UI and the audio sink.
+#[derive(Debug)]
+pub struct AudioPrefs {
+    speed_bits: AtomicU32,
+    crossfade_ms: AtomicU32,
+    pause_on_disconnect: AtomicBool,
+}
+
+pub type SharedAudioPrefs = Arc<AudioPrefs>;
+
+impl Default for AudioPrefs {
+    fn default() -> Self {
+        Self {
+            speed_bits: AtomicU32::new(1.0f32.to_bits()),
+            crossfade_ms: AtomicU32::new(0),
+            pause_on_disconnect: AtomicBool::new(true),
+        }
+    }
+}
+
+impl AudioPrefs {
+    pub fn new(speed: f32, crossfade_secs: u8, pause_on_disconnect: bool) -> SharedAudioPrefs {
+        let prefs = Arc::new(Self::default());
+        prefs.set_speed(speed);
+        prefs.set_crossfade_secs(crossfade_secs);
+        prefs.set_pause_on_disconnect(pause_on_disconnect);
+        prefs
+    }
+
+    pub fn speed(&self) -> f32 {
+        f32::from_bits(self.speed_bits.load(Ordering::Relaxed)).clamp(0.5, 2.0)
+    }
+
+    pub fn set_speed(&self, speed: f32) {
+        let clamped = if speed.is_finite() {
+            speed.clamp(0.5, 2.0)
+        } else {
+            1.0
+        };
+        self.speed_bits.store(clamped.to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn crossfade_ms(&self) -> u32 {
+        self.crossfade_ms.load(Ordering::Relaxed)
+    }
+
+    pub fn set_crossfade_secs(&self, secs: u8) {
+        self.crossfade_ms
+            .store(u32::from(secs.min(12)) * 1_000, Ordering::Relaxed);
+    }
+
+    pub fn pause_on_disconnect(&self) -> bool {
+        self.pause_on_disconnect.load(Ordering::Relaxed)
+    }
+
+    pub fn set_pause_on_disconnect(&self, on: bool) {
+        self.pause_on_disconnect.store(on, Ordering::Relaxed);
+    }
+}
+
 /// Reported when the system has no audio output at all. The interface
 /// recognises it and shows it in the user's language.
 pub const NO_DEVICE: &str =
@@ -106,6 +170,12 @@ pub struct AudioControl {
     /// its queue) rather than on audio from the network.
     output_busy: AtomicBool,
     buffer_ms: u32,
+    prefs: SharedAudioPrefs,
+    track_duration_ms: AtomicU32,
+    track_pos_ms: AtomicU32,
+    written_frames: AtomicU64,
+    crossfade_draining: AtomicBool,
+    crossfade_handoff: AtomicBool,
 }
 
 /// Marks the output busy until dropped.
@@ -120,11 +190,16 @@ impl Drop for OutputBusy<'_> {
 #[derive(Default)]
 struct AudioTarget {
     sink: Weak<rodio::Sink>,
+    fading_sink: Weak<rodio::Sink>,
     envelope: Option<Arc<Envelope>>,
 }
 
 impl AudioControl {
     pub fn new(buffer_ms: u32) -> Arc<Self> {
+        Self::with_prefs(buffer_ms, Arc::default())
+    }
+
+    pub fn with_prefs(buffer_ms: u32, prefs: SharedAudioPrefs) -> Arc<Self> {
         Arc::new(Self {
             target: Mutex::new(AudioTarget::default()),
             waiting_for_track: AtomicBool::new(false),
@@ -132,6 +207,12 @@ impl AudioControl {
             reset_processing: AtomicBool::new(false),
             output_busy: AtomicBool::new(false),
             buffer_ms: buffer_ms.clamp(*BUFFER_MS_RANGE.start(), *BUFFER_MS_RANGE.end()),
+            prefs,
+            track_duration_ms: AtomicU32::new(0),
+            track_pos_ms: AtomicU32::new(0),
+            written_frames: AtomicU64::new(0),
+            crossfade_draining: AtomicBool::new(false),
+            crossfade_handoff: AtomicBool::new(false),
         })
     }
 
@@ -139,11 +220,33 @@ impl AudioControl {
     /// another Spotify client. Natural track changes retain gapless audio.
     pub(crate) fn handle_player_event(&self, event: &PlayerEvent) {
         match event {
-            PlayerEvent::TrackChanged { .. } => self.track_changed(),
-            PlayerEvent::Seeked { .. } => {
+            PlayerEvent::TrackChanged { audio_item } => {
+                self.track_duration_ms
+                    .store(audio_item.duration_ms, Ordering::Relaxed);
+                self.track_pos_ms.store(0, Ordering::Relaxed);
+                self.written_frames.store(0, Ordering::Relaxed);
+                if self.crossfade_draining.swap(false, Ordering::SeqCst) {
+                    self.crossfade_handoff.store(true, Ordering::SeqCst);
+                }
+                self.track_changed();
+            }
+            PlayerEvent::Playing { position_ms, .. }
+            | PlayerEvent::PositionCorrection { position_ms, .. }
+            | PlayerEvent::PositionChanged { position_ms, .. } => {
+                self.track_pos_ms.store(*position_ms, Ordering::Relaxed);
+                self.written_frames.store(0, Ordering::Relaxed);
+            }
+            PlayerEvent::Seeked { position_ms, .. } => {
+                self.track_pos_ms.store(*position_ms, Ordering::Relaxed);
+                self.written_frames.store(0, Ordering::Relaxed);
+                self.crossfade_draining.store(false, Ordering::SeqCst);
+                self.crossfade_handoff.store(false, Ordering::SeqCst);
                 let target = self.target.lock().unwrap_or_else(PoisonError::into_inner);
                 if let Some(sink) = target.sink.upgrade() {
                     sink.stop();
+                }
+                if let Some(fading) = target.fading_sink.upgrade() {
+                    fading.stop();
                 }
                 self.reset_output.store(true, Ordering::SeqCst);
                 self.reset_processing.store(true, Ordering::SeqCst);
@@ -152,7 +255,11 @@ impl AudioControl {
                 // the decoder is already sending audio from the new position.
                 self.track_changed();
             }
-            PlayerEvent::Stopped { .. } => self.stopped(),
+            PlayerEvent::Stopped { .. } => {
+                self.crossfade_draining.store(false, Ordering::SeqCst);
+                self.crossfade_handoff.store(false, Ordering::SeqCst);
+                self.stopped();
+            }
             _ => {}
         }
     }
@@ -163,10 +270,19 @@ impl AudioControl {
         if self.waiting_for_track.swap(true, Ordering::SeqCst) {
             return;
         }
-        let (sink, envelope) = {
+        self.crossfade_draining.store(false, Ordering::SeqCst);
+        self.crossfade_handoff.store(false, Ordering::SeqCst);
+        let (sink, fading, envelope) = {
             let target = self.target.lock().unwrap_or_else(PoisonError::into_inner);
-            (target.sink.upgrade(), target.envelope.clone())
+            (
+                target.sink.upgrade(),
+                target.fading_sink.upgrade(),
+                target.envelope.clone(),
+            )
         };
+        if let Some(fading) = fading {
+            fading.stop();
+        }
         if let (Some(sink), Some(envelope)) = (&sink, &envelope) {
             envelope.fade_out();
             let wait =
@@ -219,10 +335,52 @@ impl AudioControl {
         self.reset_output.swap(false, Ordering::SeqCst)
     }
 
+    fn take_crossfade_handoff(&self) -> bool {
+        self.crossfade_handoff.swap(false, Ordering::SeqCst)
+    }
+
+    fn is_crossfade_draining(&self) -> bool {
+        self.crossfade_draining.load(Ordering::SeqCst)
+    }
+
+    /// Advances the decoded position by `source_frames` (at 44.1 kHz) and
+    /// returns `Some(crossfade_ms)` the first time the current track enters
+    /// its crossfade tail.
+    fn note_decoded_frames(&self, source_frames: u64) -> Option<u32> {
+        let total_written = self
+            .written_frames
+            .fetch_add(source_frames, Ordering::Relaxed)
+            .saturating_add(source_frames);
+        let crossfade_ms = self.prefs.crossfade_ms();
+        if crossfade_ms == 0 || self.crossfade_draining.load(Ordering::Relaxed) {
+            return None;
+        }
+        let duration_ms = self.track_duration_ms.load(Ordering::Relaxed);
+        if duration_ms <= crossfade_ms.saturating_mul(2).saturating_add(2_000) {
+            return None;
+        }
+        let written_ms = (total_written.saturating_mul(1_000) / u64::from(SAMPLE_RATE)) as u32;
+        let decoded_ms = self
+            .track_pos_ms
+            .load(Ordering::Relaxed)
+            .saturating_add(written_ms);
+        if decoded_ms >= duration_ms.saturating_sub(crossfade_ms)
+            && !self.crossfade_draining.swap(true, Ordering::SeqCst)
+        {
+            return Some(crossfade_ms);
+        }
+        None
+    }
+
     fn register(&self, sink: &Arc<rodio::Sink>, envelope: Arc<Envelope>) {
         let mut target = self.target.lock().unwrap_or_else(PoisonError::into_inner);
         target.sink = Arc::downgrade(sink);
         target.envelope = Some(envelope);
+    }
+
+    fn register_fading(&self, fading: Option<&Arc<rodio::Sink>>) {
+        let mut target = self.target.lock().unwrap_or_else(PoisonError::into_inner);
+        target.fading_sink = fading.map(Arc::downgrade).unwrap_or_default();
     }
 }
 
@@ -341,6 +499,13 @@ impl Envelope {
         let frames = frames.clamp(1, u64::from(u32::MAX)) as u32;
         self.step
             .store(step_over(frames).max(self.full_step), Ordering::Relaxed);
+        self.target.store(0, Ordering::Relaxed);
+    }
+
+    /// Fades out over an explicit crossfade `length` at `sample_rate`.
+    fn fade_out_with_duration(&self, sample_rate: u32, length: Duration) {
+        let step = step_over(fade_frames(sample_rate, length));
+        self.step.store(step, Ordering::Relaxed);
         self.target.store(0, Ordering::Relaxed);
     }
 
@@ -482,6 +647,7 @@ pub struct RodioSink {
     output: Option<Output>,
     on_error: ErrorHook,
     on_device: DeviceHook,
+    on_disconnect: DisconnectHook,
     /// Player volume, applied at output so changes affect queued audio.
     volume: Box<dyn VolumeGetter + Send>,
     applied_volume: f32,
@@ -494,15 +660,19 @@ pub struct RodioSink {
 
 struct Output {
     device: fastframe_audio::Output<MixerRender>,
+    active_device_id: DeviceId,
     volume: Arc<AtomicU32>,
     /// Where a mixer made for a new stream format waits for this thread.
     made: MixerSlot,
     mixer: rodio::mixer::Mixer,
     sink: Arc<rodio::Sink>,
+    /// Previous track's sink fading out on `mixer` during a crossfade.
+    fading_sink: Option<Arc<rodio::Sink>>,
     /// The rate the mixer runs at, and the converter to it when that is
     /// not Spotify's.
     sample_rate: u32,
     resampler: Option<Resampler>,
+    stretcher: Option<TimeStretcher>,
     envelope: Arc<Envelope>,
     /// The Play and Pause ramp, kept across track changes so a skip during a
     /// fade does not snap the level back.
@@ -558,9 +728,11 @@ impl Output {
         let sink = Arc::new(rodio::Sink::connect_new(&mixer));
         let envelope = Envelope::open(sample_rate, INTERRUPT_FADE);
         control.register(&sink, Arc::clone(&envelope));
+        control.register_fading(None);
         self.resampler = converter_to(sample_rate);
         self.mixer = mixer;
         self.sink = sink;
+        self.fading_sink = None;
         self.sample_rate = sample_rate;
         self.envelope = envelope;
         // The first sound has silence to come up from instead of a hard edge.
@@ -574,7 +746,11 @@ impl Output {
     /// new default output, stopped playing, or was let go after a long
     /// pause. Returns whether the queue was replaced, which needs the volume
     /// set again.
-    fn run(&mut self, control: &AudioControl) -> Result<bool, OpenError> {
+    fn run(
+        &mut self,
+        control: &AudioControl,
+        on_disconnect: &DisconnectHook,
+    ) -> Result<bool, OpenError> {
         self.device.resume();
         for error in self.device.take_errors() {
             if error.is_fatal() {
@@ -589,16 +765,34 @@ impl Output {
                 sample_rate,
                 reason,
                 ..
-            } => match reason {
-                // A stream can stop asking for sound without reporting an
-                // error, and then nothing would ever make room (#731).
-                Reason::Stalled => log::warn!(
-                    "the audio output stopped playing; opened it again: {device} at {sample_rate} Hz"
-                ),
-                Reason::Failed | Reason::DefaultChanged | Reason::Resumed | _ => {
-                    log::info!("audio output reopened ({reason:?}): {device} at {sample_rate} Hz")
+            } => {
+                match reason {
+                    // A stream can stop asking for sound without reporting an
+                    // error, and then nothing would ever make room (#731).
+                    Reason::Stalled => log::warn!(
+                        "the audio output stopped playing; opened it again: {device} at {sample_rate} Hz"
+                    ),
+                    Reason::Failed | Reason::DefaultChanged | Reason::Resumed | _ => {
+                        log::info!(
+                            "audio output reopened ({reason:?}): {device} at {sample_rate} Hz"
+                        )
+                    }
                 }
-            },
+                let new_id = self.device.device_id().clone();
+                if control.prefs.pause_on_disconnect()
+                    && matches!(reason, Reason::DefaultChanged | Reason::Failed)
+                    && new_id != self.active_device_id
+                    && let Ok(devices) = fastframe_audio::output_devices()
+                    && should_pause_on_reopen(reason, &self.active_device_id, &new_id, &devices)
+                {
+                    log::info!(
+                        "pausing playback: previous audio output {} disappeared",
+                        self.active_device_id.as_str()
+                    );
+                    on_disconnect();
+                }
+                self.active_device_id = new_id;
+            }
             Maintained::Failed(error) => return Err(error.into()),
             Maintained::Unchanged | Maintained::Released => {}
         }
@@ -720,6 +914,7 @@ impl RodioSink {
             output: None,
             on_error,
             on_device: Arc::new(|_, _| {}),
+            on_disconnect: Arc::new(|| {}),
             volume,
             applied_volume: -1.0,
             buffer_ms,
@@ -731,6 +926,12 @@ impl RodioSink {
     /// Tells `hook` the id of a device opened by an old saved name.
     pub fn on_device(mut self, hook: DeviceHook) -> Self {
         self.on_device = hook;
+        self
+    }
+
+    /// Tells `hook` when the active output disappears on reopen (e.g. headphones unplugged).
+    pub fn on_disconnect(mut self, hook: DisconnectHook) -> Self {
+        self.on_disconnect = hook;
         self
     }
 
@@ -754,7 +955,7 @@ impl RodioSink {
         fastframe_audio::raise_feeder_priority();
         match &mut self.output {
             Some(output) => {
-                if output.run(&self.control)? {
+                if output.run(&self.control, &self.on_disconnect)? {
                     self.applied_volume = -1.0;
                 }
             }
@@ -820,6 +1021,10 @@ impl Sink for RodioSink {
                 thread::sleep(Duration::from_millis(10));
             }
             output.sink.pause();
+            if let Some(fading) = output.fading_sink.take() {
+                fading.stop();
+                self.control.register_fading(None);
+            }
             // With the queue played out, the device can stop asking for
             // sound until Play: a paused app costs no audio work (#636).
             output.device.pause();
@@ -844,11 +1049,16 @@ impl Sink for RodioSink {
             return Ok(());
         }
         let samples = converter.f64_to_f32(samples);
+        let source_frames = (samples.len() / NUM_CHANNELS as usize) as u64;
         // Sound arriving without a Play first still has a device to go to.
         self.ensure_open()?;
         if self.control.take_reset()
             && let Some(output) = &mut self.output
         {
+            if let Some(fading) = output.fading_sink.take() {
+                fading.stop();
+                self.control.register_fading(None);
+            }
             let sink = Arc::new(rodio::Sink::connect_new(&output.mixer));
             let envelope = Envelope::rising(output.sample_rate, INTERRUPT_FADE);
             self.control.register(&sink, Arc::clone(&envelope));
@@ -857,15 +1067,61 @@ impl Sink for RodioSink {
             output.queued = Queued::new();
             output.resampler =
                 Resampler::new(SAMPLE_RATE, output.sample_rate, NUM_CHANNELS as usize);
+            output.stretcher = None;
             output.fed = false;
             output.last_write = None;
             self.applied_volume = -1.0;
+        } else if self.control.take_crossfade_handoff()
+            && let Some(output) = &mut self.output
+        {
+            // Move the fading-out track to `fading_sink` so both streams mix
+            // on `output.mixer` while the new track fades in.
+            if let Some(old_fading) = output.fading_sink.take() {
+                old_fading.stop();
+            }
+            let crossfade_dur = Duration::from_millis(u64::from(self.control.prefs.crossfade_ms()));
+            let old_sink = std::mem::replace(
+                &mut output.sink,
+                Arc::new(rodio::Sink::connect_new(&output.mixer)),
+            );
+            let envelope = Envelope::rising(output.sample_rate, crossfade_dur.max(INTERRUPT_FADE));
+            self.control.register(&output.sink, Arc::clone(&envelope));
+            self.control.register_fading(Some(&old_sink));
+            output.fading_sink = Some(old_sink);
+            output.envelope = envelope;
+            output.queued = Queued::new();
+            output.fed = false;
+            output.last_write = None;
         }
         self.apply_volume();
+        let start_crossfade_ms = self.control.note_decoded_frames(source_frames);
+        let speed = self.control.prefs.speed();
         let Some(output) = &mut self.output else {
             return Err(SinkError::NotConnected(
                 "the audio output is not open".into(),
             ));
+        };
+        if output
+            .fading_sink
+            .as_ref()
+            .is_some_and(|fading| fading.empty())
+        {
+            output.fading_sink = None;
+            self.control.register_fading(None);
+        }
+        if let Some(crossfade_ms) = start_crossfade_ms {
+            output
+                .envelope
+                .fade_out_with_duration(output.sample_rate, Duration::from_millis(u64::from(crossfade_ms)));
+        }
+        let samples = if (speed - 1.0).abs() >= 0.01 {
+            let stretcher = output
+                .stretcher
+                .get_or_insert_with(|| TimeStretcher::new(NUM_CHANNELS as usize));
+            stretcher.process(&samples, speed)
+        } else {
+            output.stretcher = None;
+            samples
         };
         let samples = match &mut output.resampler {
             Some(resampler) => resampler.process(&samples),
@@ -881,36 +1137,49 @@ impl Sink for RodioSink {
         }
         output.transport.fade_in();
         let frames = (samples.len() / NUM_CHANNELS as usize) as u32;
-        let source = rodio::buffer::SamplesBuffer::new(
-            NUM_CHANNELS as rodio::ChannelCount,
-            output.sample_rate as rodio::SampleRate,
-            samples,
-        );
-        output
-            .queued
-            .appended
-            .fetch_add(u64::from(frames), Ordering::Relaxed);
-        output.sink.append(TransitionSource::new(
-            source,
-            Arc::clone(&output.envelope),
-            Arc::clone(&output.transport),
-            Arc::clone(&output.queued),
-            frames,
-        ));
+        if frames > 0 {
+            let source = rodio::buffer::SamplesBuffer::new(
+                NUM_CHANNELS as rodio::ChannelCount,
+                output.sample_rate as rodio::SampleRate,
+                samples,
+            );
+            output
+                .queued
+                .appended
+                .fetch_add(u64::from(frames), Ordering::Relaxed);
+            output.sink.append(TransitionSource::new(
+                source,
+                Arc::clone(&output.envelope),
+                Arc::clone(&output.transport),
+                Arc::clone(&output.queued),
+                frames,
+            ));
+        }
         output.fed = true;
         output.last_write = Some(now);
         // Let rodio drain a little; without this the whole track would be
-        // decoded into memory at once. A full queue sleeps until rodio has
-        // played `REFILL` of it, then is topped up in one go.
+        // decoded into memory at once. During a crossfade tail we allow up to
+        // `crossfade_ms + 1.5 s` so librespot finishes Track 1 promptly and
+        // begins Track 2 while Track 1 is still fading out on `fading_sink`.
         let refill = u64::from(output.sample_rate) * REFILL.as_millis() as u64 / 1_000;
         let control = Arc::clone(&self.control);
         let _busy = control.busy();
-        while queue_is_full(output.queued.frames(), output.sample_rate) {
+        let draining_crossfade = control.is_crossfade_draining();
+        let max_tail_frames = if draining_crossfade {
+            u64::from(output.sample_rate) * u64::from(control.prefs.crossfade_ms() + 1_500) / 1_000
+        } else {
+            0
+        };
+        while if draining_crossfade {
+            output.queued.frames() > max_tail_frames
+        } else {
+            queue_is_full(output.queued.frames(), output.sample_rate)
+        } {
             // Headphones that connect, a new default output, a device that
             // went away or a stream that stopped asking for sound: the
             // output moves to the one to use now and the music carries on.
             // Only an output that will not open stops it.
-            match output.run(&self.control) {
+            match output.run(&self.control, &self.on_disconnect) {
                 Ok(replaced) if !output.failed() => {
                     if replaced {
                         self.applied_volume = -1.0;
@@ -922,13 +1191,152 @@ impl Sink for RodioSink {
                     return Err(SinkError::OnWrite(message));
                 }
             }
-            if !queue_is_full(output.queued.frames(), output.sample_rate) {
+            let still_full = if draining_crossfade {
+                output.queued.frames() > max_tail_frames
+            } else {
+                queue_is_full(output.queued.frames(), output.sample_rate)
+            };
+            if !still_full {
                 break;
             }
             output.queued.wait_for_room(refill);
         }
         self.apply_volume();
         Ok(())
+    }
+}
+
+/// Returns whether a reopened stream indicates the previous device was
+/// unplugged or lost rather than superseded by plugging in a new device.
+pub(crate) fn should_pause_on_reopen(
+    reason: Reason,
+    prev_id: &DeviceId,
+    new_id: &DeviceId,
+    devices: &[DeviceInfo],
+) -> bool {
+    matches!(reason, Reason::DefaultChanged | Reason::Failed)
+        && prev_id != new_id
+        && !devices.iter().any(|device| &device.id == prev_id)
+}
+
+/// Pitch-preserving stereo WSOLA time-stretcher (0.5x to 2.0x) at 44.1 kHz.
+struct TimeStretcher {
+    channels: usize,
+    input: Vec<f32>,
+    tail: Vec<f32>,
+    in_pos: f64,
+    fade_in: Vec<f32>,
+    fade_out: Vec<f32>,
+}
+
+impl TimeStretcher {
+    const WIN: usize = 1024;
+    const OV: usize = 256;
+    const HS: usize = Self::WIN - Self::OV;
+    const SEARCH: isize = 256;
+
+    fn new(channels: usize) -> Self {
+        let mut fade_in = Vec::with_capacity(Self::OV);
+        let mut fade_out = Vec::with_capacity(Self::OV);
+        for i in 0..Self::OV {
+            let t = i as f32 / Self::OV as f32;
+            let w = 0.5 - 0.5 * (std::f32::consts::PI * t).cos();
+            fade_in.push(w);
+            fade_out.push(1.0 - w);
+        }
+        Self {
+            channels,
+            input: vec![0.0; Self::SEARCH as usize * channels],
+            tail: vec![0.0; Self::OV * channels],
+            in_pos: Self::SEARCH as f64,
+            fade_in,
+            fade_out,
+        }
+    }
+
+    fn process(&mut self, samples: &[f32], speed: f32) -> Vec<f32> {
+        self.input.extend_from_slice(samples);
+        let speed = f64::from(speed.clamp(0.5, 2.0));
+        let mut out = Vec::with_capacity((samples.len() as f64 / speed) as usize + Self::HS * self.channels);
+        let ha = Self::HS as f64 * speed;
+        loop {
+            let available = self.input.len() / self.channels;
+            let nominal = self.in_pos.round() as isize;
+            if nominal + Self::SEARCH + Self::WIN as isize > available as isize {
+                break;
+            }
+            let best = self.best_offset(nominal);
+            let start = best as usize;
+            // Overlap-add the first OV frames with the previous grain's tail.
+            for i in 0..Self::OV {
+                let gi = (start + i) * self.channels;
+                let ti = i * self.channels;
+                let fi = self.fade_in[i];
+                let fo = self.fade_out[i];
+                for ch in 0..self.channels {
+                    out.push(self.tail[ti + ch] * fo + self.input[gi + ch] * fi);
+                }
+            }
+            // Emit the middle flat frames unchanged.
+            let mid_start = (start + Self::OV) * self.channels;
+            let mid_end = (start + Self::HS) * self.channels;
+            out.extend_from_slice(&self.input[mid_start..mid_end]);
+            // Save the grain's natural continuation (starting at best + HS) for
+            // the next grain's overlap match.
+            let next_tail = (start + Self::HS) * self.channels;
+            self.tail
+                .copy_from_slice(&self.input[next_tail..next_tail + Self::OV * self.channels]);
+            self.in_pos += ha;
+        }
+        let next_min = (self.in_pos.round() as isize - Self::SEARCH).max(0) as usize;
+        let available = self.input.len() / self.channels;
+        let drop_frames = next_min.min(available);
+        if drop_frames > 0 {
+            self.input.drain(..drop_frames * self.channels);
+            self.in_pos -= drop_frames as f64;
+        }
+        out
+    }
+
+    fn best_offset(&self, nominal: isize) -> isize {
+        let mut best = nominal;
+        let mut best_score = f32::NEG_INFINITY;
+        // Coarse search at step 4, then fine +/-3 around the winner.
+        for delta in (-Self::SEARCH..=Self::SEARCH).step_by(4) {
+            let cand = nominal + delta;
+            let score = self.correlation(cand as usize);
+            if score > best_score {
+                best_score = score;
+                best = cand;
+            }
+        }
+        let center = best;
+        for delta in -3..=3 {
+            let cand = center + delta;
+            if cand < nominal - Self::SEARCH || cand > nominal + Self::SEARCH {
+                continue;
+            }
+            let score = self.correlation(cand as usize);
+            if score > best_score {
+                best_score = score;
+                best = cand;
+            }
+        }
+        best
+    }
+
+    fn correlation(&self, start: usize) -> f32 {
+        let mut dot = 0.0f32;
+        let mut norm = 1e-9f32;
+        for i in (0..Self::OV).step_by(2) {
+            let gi = (start + i) * self.channels;
+            let ti = i * self.channels;
+            let a = self.tail[ti];
+            let b = self.input[gi];
+            dot += a * b;
+            norm += b * b;
+        }
+        dot / norm.sqrt()
     }
 }
 
@@ -1097,14 +1505,18 @@ fn open_output(
         .unwrap_or_else(PoisonError::into_inner)
         .take()
         .ok_or(OpenError::NoDevice)?;
+    let active_device_id = device.device_id().clone();
     let mut output = Output {
         device,
+        active_device_id,
         volume,
         made,
         sink: Arc::new(rodio::Sink::connect_new(&mixer)),
+        fading_sink: None,
         mixer: mixer.clone(),
         sample_rate,
         resampler: None,
+        stretcher: None,
         envelope: Envelope::open(sample_rate, INTERRUPT_FADE),
         transport: Envelope::closed(sample_rate, TRANSPORT_FADE),
         queued: Queued::new(),
@@ -1845,5 +2257,109 @@ mod tests {
         queued.wait_for_room(100);
         assert!(started.elapsed() < Duration::from_secs(2));
         assert_eq!(queued.wake_at.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn time_stretcher_scales_length_and_preserves_pitch() {
+        let rate = 44_100.0f32;
+        let freq = 440.0f32;
+        let total_frames = 44_100; // 1 second
+        let mut input = Vec::with_capacity(total_frames * 2);
+        for i in 0..total_frames {
+            let s = (2.0 * std::f32::consts::PI * freq * i as f32 / rate).sin() * 0.5;
+            input.push(s);
+            input.push(s);
+        }
+
+        let mut fast = TimeStretcher::new(2);
+        let out_fast = fast.process(&input, 1.5);
+        let fast_frames = out_fast.len() / 2;
+        let expected_fast = (total_frames as f32 / 1.5) as usize;
+        assert!(
+            (fast_frames as isize - expected_fast as isize).abs() < 2_000,
+            "1.5x expected ~{expected_fast} frames, got {fast_frames}"
+        );
+        assert!(out_fast.iter().all(|s| s.is_finite() && s.abs() <= 1.0));
+
+        // Zero-crossing rate in the steady middle should stay close to 440 Hz.
+        let mid_start = (fast_frames / 3) * 2;
+        let mid_end = (2 * fast_frames / 3) * 2;
+        let mut crossings = 0usize;
+        for w in out_fast[mid_start..mid_end].chunks_exact(2).collect::<Vec<_>>().windows(2) {
+            if (w[0][0] <= 0.0 && w[1][0] > 0.0) || (w[0][0] >= 0.0 && w[1][0] < 0.0) {
+                crossings += 1;
+            }
+        }
+        let seg_secs = ((mid_end - mid_start) / 2) as f32 / rate;
+        let est_freq = crossings as f32 / (2.0 * seg_secs);
+        assert!(
+            (est_freq - freq).abs() < 35.0,
+            "expected ~{freq} Hz, got {est_freq} Hz"
+        );
+    }
+
+    #[test]
+    fn pause_on_reopen_triggers_only_when_previous_device_disappeared() {
+        let speakers = listed("speakers", "Speakers", true);
+        let headphones = listed("usb-phones", "USB Headphones", false);
+        assert!(should_pause_on_reopen(
+            Reason::DefaultChanged,
+            &headphones.id,
+            &speakers.id,
+            &[speakers.clone()],
+        ));
+        let spk_id = speakers.id.clone();
+        assert!(!should_pause_on_reopen(
+            Reason::DefaultChanged,
+            &spk_id,
+            &headphones.id,
+            &[speakers.clone(), headphones.clone()],
+        ));
+        assert!(!should_pause_on_reopen(
+            Reason::Stalled,
+            &headphones.id,
+            &spk_id,
+            &[speakers],
+        ));
+    }
+
+    #[test]
+    fn crossfade_drain_triggers_near_track_end_and_hands_off_on_track_change() {
+        let prefs = AudioPrefs::new(1.0, 5, true);
+        let control = AudioControl::with_prefs(DEFAULT_BUFFER_MS, prefs);
+        let track1 = librespot_metadata::audio::AudioItem {
+            track_id: librespot_core::SpotifyUri::from_uri("spotify:track:1111111111111111111111").unwrap(),
+            uri: "spotify:track:1111111111111111111111".into(),
+            name: "One".into(),
+            duration_ms: 30_000,
+            is_explicit: false,
+            covers: Vec::new(),
+            language: Vec::new(),
+            availability: Ok(()),
+            alternatives: None,
+            files: Default::default(),
+            unique_fields: librespot_metadata::audio::UniqueFields::Track {
+                artists: librespot_metadata::artist::ArtistsWithRole(Vec::new()),
+                album: String::new(),
+                album_artists: Vec::new(),
+                popularity: 0,
+                number: 1,
+                disc_number: 1,
+            },
+        };
+        control.handle_player_event(&PlayerEvent::TrackChanged {
+            audio_item: Box::new(track1.clone()),
+        });
+        assert_eq!(control.note_decoded_frames(44_100 * 10), None);
+        assert_eq!(control.note_decoded_frames(44_100 * 16), Some(5_000));
+        assert!(control.is_crossfade_draining());
+        assert_eq!(control.note_decoded_frames(44_100), None);
+
+        control.handle_player_event(&PlayerEvent::TrackChanged {
+            audio_item: Box::new(track1),
+        });
+        assert!(!control.is_crossfade_draining());
+        assert!(control.take_crossfade_handoff());
+        assert!(!control.take_crossfade_handoff());
     }
 }

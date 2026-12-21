@@ -850,6 +850,7 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
     let gapless = gettext(locale, "Gapless playback");
     let keep_playing = gettext(locale, "Keep music playing when the window closes");
     let audio_cache = gettext(locale, "Audio cache");
+    let pause_disconnect = gettext(locale, "Pause when output disconnects");
     let apply_playback = gettext(locale, "Apply and restart playback");
     let apply_playback_note = gettext(locale, "Restart local playback to apply these settings.");
     let show_in_dock = gettext(locale, "Show in Dock");
@@ -943,8 +944,20 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
         )
         .when(!cfg!(target_os = "macos")),
         RowText::new(start_with_computer.clone(), start_detail).when(start_available),
+        RowText::new(
+            gettext(locale, "Crossfade"),
+            gettext(locale, "Blend the end of one song into the start of the next (built-in player only)."),
+        ),
+        RowText::new(
+            gettext(locale, "Playback speed"),
+            gettext(locale, "Speed up podcasts or slow down songs without changing pitch."),
+        ),
+        RowText::new(
+            pause_disconnect.clone(),
+            gettext(locale, "Pause local playback when headphones or speakers unplug."),
+        ),
     ];
-    for index in [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 12] {
+    for index in [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 12, 16, 17, 18] {
         playback_rows[index].available &= built_in;
     }
     if tab.is_none_or(|tab| tab == Tab::Playback) && section_matches(&needle, &playback, &playback_rows) {
@@ -1268,6 +1281,63 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
                         }
                     }
                 });
+            });
+            filtered_row(ui, &palette, &needle, &playback, &playback_rows[16], |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    for secs in [0u8, 2, 5, 8, 12] {
+                        let label = if secs == 0 {
+                            gettext(locale, "Off").into_owned()
+                        } else {
+                            format!("{secs} s")
+                        };
+                        if theme::soft_button(
+                            ui,
+                            &palette,
+                            None,
+                            &label,
+                            app.settings.crossfade_secs == secs,
+                        )
+                        .clicked()
+                            && app.settings.crossfade_secs != secs
+                        {
+                            app.settings.crossfade_secs = secs;
+                            app.sync_audio_prefs();
+                            changed = true;
+                        }
+                    }
+                });
+            });
+            filtered_row(ui, &palette, &needle, &playback, &playback_rows[17], |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    for speed in [0.75f32, 1.0, 1.25, 1.5, 2.0] {
+                        let label = if (speed - 1.0).abs() < 0.01 {
+                            "1×".to_string()
+                        } else {
+                            format!("{speed}×")
+                        };
+                        let active = (app.settings.playback_speed - speed).abs() < 0.01;
+                        if theme::soft_button(ui, &palette, None, &label, active).clicked()
+                            && !active
+                        {
+                            app.actions.push(Action::SetPlaybackSpeed(speed));
+                        }
+                    }
+                });
+            });
+            filtered_row(ui, &palette, &needle, &playback, &playback_rows[18], |ui| {
+                if widgets::switch(
+                    ui,
+                    &palette,
+                    &pause_disconnect,
+                    &mut app.settings.pause_on_device_disconnect,
+                )
+                .changed()
+                {
+                    app.sync_audio_prefs();
+                    changed = true;
+                }
             });
             ui.add_space(4.0);
             if built_in

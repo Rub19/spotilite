@@ -4194,3 +4194,59 @@ msgstr ""
 #: src/ui/lyrics.rs
 msgid "Reset the shift"
 msgstr ""
+
+#: src/app.rs
+msgid "Playback paused: audio device disconnected"
+msgstr ""
+
+#: src/ui/player_bar.rs src/ui/settings.rs
+msgid "Playback speed"
+msgstr ""
+
+#: src/ui/player_bar.rs
+msgid "Playback speed (built-in player only)"
+msgstr ""
+
+#: src/ui/player_bar.rs
+msgid "Loop {a} – {b}"
+msgstr ""
+
+#: src/ui/player_bar.rs
+msgid "Point A: {a}"
+msgstr ""
+
+#: src/ui/player_bar.rs
+msgid "Repeat passage (A-B)"
+msgstr ""
+
+#: src/ui/player_bar.rs
+msgid "Set point A"
+msgstr ""
+
+#: src/ui/player_bar.rs
+msgid "Set point B"
+msgstr ""
+
+#: src/ui/player_bar.rs
+msgid "Clear A-B loop"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Pause when output disconnects"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Pause local playback when headphones or speakers unplug."
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Crossfade"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Blend the end of one song into the start of the next (built-in player only)."
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Speed up podcasts or slow down songs without changing pitch."
+msgstr ""

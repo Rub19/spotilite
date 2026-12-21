@@ -21,7 +21,7 @@ Chaque étape terminée est ajoutée ici avec les fichiers touchés, les choix t
 | # | Lot / Fonctionnalité | Statut | Détails / Commits |
 |---|---|---|---|
 | 1 | **Paroles** : décalage (±0,25 s / reset), copie, lecture libre | Fait | `src/ui/lyrics.rs`, `src/settings.rs`, `assets/i18n/*.po(t)` — vérifié par tests + capture `shot-lyrics.png` |
-| 2 | **Lecture** : répétition A-B, vitesse de lecture (podcasts/titres), pause au débranchement casque, fondu (crossfade librespot avec mesure RAM) | À faire | |
+| 2 | **Lecture** : répétition A-B, vitesse de lecture (podcasts/titres), pause au débranchement casque, fondu (crossfade librespot avec mesure RAM) | Fait | `src/sink.rs`, `src/player.rs`, `src/backend.rs`, `src/app.rs`, `src/model.rs`, `src/settings.rs`, `src/ui/player_bar.rs`, `src/ui/settings.rs`, `assets/i18n/*.po(t)` — `1592 passed; 0 failed; 6 ignored` |
 | 3 | **Playlists** : export en fichier, détection des doublons, bouton « aller au titre en cours » | À faire | |
 | 4 | **Réglages & Thèmes & Audio** : export/import/reset réglages, supprimer un thème, boosts Bass/Treble/Vocal en un clic | À faire | |
 | 5 | **Raccourcis** : personnalisables dans l'app + globaux Windows (fonctionnels même en jeu) | À faire | |
@@ -38,3 +38,10 @@ Chaque étape terminée est ajoutée ici avec les fichiers touchés, les choix t
 ### 2026-12-21 — Reprise et vérification du lot Paroles
 - `cargo test --lib --features demo` exécuté avant toute modification : `1589 passed; 0 failed; 6 ignored`.
 - Création de `GEMINI.md`.
+
+### 2026-12-21 — Lot 2 : Lecture (boucle A-B, vitesse, pause débranchement, crossfade)
+- Boucle A-B (`AbLoop`, `Action::SetAbPointA`/`SetAbPointB`/`ClearAbLoop`), marqueurs visuels et bouton A-B dans `src/ui/player_bar.rs`.
+- Vitesse de lecture (`0.5×..2.0×`, `TimeStretcher` stéréo WSOLA dans `src/sink.rs`, raccourci barre lecteur + réglages Playback).
+- Pause automatique au débranchement casque (`pause_on_device_disconnect`, hook `DisconnectHook` / `EngineEvent::DeviceDisconnected` / toast dans `src/app.rs`).
+- Crossfade natif `librespot` (`crossfade_secs` 0/2/5/8/12 s, mixage double sink dans `src/sink.rs`).
+- Vérifié par `cargo test --lib --features demo` : `1592 passed; 0 failed; 6 ignored`.

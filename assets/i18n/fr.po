@@ -4599,3 +4599,59 @@ msgstr "Afficher les paroles plus tard"
 #: src/ui/lyrics.rs
 msgid "Reset the shift"
 msgstr "Annuler le décalage"
+
+#: src/app.rs
+msgid "Playback paused: audio device disconnected"
+msgstr "Lecture en pause : périphérique audio débranché"
+
+#: src/ui/player_bar.rs src/ui/settings.rs
+msgid "Playback speed"
+msgstr "Vitesse de lecture"
+
+#: src/ui/player_bar.rs
+msgid "Playback speed (built-in player only)"
+msgstr "Vitesse de lecture (lecteur intégré uniquement)"
+
+#: src/ui/player_bar.rs
+msgid "Loop {a} – {b}"
+msgstr "Boucle {a} – {b}"
+
+#: src/ui/player_bar.rs
+msgid "Point A: {a}"
+msgstr "Point A : {a}"
+
+#: src/ui/player_bar.rs
+msgid "Repeat passage (A-B)"
+msgstr "Répéter un passage (A-B)"
+
+#: src/ui/player_bar.rs
+msgid "Set point A"
+msgstr "Définir le point A"
+
+#: src/ui/player_bar.rs
+msgid "Set point B"
+msgstr "Définir le point B"
+
+#: src/ui/player_bar.rs
+msgid "Clear A-B loop"
+msgstr "Effacer la boucle A-B"
+
+#: src/ui/settings.rs
+msgid "Pause when output disconnects"
+msgstr "Mettre en pause au débranchement"
+
+#: src/ui/settings.rs
+msgid "Pause local playback when headphones or speakers unplug."
+msgstr "Mettre la lecture locale en pause quand un casque ou une enceinte se débranche."
+
+#: src/ui/settings.rs
+msgid "Crossfade"
+msgstr "Fondu enchaîné"
+
+#: src/ui/settings.rs
+msgid "Blend the end of one song into the start of the next (built-in player only)."
+msgstr "Fondre la fin d'un titre dans le début du suivant (lecteur intégré uniquement)."
+
+#: src/ui/settings.rs
+msgid "Speed up podcasts or slow down songs without changing pitch."
+msgstr "Accélérer les podcasts ou ralentir un titre sans changer la hauteur."

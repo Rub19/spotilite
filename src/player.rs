@@ -41,7 +41,7 @@ use librespot_protocol::connect::{Cluster, ClusterUpdate};
 use sha1::{Digest, Sha1};
 
 use crate::api::models::ArtistRef;
-use crate::sink::{AudioControl, DeviceHook, ErrorHook, RodioSink};
+use crate::sink::{AudioControl, DeviceHook, DisconnectHook, ErrorHook, RodioSink, SharedAudioPrefs};
 use crate::vis::{AudioTap, Tapped};
 
 #[derive(Clone, Debug)]
@@ -62,6 +62,8 @@ pub struct EngineConfig {
     pub tap: Arc<AudioTap>,
     /// The equalizer's settings, shared with the window that sets them.
     pub eq: crate::eq::SharedEq,
+    /// Speed, crossfade and device-disconnect preferences shared with the sink.
+    pub audio_prefs: SharedAudioPrefs,
     /// Proxy used by the Web API client. Librespot only uses the HTTP form.
     pub proxy: crate::settings::ProxyConfig,
     /// The folder a playlist's `spotify:local:` songs play from.
@@ -231,9 +233,19 @@ impl LocalState {
 
     /// The position now, interpolated from the last report while playing.
     pub fn position_now(&self) -> u32 {
+        self.position_now_at_speed(1.0)
+    }
+
+    /// The position now, scaled by `speed` when playing locally.
+    pub fn position_now_at_speed(&self, speed: f32) -> u32 {
         match (self.playback, self.position_at) {
             (Playback::Playing, Some(at)) => {
-                let elapsed = at.elapsed().as_millis() as u32;
+                let speed = if speed.is_finite() {
+                    f64::from(speed.clamp(0.5, 2.0))
+                } else {
+                    1.0
+                };
+                let elapsed = (at.elapsed().as_secs_f64() * 1_000.0 * speed) as u32;
                 let limit = self
                     .track
                     .as_ref()
@@ -333,6 +345,8 @@ pub enum EngineEvent {
         name: String,
         id: String,
     },
+    /// Active audio output disappeared while playing (e.g. headphones unplugged).
+    DeviceDisconnected,
     /// Spotify pushed a change to playback on another device: a switch,
     /// play or pause, a seek, another song or collection, shuffle or repeat.
     RemoteChanged,
@@ -739,7 +753,7 @@ impl Engine {
             volume: config.initial_volume,
             ..LocalState::default()
         }));
-        let audio = AudioControl::new(config.buffer_ms);
+        let audio = AudioControl::with_prefs(config.buffer_ms, Arc::clone(&config.audio_prefs));
         let (sink_builder, volume) = sink_builder(
             config,
             Arc::clone(&state),
@@ -1177,6 +1191,7 @@ fn sink_builder(
     let tap = Arc::clone(&config.tap);
     let eq = Arc::clone(&config.eq);
     let notify_device = Arc::clone(&notify);
+    let notify_disconnect = Arc::clone(&notify);
     let report: ErrorHook = Arc::new(move |message: String| {
         let snapshot = {
             let mut current = state.lock().unwrap_or_else(|p| p.into_inner());
@@ -1191,6 +1206,9 @@ fn sink_builder(
             id: id.as_str().to_string(),
         });
     });
+    let disconnected: DisconnectHook = Arc::new(move || {
+        notify_disconnect(EngineEvent::DeviceDisconnected);
+    });
     let volume = mixer.get_soft_volume();
     // The output applies volume to queued audio. The wrapper reads the same
     // value to calculate the pre-volume limiter ceiling.
@@ -1199,7 +1217,8 @@ fn sink_builder(
         Box::new(move || {
             let sink = Box::new(
                 RodioSink::new(device, report, volume, buffer_ms, Arc::clone(&audio))
-                    .on_device(saved),
+                    .on_device(saved)
+                    .on_disconnect(disconnected),
             );
             Box::new(Tapped::new(
                 sink,
@@ -2519,6 +2538,7 @@ mod tests {
             buffer_ms: crate::sink::DEFAULT_BUFFER_MS,
             tap: AudioTap::new(),
             eq: crate::eq::shared(),
+            audio_prefs: SharedAudioPrefs::default(),
             device_name: "Spotilite".into(),
             bitrate_kbps: 320,
             normalisation: false,

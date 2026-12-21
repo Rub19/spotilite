@@ -1104,6 +1104,8 @@ pub enum Event {
         name: String,
         id: String,
     },
+    /// Active audio output disappeared while playing.
+    DeviceDisconnected,
     /// Cast advertisements ready before the final browse/probe reconciliation.
     ReceiversProgress(crate::zeroconf::ReceiverUpdates),
     /// The login registration after `request`: what the system has now, or
@@ -3767,6 +3769,10 @@ impl Worker {
                 }
                 EngineEvent::AudioDevice { name, id } => {
                     let _ = events.send(Event::AudioDeviceFound { name, id });
+                    waker.wake();
+                }
+                EngineEvent::DeviceDisconnected => {
+                    let _ = events.send(Event::DeviceDisconnected);
                     waker.wake();
                 }
                 EngineEvent::RemoteChanged => {
@@ -9065,6 +9071,7 @@ mod authorization_tests {
             ProxyConfig::Off,
             crate::vis::AudioTap::new(),
             crate::eq::shared(),
+            crate::sink::SharedAudioPrefs::default(),
         );
         let http = Http::new(crate::http::plain_client());
         let art = ArtLoader::new(http.clone(), runtime.handle().clone(), dirs.art_cache_dir());

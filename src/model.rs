@@ -1482,6 +1482,13 @@ pub enum Action {
     /// The balance, -1 all left to 1 all right.
     SetBalance(f32),
     ToggleMono,
+    /// Local playback speed (0.5 to 2.0).
+    SetPlaybackSpeed(f32),
+    /// Mark point A of an A-B loop at the current track position (or `Some(ms)`).
+    SetAbPointA(Option<u32>),
+    /// Mark point B of an A-B loop at the current track position (or `Some(ms)`).
+    SetAbPointB(Option<u32>),
+    ClearAbLoop,
     /// Close the window the way its close button does: into the tray when
     /// that is on, out of the app otherwise.
     CloseWindow,

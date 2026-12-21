@@ -998,10 +998,23 @@ pub struct App {
     pub tap: std::sync::Arc<crate::vis::AudioTap>,
     /// The equalizer the player reads.
     eq: crate::eq::SharedEq,
+    /// Live local playback preferences shared with the sink.
+    pub audio_prefs: crate::sink::SharedAudioPrefs,
+    /// Active A-B section repeat on the current track.
+    pub ab_loop: Option<AbLoop>,
     pub player_bar_analyser: crate::vis::WideAnalyser,
     /// The window's pixels per point when it last drew, so artwork chosen
     /// away from the drawing code fits the display it lands on.
     pub pixels_per_point: f32,
+}
+
+/// An A-B section repeat on the playing track.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AbLoop {
+    pub uri: String,
+    pub a_ms: Option<u32>,
+    pub b_ms: Option<u32>,
+    pub last_seek: Option<Instant>,
 }
 
 /// How many plays the Home shelf asks for: it shows sixteen cards.
@@ -1217,6 +1230,11 @@ impl App {
         if let Ok(mut shared) = eq.lock() {
             *shared = eq_settings(&settings);
         }
+        let audio_prefs = crate::sink::AudioPrefs::new(
+            settings.playback_speed,
+            settings.crossfade_secs,
+            settings.pause_on_device_disconnect,
+        );
         let applied_proxy_preferences = settings.proxy_preferences();
         let applied_proxy = match settings.proxy_config() {
             Ok(proxy) => proxy,
@@ -1228,6 +1246,7 @@ impl App {
             applied_proxy.clone(),
             std::sync::Arc::clone(&tap),
             std::sync::Arc::clone(&eq),
+            std::sync::Arc::clone(&audio_prefs),
         );
         let backend = Backend::spawn(
             dirs.clone(),
@@ -1624,6 +1643,8 @@ impl App {
             held_update: None,
             tap,
             eq,
+            audio_prefs,
+            ab_loop: None,
             player_bar_analyser: crate::vis::WideAnalyser::default(),
             pixels_per_point: 1.0,
         };
@@ -2508,14 +2529,16 @@ impl App {
                 position_ms: match self.pending_local_position {
                     Some((position, at)) if at.elapsed() < OPTIMISTIC_HOLD => {
                         if self.local.playback == Playback::Playing {
-                            let elapsed = at.elapsed().as_millis() as u32;
+                            let elapsed = (at.elapsed().as_secs_f64()
+                                * 1_000.0
+                                * f64::from(self.local_speed())) as u32;
                             let limit = track.duration_ms.max(position);
                             position.saturating_add(elapsed).min(limit)
                         } else {
                             position
                         }
                     }
-                    _ => self.local.position_now(),
+                    _ => self.local.position_now_at_speed(self.local_speed()),
                 },
                 playing,
                 // `Playback` keeps reading `Playing` through a load so the
@@ -3119,6 +3142,22 @@ impl App {
                 Event::Receivers(receivers) => self.receivers = receivers,
                 Event::Autostart { request, result } => self.on_autostart(request, result),
                 Event::AudioDeviceFound { name, id } => self.on_audio_device_found(&name, id),
+                Event::DeviceDisconnected => {
+                    if self.settings.pause_on_device_disconnect
+                        && self.local.playback == Playback::Playing
+                    {
+                        self.backend.player(PlayerCommand::Toggle);
+                        self.local.position_ms =
+                            self.local.position_now_at_speed(self.local_speed());
+                        self.local.position_at = None;
+                        self.local.playback = Playback::Paused;
+                        self.optimistic_playing = Some((false, Instant::now()));
+                        self.toast(gettext(
+                            self.locale,
+                            "Playback paused: audio device disconnected",
+                        ));
+                    }
+                }
                 Event::OutputDevices(result) => {
                     self.output_devices = match result {
                         Ok(devices) => Loadable::Loaded(devices),
@@ -4811,8 +4850,35 @@ impl App {
         }
     }
 
+    fn check_ab_loop(&mut self, now: Instant) {
+        let Some(playing) = self.now_playing() else {
+            self.ab_loop = None;
+            return;
+        };
+        let Some(ab) = &mut self.ab_loop else {
+            return;
+        };
+        if ab.uri != playing.uri {
+            self.ab_loop = None;
+            return;
+        }
+        if playing.playing
+            && let (Some(a), Some(b)) = (ab.a_ms, ab.b_ms)
+            && a < b
+            && playing.position_ms >= b
+            && ab
+                .last_seek
+                .is_none_or(|at| now.duration_since(at) >= Duration::from_millis(450))
+        {
+            ab.last_seek = Some(now);
+            self.actions.push(Action::Seek(a));
+        }
+    }
+
     fn tick(&mut self, ctx: &egui::Context) {
-        self.check_sleep(Instant::now());
+        let tick_now = Instant::now();
+        self.check_sleep(tick_now);
+        self.check_ab_loop(tick_now);
         self.poll_custom_themes(ctx);
         self.retry_soloist_when_due(ctx);
         self.apply_soloist_prefs_when_due(ctx);
@@ -5115,6 +5181,24 @@ impl App {
 
 
 
+
+    /// Effective playback speed for local built-in playback.
+    pub fn local_speed(&self) -> f32 {
+        if self.settings.soloist_enabled {
+            1.0
+        } else {
+            self.settings.playback_speed.clamp(0.5, 2.0)
+        }
+    }
+
+    /// Sync live sink preferences (`audio_prefs`) from `self.settings`.
+    pub fn sync_audio_prefs(&self) {
+        self.audio_prefs.set_speed(self.local_speed());
+        self.audio_prefs
+            .set_crossfade_secs(self.settings.crossfade_secs);
+        self.audio_prefs
+            .set_pause_on_disconnect(self.settings.pause_on_device_disconnect);
+    }
 
     /// Sends equalizer settings to the player and marks them for saving.
     fn push_eq(&mut self) {
@@ -13936,6 +14020,7 @@ impl App {
                     self.applied_proxy.clone(),
                     std::sync::Arc::clone(&self.tap),
                     std::sync::Arc::clone(&self.eq),
+                    std::sync::Arc::clone(&self.audio_prefs),
                 );
                 self.backend.send(Command::RestartEngine(config));
                 if self.local_ready {
@@ -14145,6 +14230,72 @@ impl App {
             Action::ToggleMono => {
                 self.settings.mono = !self.settings.mono;
                 self.push_eq();
+            }
+            Action::SetPlaybackSpeed(speed) => {
+                let speed = if speed.is_finite() {
+                    speed.clamp(0.5, 2.0)
+                } else {
+                    1.0
+                };
+                if self.local.playback == Playback::Playing {
+                    self.local.position_ms = self.local.position_now_at_speed(self.local_speed());
+                    self.local.position_at = Some(Instant::now());
+                }
+                self.settings.playback_speed = speed;
+                self.audio_prefs.set_speed(speed);
+                self.mark_settings_dirty();
+            }
+            Action::SetAbPointA(at_ms) => {
+                if let Some(now) = self.now_playing() {
+                    let pos = at_ms.unwrap_or(now.position_ms).min(now.duration_ms);
+                    let mut next = self
+                        .ab_loop
+                        .take()
+                        .filter(|ab| ab.uri == now.uri)
+                        .unwrap_or(AbLoop {
+                            uri: now.uri,
+                            a_ms: None,
+                            b_ms: None,
+                            last_seek: None,
+                        });
+                    next.a_ms = Some(pos);
+                    if next.b_ms.is_some_and(|b| b <= pos) {
+                        next.b_ms = None;
+                    }
+                    next.last_seek = None;
+                    self.ab_loop = Some(next);
+                }
+            }
+            Action::SetAbPointB(at_ms) => {
+                if let Some(now) = self.now_playing() {
+                    let pos = at_ms.unwrap_or(now.position_ms).min(now.duration_ms);
+                    let mut next = self
+                        .ab_loop
+                        .take()
+                        .filter(|ab| ab.uri == now.uri)
+                        .unwrap_or(AbLoop {
+                            uri: now.uri,
+                            a_ms: Some(0),
+                            b_ms: None,
+                            last_seek: None,
+                        });
+                    if next.a_ms.is_none() {
+                        next.a_ms = Some(0);
+                    }
+                    if let Some(a) = next.a_ms {
+                        if pos > a {
+                            next.b_ms = Some(pos);
+                        } else if pos < a {
+                            next.b_ms = Some(a);
+                            next.a_ms = Some(pos);
+                        }
+                    }
+                    next.last_seek = None;
+                    self.ab_loop = Some(next);
+                }
+            }
+            Action::ClearAbLoop => {
+                self.ab_loop = None;
             }
             // The same request the window's own close button makes, so the
             // close-to-tray setting decides what follows.
@@ -15397,10 +15548,12 @@ pub fn engine_config(
     proxy: crate::settings::ProxyConfig,
     tap: std::sync::Arc<crate::vis::AudioTap>,
     eq: crate::eq::SharedEq,
+    audio_prefs: crate::sink::SharedAudioPrefs,
 ) -> EngineConfig {
     EngineConfig {
         tap,
         eq,
+        audio_prefs,
         device_name: settings.device_name.trim().to_string(),
         bitrate_kbps: settings.bitrate,
         normalisation: settings.normalisation,
