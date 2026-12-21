@@ -33,7 +33,7 @@
 2. Décompresse le dossier où tu veux et garde `spotilite-portable.txt` à côté de l'exécutable.
 3. Lance `spotilite.exe`. Il te guide pour créer ta clé Spotify gratuite (**Client ID**, environ deux minutes), puis connecte-toi dans ton navigateur.
 
-Ensuite, plus rien à télécharger à la main : Spotilite repère les nouvelles versions et les installe. Chaque version est signée, et une version dont la signature n'est pas la bonne est refusée.
+Ensuite, plus rien à télécharger à la main : Spotilite repère les nouvelles versions et les installe. Chaque version est signée, et une version dont la signature n'est pas la bonne est refusée. Les nouveautés de chaque version sont dans le [changelog](CHANGELOG.md).
 
 > Windows peut afficher « Windows a protégé votre ordinateur » : clique sur **Informations complémentaires → Exécuter quand même**. L'écoute demande un compte **Spotify Premium**.
 

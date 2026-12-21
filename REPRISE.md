@@ -93,7 +93,7 @@ C:\sfbuild\debug\spotilite.exe --demo-page stats --demo-shot shot.png --demo-siz
 L'app se met à jour depuis les versions publiées sur `Rub19/spotilite`, jamais depuis Spotifast (`CONFIG` dans `src/updates.rs`). Chaque version est signée : une copie installée refuse tout ce que la clé privée n'a pas signé.
 
 - La clé privée est dans `~/.spotilite-release/private-key.hex`, hors du dépôt. Ne jamais la commiter. Si elle est perdue, les copies installées ne pourront plus se mettre à jour.
-- Augmenter `version` dans `Cargo.toml`, commiter, pousser, puis lancer :
+- Augmenter `version` dans `Cargo.toml` (et `Cargo.lock`), écrire la section de cette version dans `CHANGELOG.md` (elle devient les notes de la version sur GitHub), commiter, pousser, puis lancer :
 
 ```powershell
 python packaging/release.py --publish

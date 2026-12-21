@@ -3,6 +3,8 @@
     python packaging/release.py             build into dist/, publish nothing
     python packaging/release.py --publish   also create the GitHub release
 
+The release notes are the version's section in CHANGELOG.md.
+
 Installed copies accept only what the private key signs. It lives outside the
 repository; losing it means they can never update again, so back it up.
 """
@@ -52,6 +54,17 @@ def package(executable: Path, version: str, out: Path) -> list[Path]:
     return [archive, checksums, signature]
 
 
+def notes(changelog: str, version: str) -> str:
+    """What CHANGELOG.md says of this version."""
+    section = re.search(
+        rf"^## {re.escape(version)}\b[^\n]*\n(.*?)(?=^## |\Z)", changelog, re.M | re.S
+    )
+    text = section.group(1).strip() if section else ""
+    if not text:
+        sys.exit(f"Write what changed in {version} in CHANGELOG.md first.")
+    return text
+
+
 def main() -> None:
     publish = "--publish" in sys.argv[1:]
     manifest = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
@@ -61,6 +74,7 @@ def main() -> None:
     ).stdout.strip()
     if publish and git("status", "--porcelain"):
         sys.exit("Commit your changes first: a release must match its source.")
+    changes = notes((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), version)
     # A short path: the linker fails on long ones under Windows.
     target = Path(os.environ.get("CARGO_TARGET_DIR", r"C:\sfbuild"))
     subprocess.run(
@@ -77,7 +91,7 @@ def main() -> None:
         subprocess.run(
             ["gh", "release", "create", f"v{version}", *files, "--repo", REPOSITORY,
              "--target", git("rev-parse", "HEAD"), "--title", f"Spotilite {version}",
-             "--generate-notes"],
+             "--notes", changes],
             check=True,
         )
 
