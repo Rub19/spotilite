@@ -1448,6 +1448,8 @@ pub enum Action {
         Option<crate::hotkeys::KeyBinding>,
     ),
     ResetShortcuts,
+    ToggleMiniPlayer,
+    ToggleMiniPlayerOnTop,
     SetCustomTheme(String),
     /// Follow system shows this palette file (or Spotilite's own with
     /// `None`) while the system is in this appearance.

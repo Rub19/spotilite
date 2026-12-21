@@ -109,6 +109,15 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
             key(Modifiers::COMMAND, Key::H, Action::Open(Page::Home));
         }
         key(Modifiers::COMMAND, Key::L, Action::Open(Page::LikedSongs));
+        if cfg!(target_os = "macos") {
+            key(
+                Modifiers::COMMAND | Modifiers::SHIFT,
+                Key::M,
+                Action::ToggleMiniPlayer,
+            );
+        } else {
+            key(Modifiers::COMMAND, Key::M, Action::ToggleMiniPlayer);
+        }
         key(
             Modifiers::COMMAND,
             Key::Slash,

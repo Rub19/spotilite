@@ -1315,6 +1315,20 @@ fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_
     if left - transport_right >= TRANSPORT_GAP {
         ab_button(app, ui, now);
     }
+    let left = ui.min_rect().left() - ui.spacing().item_spacing.x - (18.0 + theme::ICON_BUTTON_PAD);
+    if left - transport_right >= TRANSPORT_GAP
+        && theme::icon_button(
+            ui,
+            Icon::Shrink,
+            18.0,
+            palette.secondary,
+            palette.text,
+            &gettext(app.locale, "Mini player"),
+        )
+        .clicked()
+    {
+        app.actions.push(Action::ToggleMiniPlayer);
+    }
 }
 
 

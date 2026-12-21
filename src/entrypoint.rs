@@ -644,9 +644,12 @@ pub(crate) fn run() -> eframe::Result<()> {
         #[cfg(feature = "demo")]
         let creator_shot = shot.clone();
         let geometry = lease.peek(main_geometry);
+        let (is_mini, mini_on_top) = lease.peek(|app| (app.mini_player, app.settings.mini_player_on_top));
         let locale = lease.peek(|app| app.locale);
         #[cfg(feature = "demo")]
-        let options = {
+        let options = if is_mini {
+            mini_native_options(mini_on_top)
+        } else {
             let options = native_options(
                 shot.is_some() && demo_inner.is_none(),
                 demo_inner,
@@ -659,8 +662,16 @@ pub(crate) fn run() -> eframe::Result<()> {
             }
         };
         #[cfg(not(feature = "demo"))]
-        let options = native_options(false, None, geometry);
-        let options = profile_options(options, window_file.clone());
+        let options = if is_mini {
+            mini_native_options(mini_on_top)
+        } else {
+            native_options(false, None, geometry)
+        };
+        let options = if is_mini {
+            options
+        } else {
+            profile_options(options, window_file.clone())
+        };
         #[cfg(windows)]
         let thumbbar_enabled = desktop_surfaces && options.viewport.taskbar != Some(false);
         #[cfg(target_os = "linux")]
@@ -901,6 +912,31 @@ fn native_options(
         viewport,
         persist_window,
         persistence_path,
+        ..Default::default()
+    }
+}
+
+fn mini_native_options(always_on_top: bool) -> eframe::NativeOptions {
+    let icon = if cfg!(target_os = "macos") {
+        egui::IconData::default()
+    } else {
+        app_icon()
+    };
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("Spotilite Mini")
+        .with_decorations(false)
+        .with_inner_size([390.0, 152.0])
+        .with_min_inner_size([320.0, 132.0])
+        .with_max_inner_size([560.0, 220.0])
+        .with_resizable(true)
+        .with_taskbar(true)
+        .with_icon(icon);
+    if always_on_top {
+        viewport = viewport.with_window_level(egui::WindowLevel::AlwaysOnTop);
+    }
+    eframe::NativeOptions {
+        viewport,
+        persist_window: false,
         ..Default::default()
     }
 }

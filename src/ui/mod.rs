@@ -13,6 +13,7 @@ pub mod library;
 mod line;
 pub mod login;
 mod lyrics;
+mod mini_player;
 pub mod new_releases;
 pub mod player_bar;
 mod prerelease;
@@ -63,6 +64,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         }
         toasts(app, ctx, 20.0);
         caption_buttons(ui, &app.palette, app.locale);
+        fastframe_titlebar::resize(ui);
+        return;
+    }
+    if app.mini_player {
+        mini_player::show(app, ui);
+        toasts(app, ctx, 12.0);
         fastframe_titlebar::resize(ui);
         return;
     }

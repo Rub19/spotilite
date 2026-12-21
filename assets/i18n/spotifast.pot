@@ -4478,3 +4478,15 @@ msgstr ""
 #: src/app.rs
 msgid "Recent playlists"
 msgstr ""
+
+#: src/ui/mini_player.rs
+msgid "Full window"
+msgstr ""
+
+#: src/ui/mini_player.rs
+msgid "Always on top: On"
+msgstr ""
+
+#: src/ui/mini_player.rs
+msgid "Always on top: Off"
+msgstr ""

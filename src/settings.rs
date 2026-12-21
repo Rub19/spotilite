@@ -268,6 +268,9 @@ pub struct Settings {
     /// Show a non-intrusive corner popup on Windows when the playing track changes.
     #[serde(default)]
     pub track_notifications: bool,
+    /// Keep the floating mini-player above other windows when supported.
+    #[serde(default = "default_true")]
+    pub mini_player_on_top: bool,
     #[serde(default)]
     pub shortcuts: crate::hotkeys::ShortcutsConfig,
     #[serde(default)]
@@ -467,6 +470,7 @@ impl Default for Settings {
             crossfade_secs: 0,
             pause_on_device_disconnect: true,
             track_notifications: false,
+            mini_player_on_top: true,
             shortcuts: crate::hotkeys::ShortcutsConfig::default(),
             global_hotkeys: crate::hotkeys::GlobalHotkeysConfig::default(),
             audio_device: None,

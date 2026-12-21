@@ -507,8 +507,11 @@ pub struct App {
     /// The outer loop should recreate the hidden window.
     pub wants_show: bool,
     /// The window should close and reopen at once as the other kind: the
-    /// big window or the Winamp mini player.
+    /// full window or the floating mini player.
     pub switch_intent: bool,
+    /// Whether Spotilite is currently showing the floating mini-player instead
+    /// of the full window.
+    pub mini_player: bool,
     /// Commands from control clients (a second `spotifast <verb>` launch,
     /// a Raycast script, a link the desktop opens). Drained every frame.
     control_commands: Option<std::sync::Arc<std::sync::Mutex<Vec<ControlCommand>>>>,
@@ -1391,6 +1394,7 @@ impl App {
             hide_intent: false,
             wants_show: false,
             switch_intent: false,
+            mini_player: false,
             control_commands: None,
             control_now_playing: None,
             control_devices: None,
@@ -14352,6 +14356,14 @@ impl App {
                 }
             }
             Action::ShowWindow => {
+                if self.mini_player {
+                    self.mini_player = false;
+                    if !self.window_hidden {
+                        self.switch_intent = true;
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        return;
+                    }
+                }
                 if self.window_hidden {
                     // No window exists; the outer loop creates one.
                     self.wants_show = true;
@@ -14570,6 +14582,24 @@ impl App {
                 self.recording_hotkey = None;
                 self.global_hotkeys.sync(&self.settings.global_hotkeys, false);
                 self.mark_settings_dirty();
+            }
+            Action::ToggleMiniPlayer => {
+                self.mini_player = !self.mini_player;
+                self.switch_intent = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            Action::ToggleMiniPlayerOnTop => {
+                self.settings.mini_player_on_top = !self.settings.mini_player_on_top;
+                self.mark_settings_dirty();
+                if self.mini_player && self.window_level_supported {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
+                        if self.settings.mini_player_on_top {
+                            egui::WindowLevel::AlwaysOnTop
+                        } else {
+                            egui::WindowLevel::Normal
+                        },
+                    ));
+                }
             }
             Action::ResetShortcuts => {
                 self.settings.shortcuts = crate::hotkeys::ShortcutsConfig::default();
@@ -15026,7 +15056,7 @@ impl App {
     /// switches to the other, whose closing frames describe the window going
     /// away, nor while fullscreen lyrics own the main window.
     fn remember_geometry(&mut self, ctx: &egui::Context) {
-        if self.window_hidden || self.switch_intent {
+        if self.window_hidden || self.switch_intent || self.mini_player {
             return;
         }
         if self.lyrics_fullscreen.is_none() && self.lyrics_fullscreen_restoring.is_none() {
@@ -15044,6 +15074,7 @@ impl App {
     fn refit_undersized_window(&mut self, ctx: &egui::Context) {
         if self.window_hidden
             || self.switch_intent
+            || self.mini_player
             || self.lyrics_fullscreen.is_some()
             || self.lyrics_fullscreen_restoring.is_some()
             || crate::window::fixed_size()

@@ -4883,3 +4883,15 @@ msgstr "Afficher un encart discret sous Windows au changement de titre."
 #: src/app.rs
 msgid "Recent playlists"
 msgstr "Playlists récentes"
+
+#: src/ui/mini_player.rs
+msgid "Full window"
+msgstr "Fenêtre complète"
+
+#: src/ui/mini_player.rs
+msgid "Always on top: On"
+msgstr "Toujours au premier plan : Activé"
+
+#: src/ui/mini_player.rs
+msgid "Always on top: Off"
+msgstr "Toujours au premier plan : Désactivé"
