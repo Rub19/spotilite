@@ -998,7 +998,14 @@ fn demo_plays(path: &std::path::Path) {
             if (day * 7 + index as u32 * 13) % (11 - weight) < 2 {
                 let at = now - jiff::SignedDuration::from_hours(i64::from(day) * 24 + index as i64);
                 text.push_str(&format!(
-                    "{at}\t200000\tspotify:track:demo{index}\t{title}\t{artists}\t{album}\n"
+                    "{at}\t200000\tspotify:track:demo{index}\t{title}\t{artists}\t{album}\talb{index}\t\
+                     https://picsum.photos/seed/spotifast{}/300/300\t{}\n",
+                    index + 3,
+                    artists
+                        .split(", ")
+                        .map(|name| format!("{}\u{1f}{name}", name.replace(' ', "")))
+                        .collect::<Vec<_>>()
+                        .join("\u{1e}"),
                 ));
             }
         }
@@ -6584,6 +6591,33 @@ mod tests {
         let tree = accessible_frame(&ctx, &mut app, vec![]);
         accessible_node(&tree, "Home", Role::Button);
         app.backend.shutdown();
+    }
+
+    /// A song, artist or album in the statistics opens its page.
+    #[test]
+    fn a_click_in_the_statistics_opens_the_artist() {
+        let (ctx, mut app) = accessible_app("stats-clicks");
+        app.backend.shutdown();
+        demo_plays(&app.dirs.stats_file());
+        for _ in 0..3 {
+            view_frame(&ctx, &mut app, vec![], crate::ui::stats::show);
+        }
+        let painted = view_frame(&ctx, &mut app, vec![], crate::ui::stats::show);
+        let name = sidebar_text(&painted, "Bonobo").center();
+        app.actions.clear();
+        view_frame(
+            &ctx,
+            &mut app,
+            pointer_click(name, egui::PointerButton::Primary),
+            crate::ui::stats::show,
+        );
+        assert!(
+            app.actions
+                .iter()
+                .any(|action| matches!(action, Action::Open(Page::Artist(id)) if id == "Bonobo")),
+            "{:?}",
+            app.actions
+        );
     }
 
     /// Beside the themes folder, a button opens the studio. Its draft shows

@@ -13,7 +13,7 @@ use std::path::Path;
 use crate::api::models::{PlayHistory, Track};
 
 /// One line of the log.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Play {
     pub at: jiff::Timestamp,
     pub duration_ms: u32,
@@ -21,26 +21,88 @@ pub struct Play {
     pub title: String,
     pub artists: String,
     pub album: String,
+    /// What the page opens and shows. Lines written before these were kept
+    /// have none, and take them from the history when it knows the song.
+    pub album_id: String,
+    pub image: String,
+    /// Each artist's id, empty when unknown, and name.
+    pub credits: Vec<(String, String)>,
 }
+
+/// Between artists, and between an artist's id and name.
+const ARTIST: char = '\u{1e}';
+const NAME: char = '\u{1f}';
 
 fn clean(text: &str) -> String {
-    text.replace(['\t', '\n', '\r'], " ")
+    text.replace(['\t', '\n', '\r', ARTIST, NAME], " ")
 }
 
-fn line(track: &Track, at: jiff::Timestamp) -> String {
-    let artists = track
-        .artists
-        .iter()
-        .map(|artist| clean(&artist.name))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let album = track.album.as_ref().map(|album| clean(&album.name)).unwrap_or_default();
-    format!(
-        "{at}\t{}\t{}\t{}\t{artists}\t{album}\n",
-        track.duration_ms,
-        clean(&track.uri),
-        clean(&track.name),
-    )
+impl Play {
+    fn new(track: &Track, at: jiff::Timestamp) -> Self {
+        let credits: Vec<_> = track
+            .artists
+            .iter()
+            .map(|artist| (clean(artist.id.as_deref().unwrap_or_default()), clean(&artist.name)))
+            .collect();
+        let album = track.album.as_ref();
+        Self {
+            at,
+            duration_ms: track.duration_ms,
+            uri: clean(&track.uri),
+            title: clean(&track.name),
+            artists: credits
+                .iter()
+                .map(|(_, name)| name.as_str())
+                .collect::<Vec<_>>()
+                .join(", "),
+            album: album.map(|album| clean(&album.name)).unwrap_or_default(),
+            album_id: album.map(|album| clean(&album.id)).unwrap_or_default(),
+            image: track.image(300).map(clean).unwrap_or_default(),
+            credits,
+        }
+    }
+
+    fn line(&self) -> String {
+        let credits: Vec<_> = self
+            .credits
+            .iter()
+            .map(|(id, name)| format!("{id}{NAME}{name}"))
+            .collect();
+        format!(
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+            self.at,
+            self.duration_ms,
+            self.uri,
+            self.title,
+            self.artists,
+            self.album,
+            self.album_id,
+            self.image,
+            credits.join(&ARTIST.to_string()),
+        )
+    }
+
+    fn parse(line: &str) -> Option<Self> {
+        let mut fields = line.split('\t');
+        let mut play = Self {
+            at: fields.next()?.parse().ok()?,
+            duration_ms: fields.next()?.parse().ok()?,
+            uri: fields.next()?.to_string(),
+            title: fields.next()?.to_string(),
+            artists: fields.next()?.to_string(),
+            ..Self::default()
+        };
+        let mut rest = || fields.next().unwrap_or_default().to_string();
+        play.album = rest();
+        play.album_id = rest();
+        play.image = rest();
+        play.credits = rest()
+            .split(ARTIST)
+            .filter_map(|credit| credit.split_once(NAME))
+            .map(|(id, name)| (id.to_string(), name.to_string()))
+            .collect();
+        Some(play)
+    }
 }
 
 /// Adds a play to the log at `path`. The first time, the plays already in
@@ -52,11 +114,11 @@ pub fn append(path: &Path, track: &Track, at: jiff::Timestamp, earlier: &[PlayHi
     if !path.exists() {
         for play in earlier.iter().rev() {
             if let Some(at) = play.played_at.as_deref().and_then(|at| at.parse().ok()) {
-                text.push_str(&line(&play.track, at));
+                text.push_str(&Play::new(&play.track, at).line());
             }
         }
     }
-    text.push_str(&line(track, at));
+    text.push_str(&Play::new(track, at).line());
     let written = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -67,24 +129,48 @@ pub fn append(path: &Path, track: &Track, at: jiff::Timestamp, earlier: &[PlayHi
     }
 }
 
-/// The plays in the log; lines that don't read are skipped.
-pub fn load(path: &Path) -> Vec<Play> {
+/// The plays in the log; lines that don't read are skipped. Older lines get
+/// the ids and covers they lack from `history`, and the log keeps them.
+pub fn load(path: &Path, history: &[PlayHistory]) -> Vec<Play> {
     let Ok(text) = std::fs::read_to_string(path) else {
         return Vec::new();
     };
-    text.lines()
+    let mut skipped = false;
+    let mut plays: Vec<_> = text
+        .lines()
         .filter_map(|line| {
-            let mut fields = line.split('\t');
-            Some(Play {
-                at: fields.next()?.parse().ok()?,
-                duration_ms: fields.next()?.parse().ok()?,
-                uri: fields.next()?.to_string(),
-                title: fields.next()?.to_string(),
-                artists: fields.next()?.to_string(),
-                album: fields.next().unwrap_or_default().to_string(),
-            })
+            let play = Play::parse(line);
+            skipped |= play.is_none();
+            play
         })
-        .collect()
+        .collect();
+    let known: HashMap<String, &Track> = history
+        .iter()
+        .map(|play| (clean(&play.track.uri), &play.track))
+        .collect();
+    let mut filled = false;
+    for play in plays.iter_mut().filter(|play| play.credits.is_empty()) {
+        if let Some(track) = known.get(&play.uri)
+            && !track.artists.is_empty()
+        {
+            *play = Play {
+                duration_ms: play.duration_ms,
+                ..Play::new(track, play.at)
+            };
+            filled = true;
+        }
+    }
+    // A line this version cannot read stays in the file.
+    if filled && !skipped {
+        let text: String = plays.iter().map(Play::line).collect();
+        let temporary = path.with_extension("tmp");
+        if let Err(error) =
+            std::fs::write(&temporary, text).and_then(|()| std::fs::rename(&temporary, path))
+        {
+            log::warn!("could not update the listening statistics: {error}");
+        }
+    }
+    plays
 }
 
 /// Which plays a summary covers.
@@ -96,6 +182,21 @@ pub enum Period {
     AllTime,
 }
 
+/// One artist, song or album in a top ten.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Ranked {
+    pub name: String,
+    /// Who a song or album is by.
+    pub by: String,
+    pub plays: usize,
+    /// The artist's id, or the id of the album (a song's own album).
+    pub id: String,
+    /// What plays: the artist, song or album.
+    pub uri: String,
+    /// The cover; for an artist, their most played song's.
+    pub image: String,
+}
+
 /// What the Statistics page shows.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Summary {
@@ -103,15 +204,15 @@ pub struct Summary {
     /// Whole songs, as a play counts once enough of it was heard.
     pub listened_ms: u64,
     pub artist_count: usize,
-    /// Name and plays, most played first.
-    pub artists: Vec<(String, usize)>,
-    /// Song URI, title, artists and plays.
-    pub songs: Vec<(String, String, String, usize)>,
-    /// Album, its artists and plays.
-    pub albums: Vec<(String, String, usize)>,
+    /// The ten most played, first to last.
+    pub artists: Vec<Ranked>,
+    pub songs: Vec<Ranked>,
+    pub albums: Vec<Ranked>,
     /// Plays per bar, oldest first: a day each over four weeks, a month each
     /// over a year.
     pub bars: Vec<usize>,
+    /// The first bar's day.
+    pub start: jiff::civil::Date,
 }
 
 /// Counts `plays` within `period` before `now`, in time zone `zone`.
@@ -125,11 +226,12 @@ pub fn summarize(plays: &[Play], period: Period, now: jiff::Zoned) -> Summary {
     let zone = now.time_zone().clone();
     let mut summary = Summary {
         bars: vec![0; bars],
+        start,
         ..Summary::default()
     };
-    let mut artists: HashMap<&str, usize> = HashMap::new();
-    let mut songs: HashMap<&str, (&str, &str, usize)> = HashMap::new();
-    let mut albums: HashMap<(&str, &str), usize> = HashMap::new();
+    let mut artists: HashMap<&str, Ranked> = HashMap::new();
+    let mut songs: HashMap<&str, Ranked> = HashMap::new();
+    let mut albums: HashMap<(&str, &str), Ranked> = HashMap::new();
     for play in plays {
         let date = play.at.to_zoned(zone.clone()).date();
         if period != Period::AllTime && date < start {
@@ -137,12 +239,39 @@ pub fn summarize(plays: &[Play], period: Period, now: jiff::Zoned) -> Summary {
         }
         summary.plays += 1;
         summary.listened_ms += u64::from(play.duration_ms);
-        for artist in play.artists.split(", ").filter(|name| !name.is_empty()) {
-            *artists.entry(artist).or_default() += 1;
+        let song = songs.entry(&play.uri).or_insert_with(|| Ranked {
+            name: play.title.clone(),
+            by: play.artists.clone(),
+            uri: play.uri.clone(),
+            ..Ranked::default()
+        });
+        count(song, &play.album_id, &play.image);
+        // Lines without credits only have the names, joined.
+        // ponytail: two artists of the same name count as one.
+        let names: Vec<(&str, &str)> = if play.credits.is_empty() {
+            play.artists.split(", ").map(|name| ("", name)).collect()
+        } else {
+            play.credits
+                .iter()
+                .map(|(id, name)| (id.as_str(), name.as_str()))
+                .collect()
+        };
+        for (id, name) in names.into_iter().filter(|(_, name)| !name.is_empty()) {
+            let artist = artists.entry(name).or_insert_with(|| Ranked {
+                name: name.to_string(),
+                ..Ranked::default()
+            });
+            count(artist, id, "");
         }
-        songs.entry(&play.uri).or_insert((&play.title, &play.artists, 0)).2 += 1;
         if !play.album.is_empty() {
-            *albums.entry((&play.album, &play.artists)).or_default() += 1;
+            let album = albums
+                .entry((&play.album, &play.artists))
+                .or_insert_with(|| Ranked {
+                    name: play.album.clone(),
+                    by: play.artists.clone(),
+                    ..Ranked::default()
+                });
+            count(album, &play.album_id, &play.image);
         }
         if date >= start {
             let bar = match period {
@@ -158,25 +287,48 @@ pub fn summarize(plays: &[Play], period: Period, now: jiff::Zoned) -> Summary {
         }
     }
     summary.artist_count = artists.len();
-    let mut artists: Vec<_> = artists.into_iter().map(|(n, c)| (n.to_string(), c)).collect();
-    artists.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    artists.truncate(10);
+    let songs = ranked(songs);
+    let mut artists = ranked(artists);
+    let mut albums = ranked(albums);
+    artists.truncate(TOP);
+    albums.truncate(TOP);
+    for artist in &mut artists {
+        let song = songs.iter().find(|song| {
+            !song.image.is_empty()
+                && (song.by == artist.name || song.by.split(", ").any(|name| name == artist.name))
+        });
+        artist.image = song.map(|song| song.image.clone()).unwrap_or_default();
+        if !artist.id.is_empty() {
+            artist.uri = format!("spotify:artist:{}", artist.id);
+        }
+    }
+    for album in albums.iter_mut().filter(|album| !album.id.is_empty()) {
+        album.uri = format!("spotify:album:{}", album.id);
+    }
     summary.artists = artists;
-    let mut songs: Vec<_> = songs
-        .into_iter()
-        .map(|(uri, (title, by, count))| (uri.to_string(), title.to_string(), by.to_string(), count))
-        .collect();
-    songs.sort_by(|a, b| b.3.cmp(&a.3).then_with(|| a.1.cmp(&b.1)));
-    songs.truncate(10);
-    summary.songs = songs;
-    let mut albums: Vec<_> = albums
-        .into_iter()
-        .map(|((album, by), count)| (album.to_string(), by.to_string(), count))
-        .collect();
-    albums.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
-    albums.truncate(10);
     summary.albums = albums;
+    summary.songs = songs;
+    summary.songs.truncate(TOP);
     summary
+}
+
+const TOP: usize = 10;
+
+/// Counts a play, keeping the id and cover of the latest one that has them.
+fn count(ranked: &mut Ranked, id: &str, image: &str) {
+    ranked.plays += 1;
+    if !id.is_empty() {
+        ranked.id = id.to_string();
+    }
+    if !image.is_empty() {
+        ranked.image = image.to_string();
+    }
+}
+
+fn ranked<K>(counted: HashMap<K, Ranked>) -> Vec<Ranked> {
+    let mut all: Vec<_> = counted.into_values().collect();
+    all.sort_by(|a, b| b.plays.cmp(&a.plays).then_with(|| a.name.cmp(&b.name)));
+    all
 }
 
 #[cfg(test)]
@@ -191,6 +343,7 @@ mod tests {
             title: uri.to_uppercase(),
             artists: artists.into(),
             album: "Album".into(),
+            ..Play::default()
         }
     }
 
@@ -207,9 +360,10 @@ mod tests {
         let weeks = summarize(&plays, Period::FourWeeks, now.clone());
         assert_eq!(weeks.plays, 3);
         assert_eq!(weeks.listened_ms, 3 * 180_000);
-        assert_eq!(weeks.songs[0].0, "a");
-        assert_eq!(weeks.songs[0].3, 2);
-        assert_eq!(weeks.artists[0], ("David Bowie".to_string(), 2));
+        assert_eq!(weeks.songs[0].uri, "a");
+        assert_eq!(weeks.songs[0].plays, 2);
+        assert_eq!(weeks.artists[0].name, "David Bowie");
+        assert_eq!(weeks.artists[0].plays, 2);
         assert_eq!(weeks.artist_count, 3);
         assert_eq!(weeks.bars.len(), 28);
         assert_eq!(weeks.bars[27], 1, "today");
@@ -222,7 +376,8 @@ mod tests {
 
         let all = summarize(&plays, Period::AllTime, now);
         assert_eq!(all.plays, 5);
-        assert_eq!(all.artists[0], ("Wham!".to_string(), 3));
+        assert_eq!(all.artists[0].name, "Wham!");
+        assert_eq!(all.artists[0].plays, 3);
     }
 
     #[test]
@@ -244,11 +399,59 @@ mod tests {
         }];
         append(&path, &track("new"), "2026-02-01T00:00:00Z".parse().unwrap(), &earlier);
         append(&path, &track("next"), "2026-03-01T00:00:00Z".parse().unwrap(), &earlier);
-        let plays = load(&path);
+        let plays = load(&path, &[]);
         assert_eq!(
             plays.iter().map(|play| play.title.as_str()).collect::<Vec<_>>(),
             ["old one", "new", "next"]
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn older_lines_gain_ids_and_covers_and_a_comma_stays_in_a_name() {
+        use crate::api::models::{Album, ArtistRef, Image};
+        let dir = std::env::temp_dir().join(format!("spotilite-stats-ids-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("plays.tsv");
+        let old = "2026-01-01T00:00:00Z\t1000\tspotify:track:x\tX\tTyler, The Creator\tIgor\n";
+        std::fs::write(&path, old).unwrap();
+        let history = [PlayHistory {
+            track: Track {
+                name: "X".into(),
+                uri: "spotify:track:x".into(),
+                duration_ms: 1000,
+                artists: vec![ArtistRef {
+                    id: Some("tyler".into()),
+                    name: "Tyler, The Creator".into(),
+                    uri: None,
+                }],
+                album: Some(Album {
+                    id: "igor".into(),
+                    name: "Igor".into(),
+                    images: vec![Image {
+                        url: "cover".into(),
+                        width: None,
+                        height: None,
+                    }],
+                    ..Album::default()
+                }),
+                ..Track::default()
+            },
+            played_at: None,
+            context: None,
+        }];
+        load(&path, &history);
+        // Kept in the file, so the history may forget the song.
+        let plays = load(&path, &[]);
+        let now: jiff::Zoned = "2026-01-02T12:00:00+00:00[UTC]".parse().unwrap();
+        let summary = summarize(&plays, Period::FourWeeks, now);
+        assert_eq!(summary.artist_count, 1);
+        let artist = &summary.artists[0];
+        assert_eq!(artist.name, "Tyler, The Creator");
+        assert_eq!(artist.uri, "spotify:artist:tyler");
+        assert_eq!(artist.image, "cover");
+        assert_eq!(summary.songs[0].id, "igor");
+        assert_eq!(summary.albums[0].uri, "spotify:album:igor");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

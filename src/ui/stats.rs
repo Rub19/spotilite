@@ -1,20 +1,34 @@
 //! The Statistics page: listening time, plays and favourites, from the
 //! plays made on this computer ([`crate::stats`]).
 
-use egui::{Color32, CornerRadius, Frame, Margin, Rect, Sense, pos2, vec2};
+use egui::{Color32, CornerRadius, CursorIcon, Rect, Sense, Vec2, pos2, vec2};
+use jiff::ToSpan;
 
 use crate::app::App;
 use crate::i18n::gettext;
-use crate::stats::{Period, Summary};
+use crate::model::{Action, Page};
+use crate::stats::{Period, Ranked, Summary};
 use crate::theme::{self, Icon, Palette};
 
 use super::widgets;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Artist,
+    Song,
+    Album,
+}
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let locale = app.locale;
     ui.add_space(12.0);
-    theme::text(ui, gettext(locale, "Statistics"), theme::bold(30.0), palette.text);
+    theme::text(
+        ui,
+        gettext(locale, "Statistics"),
+        theme::bold(30.0),
+        palette.text,
+    );
     ui.add_space(4.0);
     theme::text(
         ui,
@@ -28,7 +42,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     ui.add_space(14.0);
 
     let period_id = egui::Id::unique("stats-period");
-    let mut period = ui.data(|data| data.get_temp::<Period>(period_id)).unwrap_or_default();
+    let mut period = ui
+        .data(|data| data.get_temp::<Period>(period_id))
+        .unwrap_or_default();
     if let Some(chosen) = widgets::chips(
         ui,
         &palette,
@@ -59,6 +75,35 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         return;
     }
 
+    let lists = [
+        (
+            Kind::Artist,
+            gettext(locale, "Top artists"),
+            &summary.artists,
+        ),
+        (Kind::Song, gettext(locale, "Top songs"), &summary.songs),
+        (Kind::Album, gettext(locale, "Top albums"), &summary.albums),
+    ];
+    let wide = ui.available_width() > 760.0;
+
+    // The three favourites, on their covers' colours.
+    let first = lists
+        .iter()
+        .filter_map(|(kind, _, rows)| Some((*kind, rows.first()?)));
+    if wide {
+        ui.columns(3, |columns| {
+            for (column, (kind, item)) in columns.iter_mut().zip(first) {
+                favourite(app, column, kind, item);
+            }
+        });
+    } else {
+        for (kind, item) in first {
+            favourite(app, ui, kind, item);
+            ui.add_space(10.0);
+        }
+    }
+    ui.add_space(20.0);
+
     let hours = summary.listened_ms / 3_600_000;
     let minutes = summary.listened_ms / 60_000 % 60;
     let time = if hours > 0 {
@@ -66,20 +111,23 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     } else {
         format!("{minutes} min")
     };
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 12.0;
-        let width = ((ui.available_width() - 24.0) / 3.0).max(120.0);
-        figure(ui, &palette, width, &time, &gettext(locale, "Listened"));
-        figure(ui, &palette, width, &summary.plays.to_string(), &gettext(locale, "Plays"));
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 36.0;
+        figure(ui, &palette, &time, &gettext(locale, "Listened"));
         figure(
             ui,
             &palette,
-            width,
+            &summary.plays.to_string(),
+            &gettext(locale, "Plays"),
+        );
+        figure(
+            ui,
+            &palette,
             &summary.artist_count.to_string(),
             &gettext(locale, "Artists"),
         );
     });
-    ui.add_space(22.0);
+    ui.add_space(20.0);
 
     let title = match period {
         Period::FourWeeks => gettext(locale, "Plays per day"),
@@ -87,119 +135,395 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     };
     theme::text(ui, title, theme::bold(18.0), palette.text);
     ui.add_space(10.0);
-    bars(ui, &palette, app.now_playing_tint(), &summary.bars);
+    let tint = app.now_playing_tint();
+    bars(ui, &palette, locale, tint, period, &summary);
     ui.add_space(26.0);
 
-    let artists: Vec<(String, String, usize)> = summary
-        .artists
-        .iter()
-        .map(|(name, plays)| (name.clone(), String::new(), *plays))
-        .collect();
-    let songs: Vec<(String, String, usize)> = summary
-        .songs
-        .iter()
-        .map(|(_, title, by, plays)| (title.clone(), by.clone(), *plays))
-        .collect();
-    let wide = ui.available_width() > 720.0;
-    let lists = [
-        (gettext(locale, "Top artists"), artists),
-        (gettext(locale, "Top songs"), songs),
-        (gettext(locale, "Top albums"), summary.albums.clone()),
-    ];
     if wide {
         ui.columns(3, |columns| {
-            for (column, (title, rows)) in columns.iter_mut().zip(&lists) {
-                ranking(column, &palette, locale, title, rows);
+            for (column, (kind, title, rows)) in columns.iter_mut().zip(&lists) {
+                ranking(app, column, *kind, title, rows);
             }
         });
     } else {
-        for (title, rows) in &lists {
-            ranking(ui, &palette, locale, title, rows);
+        for (kind, title, rows) in &lists {
+            ranking(app, ui, *kind, title, rows);
             ui.add_space(18.0);
         }
     }
+    ui.add_space(24.0);
 }
 
 /// The summary for `period`, worked out again only when the log grows or
 /// the period changes, and kept with the page rather than the app.
 fn summary(app: &App, ui: &egui::Ui, period: Period) -> Summary {
     let path = app.dirs.stats_file();
-    let length = std::fs::metadata(&path).map_or(0, |meta| meta.len());
+    let length = || std::fs::metadata(&path).map_or(0, |meta| meta.len());
     let id = egui::Id::unique("stats-summary");
     if let Some((for_period, for_length, summary)) =
         ui.data(|data| data.get_temp::<(Period, u64, Summary)>(id))
         && for_period == period
-        && for_length == length
+        && for_length == length()
     {
         return summary;
     }
     let now = jiff::Zoned::now();
-    let summary = crate::stats::summarize(&crate::stats::load(&path), period, now);
-    ui.data_mut(|data| data.insert_temp(id, (period, length, summary.clone())));
+    let plays = crate::stats::load(&path, app.plays.plays());
+    let summary = crate::stats::summarize(&plays, period, now);
+    ui.data_mut(|data| data.insert_temp(id, (period, length(), summary.clone())));
     summary
 }
 
-/// A big number over its label, on a card.
-fn figure(ui: &mut egui::Ui, palette: &Palette, width: f32, value: &str, label: &str) {
-    Frame::new()
-        .fill(palette.surface)
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::symmetric(18, 14))
-        .show(ui, |ui| {
-            ui.set_width(width - 36.0);
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 2.0;
-                theme::text(ui, value, theme::bold(28.0), palette.text);
-                theme::text(ui, label, theme::regular(13.0), palette.secondary);
-            });
-        });
+/// A big number over its label.
+fn figure(ui: &mut egui::Ui, palette: &Palette, value: &str, label: &str) {
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        theme::text(ui, value, theme::bold(28.0), palette.text);
+        theme::text(ui, label, theme::regular(13.0), palette.secondary);
+    });
 }
 
-/// A bar per day or month, in the cover's colour when one plays.
-fn bars(ui: &mut egui::Ui, palette: &Palette, tint: Option<Color32>, counts: &[usize]) {
-    let height = 110.0;
+/// The page a click opens: the artist, the album, or the song's album.
+fn page(kind: Kind, item: &Ranked) -> Option<Page> {
+    let id = (!item.id.is_empty()).then(|| item.id.clone())?;
+    Some(match kind {
+        Kind::Artist => Page::Artist(id),
+        Kind::Song | Kind::Album => Page::Album(id),
+    })
+}
+
+/// An artist's photo once it has arrived, and the cover until then.
+fn picture(app: &mut App, kind: Kind, item: &Ranked) -> Option<String> {
+    let photo = (kind == Kind::Artist)
+        .then(|| app.artist_photo(&item.id))
+        .flatten();
+    photo.or_else(|| (!item.image.is_empty()).then(|| item.image.clone()))
+}
+
+/// The area of a card or row: a hand over it and a click when it opens
+/// something, and its name for screen readers.
+fn open_area(app: &mut App, ui: &mut egui::Ui, height: f32, kind: Kind, item: &Ranked) -> Rect {
+    let page = page(kind, item);
+    let sense = if page.is_some() {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), sense);
+    if let Some(page) = page {
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, item.name.as_str())
+        });
+        if response.has_focus() {
+            ui.painter().rect_stroke(
+                rect,
+                CornerRadius::same(10),
+                egui::Stroke::new(2.0, app.palette.accent),
+                egui::StrokeKind::Inside,
+            );
+        }
+        if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+            app.actions.push(Action::Open(page));
+        }
+    }
+    rect
+}
+
+/// The play button at the right of a card or row under the pointer.
+fn play_button(app: &mut App, ui: &mut egui::Ui, rect: Rect, size: f32, kind: Kind, uri: &str) {
+    let palette = app.palette;
+    let area = Rect::from_center_size(
+        pos2(rect.right() - size / 2.0 - 10.0, rect.center().y),
+        Vec2::splat(size),
+    );
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area));
+    if theme::circle_button(
+        &mut child,
+        Icon::PlayFilled,
+        size,
+        palette.accent,
+        palette.accent_hover,
+        palette.on_accent,
+        &gettext(app.locale, "Play"),
+    )
+    .clicked()
+    {
+        app.actions.push(match kind {
+            Kind::Song => Action::PlayUris {
+                uris: vec![uri.to_string()],
+                index: 0,
+            },
+            Kind::Artist | Kind::Album => Action::PlayContext {
+                uri: uri.to_string(),
+                offset_uri: None,
+                offset_index: None,
+            },
+        });
+    }
+}
+
+/// Lines of text, each cut short to fit, centred in `rect`.
+fn lines(ui: &mut egui::Ui, rect: Rect, lines: &[(&str, egui::FontId, Color32)]) {
+    let gap = 2.0;
+    let galleys: Vec<_> = lines
+        .iter()
+        .filter(|(text, ..)| !text.is_empty())
+        .map(|(text, font, color)| {
+            let rich = egui::RichText::new(*text).font(font.clone()).color(*color);
+            egui::WidgetText::from(rich).into_galley(
+                ui,
+                Some(egui::TextWrapMode::Truncate),
+                rect.width(),
+                font.clone(),
+            )
+        })
+        .collect();
+    let height: f32 = galleys.iter().map(|galley| galley.size().y + gap).sum::<f32>() - gap;
+    let mut y = rect.center().y - height / 2.0;
+    for galley in galleys {
+        let tall = galley.size().y;
+        ui.painter()
+            .galley(pos2(rect.left(), y), galley, Color32::PLACEHOLDER);
+        y += tall + gap;
+    }
+}
+
+/// The most played artist, song or album, on a card in its cover's colour.
+fn favourite(app: &mut App, ui: &mut egui::Ui, kind: Kind, item: &Ranked) {
+    const HEIGHT: f32 = 136.0;
+    const COVER: f32 = 104.0;
+    let palette = app.palette;
+    let rect = open_area(app, ui, HEIGHT, kind, item);
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let image = picture(app, kind, item);
+    let tint = app.tint_for(image.as_deref()).unwrap_or(palette.surface);
+    let hovered = ui.rect_contains_pointer(rect);
+    let left = super::blend(tint, palette.text, if hovered { 0.12 } else { 0.05 });
+    let right = super::blend(palette.surface, tint, 0.35);
+    // Two halves, so the gradient keeps round corners.
+    let radius = 12;
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(radius), left);
+    let mut mesh = egui::Mesh::default();
+    let inner = Rect::from_min_max(
+        pos2(rect.left() + 40.0, rect.top()),
+        pos2(rect.right() - 2.0 * f32::from(radius), rect.bottom()),
+    );
+    for (x, color) in [(inner.left(), left), (inner.right(), right)] {
+        mesh.colored_vertex(pos2(x, inner.top()), color);
+        mesh.colored_vertex(pos2(x, inner.bottom()), color);
+    }
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(1, 2, 3);
+    ui.painter().add(mesh);
+    ui.painter().rect_filled(
+        Rect::from_min_max(pos2(inner.right(), rect.top()), rect.max),
+        CornerRadius {
+            nw: 0,
+            sw: 0,
+            ne: radius,
+            se: radius,
+        },
+        right,
+    );
+
+    let cover = Rect::from_min_size(rect.min + Vec2::splat(16.0), Vec2::splat(COVER));
+    let round = kind == Kind::Artist;
+    widgets::paint_cover(
+        ui,
+        &palette,
+        image.as_deref(),
+        cover,
+        if round { COVER / 2.0 } else { 8.0 },
+        if round { Icon::User } else { Icon::Music },
+        Some(app.backend.art()),
+    );
+    let plays = gettext(app.locale, "{count} plays").replace("{count}", &item.plays.to_string());
+    let title = match kind {
+        Kind::Artist => gettext(app.locale, "Your top artist"),
+        Kind::Song => gettext(app.locale, "Your top song"),
+        Kind::Album => gettext(app.locale, "Your top album"),
+    };
+    let button = hovered && !item.uri.is_empty();
+    let text = Rect::from_min_max(
+        pos2(cover.right() + 16.0, rect.top()),
+        pos2(rect.right() - if button { 64.0 } else { 14.0 }, rect.bottom()),
+    );
+    lines(
+        ui,
+        text,
+        &[
+            (&title, theme::medium(12.5), palette.secondary),
+            (&item.name, theme::bold(21.0), palette.text),
+            (&item.by, theme::regular(13.5), palette.text),
+            (&plays, theme::regular(13.0), palette.secondary),
+        ],
+    );
+    if button {
+        play_button(app, ui, rect, 44.0, kind, &item.uri);
+    }
+}
+
+/// A bar per day or month, in the cover's colour when one plays. The bars
+/// slide to their new height when the period changes, and tell their day and
+/// plays under the pointer.
+fn bars(
+    ui: &mut egui::Ui,
+    palette: &Palette,
+    locale: crate::i18n::Locale,
+    tint: Option<Color32>,
+    period: Period,
+    summary: &Summary,
+) {
+    let height = 120.0;
+    let counts = &summary.bars;
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     let most = counts.iter().copied().max().unwrap_or(0).max(1) as f32;
     let gap = 4.0;
     let width = ((rect.width() - gap * (counts.len() as f32 - 1.0)) / counts.len() as f32).max(1.0);
-    let colour = tint.map_or(palette.accent, |tint| super::blend(tint, palette.text, 0.35));
-    let painter = ui.painter();
+    let colour = tint.map_or(palette.accent, |tint| {
+        super::blend(tint, palette.text, 0.35)
+    });
+    let day = |index: usize| match period {
+        Period::FourWeeks => summary
+            .start
+            .saturating_add((index as i64).days())
+            .strftime("%d/%m")
+            .to_string(),
+        _ => summary
+            .start
+            .saturating_add((index as i64).months())
+            .strftime("%m/%Y")
+            .to_string(),
+    };
+    // Zero when the listener asked for less motion.
+    let slide = ui.style().animation_time * 3.0;
     for (index, &count) in counts.iter().enumerate() {
         let left = rect.left() + index as f32 * (width + gap);
-        let tall = (count as f32 / most * height).max(if count > 0 { 3.0 } else { 1.0 });
-        let bar = Rect::from_min_max(pos2(left, rect.bottom() - tall), pos2(left + width, rect.bottom()));
-        let fill = if count > 0 { colour } else { palette.outline };
-        painter.rect_filled(bar, CornerRadius::same(3), fill);
+        let column = Rect::from_min_size(pos2(left, rect.top()), vec2(width, height));
+        let id = egui::Id::unique(("stats-bar", index));
+        let share = ui
+            .ctx()
+            .animate_value_with_time(id, count as f32 / most, slide);
+        let tall = (share * height).max(if count > 0 { 3.0 } else { 1.0 });
+        let bar = Rect::from_min_max(pos2(left, rect.bottom() - tall), column.max);
+        let response = ui.interact(column, id.with("hover"), Sense::hover());
+        let fill = if response.hovered() {
+            ui.painter().rect_filled(
+                column,
+                CornerRadius::same(4),
+                palette.surface.gamma_multiply(0.6),
+            );
+            super::blend(colour, palette.text, 0.25)
+        } else if count > 0 {
+            colour
+        } else {
+            palette.outline
+        };
+        ui.painter().rect_filled(bar, CornerRadius::same(4), fill);
+        let plays = gettext(locale, "{count} plays").replace("{count}", &count.to_string());
+        response.on_hover_text(format!("{} \u{2022} {plays}", day(index)));
     }
-}
-
-/// A numbered top ten: name, who by, and its plays.
-fn ranking(
-    ui: &mut egui::Ui,
-    palette: &Palette,
-    locale: crate::i18n::Locale,
-    title: &str,
-    rows: &[(String, String, usize)],
-) {
-    theme::text(ui, title, theme::bold(18.0), palette.text);
-    ui.add_space(8.0);
-    for (rank, (name, by, plays)) in rows.iter().enumerate() {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 10.0;
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        theme::text(ui, day(0), theme::regular(12.0), palette.dim);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             theme::text(
                 ui,
-                format!("{}", rank + 1),
-                theme::bold(15.0),
-                if rank < 3 { palette.accent } else { palette.dim },
+                day(counts.len().saturating_sub(1)),
+                theme::regular(12.0),
+                palette.dim,
             );
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 1.0;
-                ui.add(egui::Label::new(egui::RichText::new(name).font(theme::semibold(14.0)).color(palette.text)).truncate());
-                let count = gettext(locale, "{count} plays").replace("{count}", &plays.to_string());
-                let line = if by.is_empty() { count } else { format!("{by} \u{2022} {count}") };
-                ui.add(egui::Label::new(egui::RichText::new(line).font(theme::regular(12.5)).color(palette.secondary)).truncate());
-            });
         });
-        ui.add_space(6.0);
+    });
+}
+
+/// The top ten with their pictures. A row opens its page, and plays from the
+/// button under the pointer.
+fn ranking(app: &mut App, ui: &mut egui::Ui, kind: Kind, title: &str, rows: &[Ranked]) {
+    const HEIGHT: f32 = 56.0;
+    const COVER: f32 = 42.0;
+    let palette = app.palette;
+    theme::text(ui, title, theme::bold(18.0), palette.text);
+    ui.add_space(6.0);
+    ui.spacing_mut().item_spacing.y = 2.0;
+    let most = rows.first().map_or(1, |row| row.plays.max(1)) as f32;
+    for (rank, item) in rows.iter().enumerate() {
+        let rect = open_area(app, ui, HEIGHT, kind, item);
+        if !ui.is_rect_visible(rect) {
+            continue;
+        }
+        let hovered = ui.rect_contains_pointer(rect);
+        if hovered {
+            ui.painter()
+                .rect_filled(rect, CornerRadius::same(8), palette.surface_hover);
+        }
+        ui.painter().text(
+            pos2(rect.left() + 18.0, rect.center().y),
+            egui::Align2::CENTER_CENTER,
+            rank + 1,
+            theme::bold(15.0),
+            if rank < 3 {
+                palette.accent
+            } else {
+                palette.dim
+            },
+        );
+        let image = picture(app, kind, item);
+        let cover = Rect::from_center_size(
+            pos2(rect.left() + 36.0 + COVER / 2.0, rect.center().y),
+            Vec2::splat(COVER),
+        );
+        let round = kind == Kind::Artist;
+        widgets::paint_cover(
+            ui,
+            &palette,
+            image.as_deref(),
+            cover,
+            if round { COVER / 2.0 } else { 5.0 },
+            if round { Icon::User } else { Icon::Music },
+            Some(app.backend.art()),
+        );
+        let button = hovered && !item.uri.is_empty();
+        let text = Rect::from_min_max(
+            pos2(cover.right() + 12.0, rect.top()),
+            pos2(
+                rect.right() - if button { 52.0 } else { 10.0 },
+                rect.bottom() - 5.0,
+            ),
+        );
+        let plays =
+            gettext(app.locale, "{count} plays").replace("{count}", &item.plays.to_string());
+        let line = if item.by.is_empty() {
+            plays
+        } else {
+            format!("{plays} \u{2022} {}", item.by)
+        };
+        lines(
+            ui,
+            text,
+            &[
+                (&item.name, theme::semibold(14.0), palette.text),
+                (&line, theme::regular(12.5), palette.secondary),
+            ],
+        );
+        // How it compares with the first.
+        let track = Rect::from_min_max(
+            pos2(text.left(), rect.bottom() - 6.0),
+            pos2(rect.right() - 52.0, rect.bottom() - 4.0),
+        );
+        if track.width() > 0.0 {
+            let share = vec2(track.width() * item.plays as f32 / most, track.height());
+            ui.painter().rect_filled(
+                Rect::from_min_size(track.min, share),
+                CornerRadius::same(1),
+                palette.accent.gamma_multiply(0.55),
+            );
+        }
+        if button {
+            play_button(app, ui, rect, 34.0, kind, &item.uri);
+        }
     }
 }

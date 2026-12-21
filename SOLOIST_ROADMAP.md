@@ -92,7 +92,7 @@ Le nom affiché est **Spotilite** (choix confirmé). « Soloist » désigne le l
 - [x] **Historique local** des écoutes, fusionné avec l'historique Spotify.
 - [x] **Caches** : cache des pochettes et des réponses ; écran Stockage.
 - [x] **Fichiers locaux** : dossier de musique, avec les tags et les paroles intégrées.
-- [x] **Statistiques** : page dans la sidebar avec temps d'écoute, écoutes, artistes, graphique par jour ou par mois et tops artistes, titres et albums, sur 4 semaines, 12 mois ou depuis le début. Les données viennent d'un journal compact local (`plays.tsv`), lu seulement à l'ouverture de la page et effacé avec l'historique. Il est rempli au départ avec les 500 dernières écoutes de l'historique.
+- [x] **Statistiques** : pochettes et photos d'artistes, clic pour ouvrir l'artiste ou l'album, lecture au survol, graphique avec le détail au survol. Page dans la sidebar avec temps d'écoute, écoutes, artistes, graphique par jour ou par mois et tops artistes, titres et albums, sur 4 semaines, 12 mois ou depuis le début. Les données viennent d'un journal compact local (`plays.tsv`), lu seulement à l'ouverture de la page et effacé avec l'historique. Il est rempli au départ avec les 500 dernières écoutes de l'historique.
 - [ ] **Wrapped** : mensuel, annuel, période libre ; export en image.
 - [ ] **Paramètres** : export, import et réinitialisation.
 

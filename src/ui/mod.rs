@@ -22,7 +22,7 @@ pub mod search;
 pub mod settings;
 pub mod show;
 pub mod sidebar;
-mod stats;
+pub mod stats;
 mod studio;
 mod soloist;
 pub mod topbar;

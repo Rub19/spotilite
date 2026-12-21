@@ -4523,3 +4523,12 @@ msgstr "Impossible de lire ce thème : {error}"
 
 msgid "Theme exported to {file}"
 msgstr "Thème exporté dans {file}"
+
+msgid "Your top artist"
+msgstr "Votre artiste n° 1"
+
+msgid "Your top song"
+msgstr "Votre titre n° 1"
+
+msgid "Your top album"
+msgstr "Votre album n° 1"

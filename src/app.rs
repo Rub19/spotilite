@@ -661,6 +661,8 @@ pub struct App {
     load_generation: u64,
     pub album_pages: HashMap<String, AlbumPage>,
     pub artist_pages: HashMap<String, ArtistPage>,
+    /// Photos asked for outside an artist's page; `None` until one arrives.
+    artist_photos: HashMap<String, Option<String>>,
     /// Never reset on page eviction or account reset, so old replies cannot match.
     artist_top_tracks_generation: u64,
     pub show_pages: HashMap<String, ShowPage>,
@@ -1445,6 +1447,7 @@ impl App {
             load_generation: 0,
             album_pages: HashMap::new(),
             artist_pages: HashMap::new(),
+            artist_photos: HashMap::new(),
             artist_top_tracks_generation: 0,
             show_pages: HashMap::new(),
             radio_pages: HashMap::new(),
@@ -2897,6 +2900,23 @@ impl App {
                     })
                 })
             })
+    }
+
+    /// An artist's photo, asked for once per run when nothing loaded has it.
+    pub fn artist_photo(&mut self, id: &str) -> Option<String> {
+        if let Some(artist) = self.known_artist(id)
+            && let Some(photo) = pick_image(&artist.images, 300)
+        {
+            return Some(photo.to_string());
+        }
+        if let Some(photo) = self.artist_photos.get(id) {
+            return photo.clone();
+        }
+        if self.network_reachable && !id.is_empty() {
+            self.artist_photos.insert(id.to_string(), None);
+            self.backend.api(ApiRequest::Artist { id: id.to_string() });
+        }
+        None
     }
 
     pub fn known_artist(&self, id: &str) -> Option<&Artist> {
@@ -9489,6 +9509,9 @@ impl App {
             }
             ApiResponse::Artist { id, result } => {
                 if let Ok(artist) = &result {
+                    if let Some(photo) = self.artist_photos.get_mut(&id) {
+                        *photo = pick_image(&artist.images, 300).map(str::to_string);
+                    }
                     if let Some(image) = pick_image(&artist.images, 64) {
                         self.tint_for(Some(image));
                     }
