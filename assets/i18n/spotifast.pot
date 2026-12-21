@@ -4129,3 +4129,39 @@ msgid ""
 "virtual machine does not provide one. Install the graphics driver, or turn "
 "on GPU acceleration for the virtual machine. Open {url} to read more?"
 msgstr ""
+
+#: src/ui/friends.rs
+msgid "You"
+msgstr ""
+
+#: src/ui/friends.rs
+msgid "Now"
+msgstr ""
+
+#: src/ui/friends.rs
+msgid "Paused"
+msgstr ""
+
+#. Translators: Minutes since a friend played a song, as short as can be. Keep {count}.
+#: src/ui/friends.rs
+#, rust-format
+msgid "{count}m"
+msgstr ""
+
+#. Translators: Hours since a friend played a song, as short as can be. Keep {count}.
+#: src/ui/friends.rs
+#, rust-format
+msgid "{count}h"
+msgstr ""
+
+#. Translators: Days since a friend played a song, as short as can be. Keep {count}.
+#: src/ui/friends.rs
+#, rust-format
+msgid "{count}d"
+msgstr ""
+
+#. Translators: Weeks since a friend played a song, as short as can be. Keep {count}.
+#: src/ui/friends.rs
+#, rust-format
+msgid "{count}w"
+msgstr ""

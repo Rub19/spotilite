@@ -2,6 +2,7 @@
 
 use egui::{Frame, Margin, Sense, Vec2};
 
+use crate::api::models::{Album, ArtistRef, PlayableItem, Track, pick_image};
 use crate::app::App;
 use crate::i18n::gettext;
 use crate::model::{Action, Loadable, Page};
@@ -12,6 +13,14 @@ use super::widgets;
 
 const AVATAR: f32 = 40.0;
 const ROW_GAP: f32 = 18.0;
+/// The bubbles above the list, as Spotify's phone app shows friends: a
+/// picture with the song's cover on its lower right corner, and a ring
+/// around it while the song plays.
+const BUBBLE: f32 = 56.0;
+const BUBBLE_WIDTH: f32 = 76.0;
+const BUBBLE_COVER: f32 = 21.0;
+const RING_GAP: f32 = 3.0;
+const RING_WIDTH: f32 = 2.5;
 /// The header's title starts this far in, and the close button's glyph
 /// ends this far from the right (`theme::icon_button` pads it by half of
 /// `ICON_BUTTON_PAD`).
@@ -134,8 +143,12 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
         ),
         Loadable::Loaded(friends) => {
             let now = jiff::Timestamp::now();
+            // The song menu needs the whole app, so the list is its own copy.
+            let friends = friends.clone();
+            bubbles(app, ui, &friends, now);
+            ui.add_space(ROW_GAP);
             let mut picked = None;
-            for friend in friends {
+            for friend in &friends {
                 // Lined up with the header: the title's left edge and the
                 // close button's glyph on the right.
                 let inset = Frame::new().inner_margin(Margin {
@@ -152,6 +165,188 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
             app.actions.extend(picked);
         }
     }
+}
+
+/// What one bubble shows.
+struct Bubble<'a> {
+    name: &'a str,
+    picture: Option<&'a str>,
+    cover: Option<&'a str>,
+    /// Under the name: how long ago the song played.
+    when: String,
+    live: bool,
+    /// Whether the song plays on this account, so a click pauses it.
+    playing_here: bool,
+    hint: String,
+}
+
+/// You, then your friends, those listening right now first. A click plays
+/// the song, a right click opens its menu.
+fn bubbles(app: &mut App, ui: &mut egui::Ui, friends: &[FriendActivity], now: jiff::Timestamp) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let here = app.now_playing();
+    let mut ordered: Vec<&FriendActivity> = friends.iter().collect();
+    // Stable, so each group stays newest first.
+    ordered.sort_by_key(|friend| !friend.playing);
+    let id = ui.scope_id().with("friend-bubbles");
+    // Aligned to the top: the row would centre each bubble on the last.
+    let row = |ui: &mut egui::Ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        if let (Some(user), Some(here)) = (&app.user, &here) {
+            let clicked = bubble(
+                app,
+                ui,
+                &Bubble {
+                    name: &gettext(locale, "You"),
+                    picture: pick_image(&user.images, app.art_px(BUBBLE)),
+                    cover: here.art_small.as_deref().or(here.art_url.as_deref()),
+                    when: if here.playing {
+                        gettext(locale, "Now").to_string()
+                    } else {
+                        gettext(locale, "Paused").to_string()
+                    },
+                    live: here.playing,
+                    playing_here: here.playing,
+                    hint: here.title.clone(),
+                },
+            )
+            .clicked();
+            if clicked {
+                app.actions.push(Action::TogglePlay);
+            }
+        }
+        for friend in ordered {
+            let same = here.as_ref().filter(|here| here.uri == friend.track_uri);
+            let playing_here = same.is_some_and(|here| here.playing);
+            let response = bubble(
+                app,
+                ui,
+                &Bubble {
+                    name: &friend.user_name,
+                    picture: friend.image_url.as_deref(),
+                    cover: friend.cover_url.as_deref(),
+                    when: if friend.playing {
+                        gettext(locale, "Now").to_string()
+                    } else {
+                        short_when(locale, friend.timestamp_ms, now)
+                    },
+                    live: friend.playing,
+                    playing_here,
+                    hint: if friend.artist_name.is_empty() {
+                        friend.track_name.clone()
+                    } else {
+                        format!("{} • {}", friend.track_name, friend.artist_name)
+                    },
+                },
+            );
+            if response.clicked() {
+                app.actions.push(match same {
+                    Some(_) => Action::TogglePlay,
+                    None => play(friend),
+                });
+            }
+            fastframe_ui::Menu::new().show_context(&response, |ui| {
+                widgets::item_menu(ui, app, &song(friend), None, None);
+            });
+        }
+    };
+    widgets::chip_row(ui, id, palette.panel, |ui| {
+        ui.horizontal_top(row);
+    });
+}
+
+fn bubble(app: &App, ui: &mut egui::Ui, bubble: &Bubble<'_>) -> egui::Response {
+    let palette = app.palette;
+    ui.allocate_ui_with_layout(
+        egui::vec2(BUBBLE_WIDTH, 0.0),
+        egui::Layout::top_down(egui::Align::Center),
+        |ui| {
+            ui.set_width(BUBBLE_WIDTH);
+            ui.spacing_mut().item_spacing.y = 2.0;
+            // A point more, so the row never clips the soft edge of the ring.
+            let ring = RING_GAP + RING_WIDTH + 1.0;
+            let (outer, response) =
+                ui.allocate_exact_size(Vec2::splat(BUBBLE + 2.0 * ring), Sense::click());
+            let label = format!("{}, {}, {}", bubble.name, bubble.hint, bubble.when);
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), &label)
+            });
+            if ui.is_rect_visible(outer) {
+                let rect = outer.shrink(ring);
+                let art = Some(app.backend.art());
+                widgets::paint_cover(
+                    ui,
+                    &palette,
+                    bubble.picture,
+                    rect,
+                    BUBBLE / 2.0,
+                    Icon::User,
+                    art,
+                );
+                if response.hovered() || response.has_focus() {
+                    ui.painter().circle_filled(
+                        rect.center(),
+                        BUBBLE / 2.0,
+                        egui::Color32::from_black_alpha(140),
+                    );
+                    let icon = if bubble.playing_here {
+                        Icon::PauseFilled
+                    } else {
+                        Icon::PlayFilled
+                    };
+                    theme::paint_icon(ui, icon, rect, 20.0, egui::Color32::WHITE);
+                }
+                if bubble.live {
+                    ui.painter().circle_stroke(
+                        rect.center(),
+                        BUBBLE / 2.0 + RING_GAP + RING_WIDTH / 2.0,
+                        egui::Stroke::new(RING_WIDTH, palette.accent),
+                    );
+                }
+                if bubble.cover.is_some() {
+                    let cover =
+                        egui::Rect::from_min_max(rect.max - Vec2::splat(BUBBLE_COVER), rect.max);
+                    widgets::paint_cover(ui, &palette, bubble.cover, cover, 5.0, Icon::Music, art);
+                }
+            }
+            theme::focus_ring(ui, &response);
+            theme::text(ui, bubble.name, theme::medium(12.5), palette.text);
+            theme::text(ui, &bubble.when, theme::regular(11.5), palette.secondary);
+            response
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(&bubble.hint)
+        },
+    )
+    .inner
+}
+
+fn play(friend: &FriendActivity) -> Action {
+    Action::PlayUris {
+        uris: vec![friend.track_uri.clone()],
+        index: 0,
+    }
+}
+
+/// The friend's song as the song menu takes it.
+fn song(friend: &FriendActivity) -> PlayableItem {
+    let id = |uri: &str| crate::util::uri_id(uri).map(str::to_string);
+    PlayableItem::Track(Track {
+        id: id(&friend.track_uri),
+        name: friend.track_name.clone(),
+        uri: friend.track_uri.clone(),
+        artists: vec![ArtistRef {
+            id: friend.artist_uri.as_deref().and_then(id),
+            name: friend.artist_name.clone(),
+            uri: friend.artist_uri.clone(),
+        }],
+        album: friend.album_uri.as_ref().map(|uri| Album {
+            id: id(uri).unwrap_or_default(),
+            uri: uri.clone(),
+            ..Album::default()
+        }),
+        ..Track::default()
+    })
 }
 
 /// A friend's avatar beside their name, the song, and where it plays from.
@@ -217,10 +412,7 @@ fn row(
             // The song already here pauses or resumes; any other starts.
             action = Some(match playing_here {
                 Some(_) => Action::TogglePlay,
-                None => Action::PlayUris {
-                    uris: vec![friend.track_uri.clone()],
-                    index: 0,
-                },
+                None => play(friend),
             });
         }
         ui.add_space(4.0);
@@ -399,9 +591,43 @@ fn when(locale: crate::i18n::Locale, timestamp_ms: i64, now: jiff::Timestamp) ->
     }
 }
 
+/// How long ago, in the few letters a bubble has room for.
+fn short_when(locale: crate::i18n::Locale, timestamp_ms: i64, now: jiff::Timestamp) -> String {
+    let minutes = (now.as_millisecond() - timestamp_ms).max(0) / 60_000;
+    let (count, text) = if minutes < 60 {
+        // Translators: Minutes since a friend played a song, as short as can be. Keep {count}.
+        (minutes.max(1), gettext(locale, "{count}m"))
+    } else if minutes < 24 * 60 {
+        // Translators: Hours since a friend played a song, as short as can be. Keep {count}.
+        (minutes / 60, gettext(locale, "{count}h"))
+    } else if minutes < 7 * 24 * 60 {
+        // Translators: Days since a friend played a song, as short as can be. Keep {count}.
+        (minutes / (24 * 60), gettext(locale, "{count}d"))
+    } else {
+        // Translators: Weeks since a friend played a song, as short as can be. Keep {count}.
+        (minutes / (7 * 24 * 60), gettext(locale, "{count}w"))
+    };
+    text.replace("{count}", &count.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bubbles_say_how_long_ago_in_a_few_letters() {
+        let now = jiff::Timestamp::from_millisecond(100 * 24 * 3_600_000).unwrap();
+        let ago = |minutes: i64| {
+            let at = now.as_millisecond() - minutes * 60_000;
+            short_when(crate::i18n::Locale::English, at, now)
+        };
+        assert_eq!(ago(-5), "1m");
+        assert_eq!(ago(59), "59m");
+        assert_eq!(ago(60), "1h");
+        assert_eq!(ago(19 * 60 + 30), "19h");
+        assert_eq!(ago(24 * 60), "1d");
+        assert_eq!(ago(15 * 24 * 60), "2w");
+    }
 
     #[test]
     fn buddy_list_uris_open_their_pages() {

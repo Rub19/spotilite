@@ -4771,9 +4771,24 @@ impl App {
         })));
     }
 
-
-    /// Personal fork: never pull upstream releases over this build, by hand or on a timer.
-    fn check_for_updates(&mut self, _manual: bool) {}
+    /// Asks for a newer release of Spotilite (see [`crate::updates::CONFIG`]).
+    fn check_for_updates(&mut self, manual: bool) {
+        if self.update_checking
+            || (self.offline && self.update_source.is_github())
+            || !matches!(
+                self.update_download,
+                crate::updates::DownloadState::Idle | crate::updates::DownloadState::Failed(_)
+            )
+        {
+            return;
+        }
+        self.update_checking = true;
+        self.last_update_check = Some(Instant::now());
+        self.backend.send(Command::CheckForUpdates {
+            manual,
+            source: self.update_source.clone(),
+        });
+    }
 
     /// Pauses once the sleep timer is due. Runs with every pass, which
     /// comes four times a second while something plays.
@@ -5443,7 +5458,7 @@ impl App {
                 MenuCommand::ToggleMute => (Action::ToggleMute, false),
                 MenuCommand::CheckForUpdates => (Action::CheckForUpdates, false),
                 MenuCommand::OpenRepo => (
-                    Action::OpenUrl("https://github.com/crmne/spotifast".into()),
+                    Action::OpenUrl(env!("CARGO_PKG_REPOSITORY").into()),
                     false,
                 ),
                 MenuCommand::Home => (Action::Open(Page::Home), true),

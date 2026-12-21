@@ -2035,6 +2035,79 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
         });
     }
 
+    let updates = gettext(locale, "Updates");
+    let update_checks = gettext(locale, "Automatic update checks");
+    let update_automatically_label = gettext(locale, "Update automatically");
+    let check_for_updates = gettext(locale, "Check for updates");
+    let update_rows = [
+        RowText::new(
+            update_checks.clone(),
+            gettext(
+                locale,
+                "Checks GitHub once a day. No personal data is sent.",
+            ),
+        ),
+        RowText::new(
+            update_automatically_label.clone(),
+            gettext(
+                locale,
+                "Downloads new releases in the background and installs them the next time Spotilite starts.",
+            ),
+        ),
+        RowText::new(check_for_updates.clone(), String::new()),
+    ];
+    if tab.is_none_or(|tab| tab == Tab::About) && section_matches(&needle, &updates, &update_rows) {
+        any_visible = true;
+        section(ui, &palette, &updates, |ui| {
+            filtered_row(ui, &palette, &needle, &updates, &update_rows[0], |ui| {
+                if widgets::switch(
+                    ui,
+                    &palette,
+                    &update_checks,
+                    &mut app.settings.check_for_updates,
+                )
+                .changed()
+                {
+                    changed = true;
+                }
+            });
+            filtered_row(ui, &palette, &needle, &updates, &update_rows[1], |ui| {
+                if widgets::switch(
+                    ui,
+                    &palette,
+                    &update_automatically_label,
+                    &mut app.settings.update_automatically,
+                )
+                .changed()
+                {
+                    changed = true;
+                }
+            });
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::splat(8.0);
+                let label = if app.update_checking {
+                    gettext(locale, "Checking…")
+                } else {
+                    check_for_updates.clone()
+                };
+                if theme::soft_button(ui, &palette, Some(Icon::Refresh), &label, false).clicked()
+                    && !app.update_checking
+                {
+                    app.actions.push(Action::CheckForUpdates);
+                }
+                let notes = gettext(locale, "Release notes");
+                if theme::soft_button(ui, &palette, Some(Icon::ExternalLink), &notes, false)
+                    .clicked()
+                {
+                    app.actions.push(Action::OpenUrl(
+                        concat!(env!("CARGO_PKG_REPOSITORY"), "/releases").to_owned(),
+                    ));
+                }
+            });
+        });
+    }
+
     let about = gettext(locale, "About");
     let built_with = gettext(
         locale,

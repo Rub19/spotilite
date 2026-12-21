@@ -90,6 +90,7 @@ Le nom affiché est **Spotilite** (choix confirmé). « Soloist » désigne le l
 - [ ] **Notification Windows** au changement de titre (optionnelle).
 
 ### Bibliothèque et données
+- [x] **Activité d'écoute** : bulles rondes comme sur mobile (pochette, anneau vert si l'ami écoute, clic pour lancer le titre), avec la liste détaillée en dessous.
 - [x] **Bibliothèque** : playlists, albums, artistes et podcasts ; tri par rayon.
 - [x] **Historique local** des écoutes, fusionné avec l'historique Spotify.
 - [x] **Caches** : cache des pochettes et des réponses ; écran Stockage.
@@ -101,7 +102,7 @@ Le nom affiché est **Spotilite** (choix confirmé). « Soloist » désigne le l
 ### Sécurité et Spotify
 - [x] **Connexion** : PKCE avec le Client ID personnel ; jetons dans le coffre Windows ; proxy.
 - [x] **Limites d'API** : quotas respectés et nouvelles tentatives espacées.
-- [x] **Mises à jour** : l'auto-update vers le projet d'origine est désactivé.
+- [~] **Mises à jour** : l'app se met à jour depuis `Rub19/spotilite` (jamais depuis Spotifast), avec une signature propre à Spotilite. Il reste à créer le dépôt et à publier la première version.
 
 ## 2. Fait récemment
 

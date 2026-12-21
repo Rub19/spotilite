@@ -97,6 +97,20 @@ C:\sfbuild\debug\spotilite.exe --demo-page stats --demo-shot shot.png --demo-siz
 - Les fichiers mélangent CRLF et LF : garder les fins de ligne de chaque fichier.
 - Le dépôt distant `origin` est celui du projet d'origine : ne rien y pousser.
 
+## Publier une version (auto-update)
+
+L'app se met à jour depuis les versions publiées sur `Rub19/spotilite`, jamais depuis Spotifast (`CONFIG` dans `src/updates.rs`). Chaque version est signée : une copie installée refuse tout ce que la clé privée n'a pas signé.
+
+- La clé privée est dans `~/.spotilite-release/private-key.hex`, hors du dépôt. Ne jamais la commiter. Si elle est perdue, les copies installées ne pourront plus se mettre à jour.
+- Augmenter `version` dans `Cargo.toml`, commiter, pousser, puis lancer :
+
+```powershell
+python packaging/release.py --publish
+```
+
+- Sans `--publish`, le script prépare les fichiers dans `dist/` et ne publie rien.
+- Une copie ne se met à jour que si `spotilite-portable.txt` est à côté de l'exécutable (il est dans le zip).
+
 | Sujet | Fichiers |
 | --- | --- |
 | État et actions | `src/app.rs`, `src/model.rs` |

@@ -4534,3 +4534,39 @@ msgstr "Votre album n° 1"
 
 msgid "Playback"
 msgstr "Lecture"
+
+#: src/ui/friends.rs
+msgid "You"
+msgstr "Vous"
+
+#: src/ui/friends.rs
+msgid "Now"
+msgstr "Maintenant"
+
+#: src/ui/friends.rs
+msgid "Paused"
+msgstr "En pause"
+
+#. Translators: Minutes since a friend played a song, as short as can be. Keep {count}.
+#: src/ui/friends.rs
+#, rust-format
+msgid "{count}m"
+msgstr "{count} min"
+
+#. Translators: Hours since a friend played a song, as short as can be. Keep {count}.
+#: src/ui/friends.rs
+#, rust-format
+msgid "{count}h"
+msgstr "{count} h"
+
+#. Translators: Days since a friend played a song, as short as can be. Keep {count}.
+#: src/ui/friends.rs
+#, rust-format
+msgid "{count}d"
+msgstr "{count} j"
+
+#. Translators: Weeks since a friend played a song, as short as can be. Keep {count}.
+#: src/ui/friends.rs
+#, rust-format
+msgid "{count}w"
+msgstr "{count} sem."

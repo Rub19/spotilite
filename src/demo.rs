@@ -883,7 +883,7 @@ fn demo_friends() -> Vec<crate::session_reads::FriendActivity> {
         crate::session_reads::FriendActivity {
             user_uri: format!("spotify:user:{}", name.to_lowercase()),
             user_name: name.into(),
-            image_url: None,
+            image_url: Some(image(name.len() as u32 + 40)[0].url.clone()),
             timestamp_ms: now - minutes * 60_000,
             playing,
             track_uri: "spotify:track:4uLU6hMCjMI75M1A2tKUQC".into(),
@@ -891,7 +891,7 @@ fn demo_friends() -> Vec<crate::session_reads::FriendActivity> {
             artist_uri: Some("spotify:artist:0OdUWJ0sBjDrqHygGUXeCF".into()),
             artist_name: artist.into(),
             album_uri: Some("spotify:album:6akEvsycLGftJxYudPjmqK".into()),
-            cover_url: None,
+            cover_url: Some(image(minutes as u32 + 7)[0].url.clone()),
             context_uri: context.map(|(uri, _)| uri.to_string()),
             context_name: context.map(|(_, name)| name.to_string()),
         }
@@ -8609,6 +8609,42 @@ mod tests {
                 "{text:?}"
             );
         }
+        app.backend.shutdown();
+    }
+
+    /// The bubbles put whoever listens now first and play their song.
+    #[test]
+    fn a_click_on_a_friends_bubble_plays_their_song() {
+        let (ctx, mut app) = accessible_app("friend-bubbles");
+        let mut friends = demo_friends();
+        friends.rotate_left(1); // Ana, listening now, comes last.
+        friends[4].track_uri = "spotify:track:ana".into();
+        app.friends = Loadable::Loaded(friends);
+        let view = crate::ui::friends::side_panel;
+        view_frame(&ctx, &mut app, vec![], view);
+        let text = view_frame(&ctx, &mut app, vec![], view);
+        // Bubbles come before the list, so the first match is the bubble.
+        let at = |name: &str| text.iter().find(|(s, _)| s == name).unwrap().1.center();
+        assert!(at("Ana").x < at("Marek").x, "{text:?}");
+        assert!((at("Ana").y - at("Marek").y).abs() < 1.0, "one level row");
+        let pos = at("Ana") - egui::vec2(0.0, 40.0);
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        app.actions.clear();
+        view_frame(&ctx, &mut app, vec![egui::Event::PointerMoved(pos)], view);
+        view_frame(&ctx, &mut app, vec![button(true)], view);
+        view_frame(&ctx, &mut app, vec![button(false)], view);
+        assert!(
+            app.actions.iter().any(|action| matches!(
+                action,
+                Action::PlayUris { uris, .. } if uris == &["spotify:track:ana"]
+            )),
+            "no play action"
+        );
         app.backend.shutdown();
     }
 

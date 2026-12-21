@@ -33,7 +33,7 @@ use std::sync::Mutex;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Where the release files are.
-const DOWNLOADS: &str = "https://github.com/crmne/spotifast/releases/download";
+const DOWNLOADS: &str = "https://github.com/Rub19/spotilite/releases/download";
 
 type UpdaterCache = Mutex<Option<(crate::settings::ProxyConfig, Updater)>>;
 static UPDATER: UpdaterCache = Mutex::new(None);
@@ -52,9 +52,11 @@ pub const CONFIG: UpdateConfig = UpdateConfig {
     // next one.
     appimage: true,
     ..UpdateConfig::new(
-        "crmne/spotifast",
+        // Spotilite's own releases, never Spotifast's: those would replace
+        // this app with the one it was forked from.
+        "Rub19/spotilite",
         "Spotilite",
-        "spotifast",
+        "spotilite",
         env!("CARGO_PKG_VERSION"),
     )
 };
@@ -108,10 +110,6 @@ pub fn offer(release: &str, automatic: bool, newest_run: Option<&str>) -> Offer 
 /// helper took it and this process must quit now; it relaunches Spotilite
 /// with `arguments` once the new version is in place.
 pub fn install_kept(automatic: bool, newest_run: Option<&str>, arguments: Vec<String>) -> bool {
-    // Personal fork: no upstream self-update.
-    if true {
-        return false;
-    }
     let updater = Updater::new(CONFIG, NoNetwork);
     let prepared = match updater.kept() {
         Ok(Some(prepared)) => prepared,
@@ -467,6 +465,20 @@ mod tests {
     fn update_config_is_valid() {
         CONFIG.validate().unwrap();
         assert_eq!(CONFIG.current_version, env!("CARGO_PKG_VERSION"));
+        // The helper runs the new executable and expects this name back.
+        assert_eq!(CONFIG.slug, "spotilite");
+    }
+
+    /// Spotifast's releases must never replace Spotilite: neither its
+    /// repository nor its signing key is trusted.
+    #[test]
+    fn updates_never_come_from_spotifast() {
+        assert_eq!(CONFIG.repository, "Rub19/spotilite");
+        assert!(DOWNLOADS.starts_with("https://github.com/Rub19/spotilite/"));
+        assert_ne!(
+            CONFIG.publisher_key.map(str::trim),
+            Some("e44c87b1550484c687947bd927ae333ff431cc7adc6cc33533c628f82016b554")
+        );
     }
 
     #[test]
@@ -703,7 +715,7 @@ mod tests {
         assert_eq!(
             flatpak.download(),
             Some(
-                "https://github.com/crmne/spotifast/releases/download/v0.18.0/spotifast-v0.18.0-x86_64.flatpak"
+                "https://github.com/Rub19/spotilite/releases/download/v0.18.0/spotifast-v0.18.0-x86_64.flatpak"
             )
         );
         assert_eq!(
