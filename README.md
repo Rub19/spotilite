@@ -81,12 +81,12 @@ Ensuite, plus rien à télécharger à la main : Spotilite repère les nouvelles
 
 ## Données et vie privée
 
-- **Réglages et historique** : ils restent sur ton PC, dans `spotifast-data` à côté de l'exécutable (`%APPDATA%\spotifast` pour une copie sans `spotilite-portable.txt`).
+- **Réglages et historique** : ils restent sur ton PC, dans `%APPDATA%\paolino\spotifast` et `%LOCALAPPDATA%\paolino\spotifast` (les noms d'origine de Spotifast).
 - **Connexion** : elle se fait sur la page de Spotify et reste dans le coffre d'identifiants de Windows quand il est disponible. Spotilite ne voit jamais ton mot de passe.
 - **Statistiques** : elles sont calculées sur ton PC, à partir de ce que tu y écoutes.
 - **Export des réglages** : le mot de passe du proxy n'y figure jamais.
 
-> Ne partage pas le dossier `spotifast-data` : il contient ton historique et tes réglages.
+> Ne partage pas ces dossiers : ils contiennent ton historique et tes réglages.
 
 <br/>
 
