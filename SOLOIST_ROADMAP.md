@@ -14,7 +14,7 @@ Base technique :
 - API Web Spotify ;
 - paroles via Spotify et LRCLIB.
 
-Le nom affiché est **Spotilite**. « Soloist » désigne le lecteur officiel de Spotify que l'app peut piloter.
+Le nom affiché est **Spotilite** (choix confirmé). « Soloist » désigne le lecteur officiel de Spotify que l'app peut piloter.
 
 ## Règles du projet
 
@@ -92,7 +92,7 @@ Le nom affiché est **Spotilite**. « Soloist » désigne le lecteur officiel de
 - [x] **Historique local** des écoutes, fusionné avec l'historique Spotify.
 - [x] **Caches** : cache des pochettes et des réponses ; écran Stockage.
 - [x] **Fichiers locaux** : dossier de musique, avec les tags et les paroles intégrées.
-- [ ] **Statistiques** : temps d'écoute, top artistes et top titres, calculés depuis l'historique local.
+- [x] **Statistiques** : page dans la sidebar avec temps d'écoute, écoutes, artistes, graphique par jour ou par mois et tops artistes, titres et albums, sur 4 semaines, 12 mois ou depuis le début. Les données viennent d'un journal compact local (`plays.tsv`), lu seulement à l'ouverture de la page et effacé avec l'historique. Il est rempli au départ avec les 500 dernières écoutes de l'historique.
 - [ ] **Wrapped** : mensuel, annuel, période libre ; export en image.
 - [ ] **Paramètres** : export, import et réinitialisation.
 
@@ -108,15 +108,15 @@ Le nom affiché est **Spotilite**. « Soloist » désigne le lecteur officiel de
 - [x] **Paroles** : karaoké syllabe par syllabe, fond couleur pochette, ombre.
 - [x] **Thème** : la couleur de pochette est adoucie.
 - [x] **Minuteur de sommeil**, taille des paroles, karaoké en plein écran.
+- [x] **Page Statistiques.**
 - [x] **Barre du lecteur** : badge de qualité audio retiré ; le clic dans le vide ne change plus le visualiseur (le choix est dans Paramètres > Apparence).
 
 ## 3. Prochaines étapes (dans l'ordre)
 
-1. Page Statistiques à partir de l'historique local (l'historique doit être conservé assez longtemps).
-2. Wrapped mensuel et annuel.
-3. Export, import et réinitialisation des paramètres.
-4. Theme Studio (éditeur de thème avec aperçu).
-5. Mini-player sobre.
-6. Notification Windows au changement de titre.
-7. Raccourcis personnalisables.
-8. Crossfade dans le sink (après une mesure mémoire et CPU).
+1. Wrapped mensuel et annuel.
+2. Export, import et réinitialisation des paramètres.
+3. Theme Studio (éditeur de thème avec aperçu).
+4. Mini-player sobre.
+5. Notification Windows au changement de titre.
+6. Raccourcis personnalisables.
+7. Crossfade dans le sink (après une mesure mémoire et CPU).

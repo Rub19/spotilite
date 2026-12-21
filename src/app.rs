@@ -3910,7 +3910,7 @@ impl App {
                     self.refresh_queue(true);
                 }
             }
-            Page::Settings => {}
+            Page::Settings | Page::Stats => {}
         }
     }
 
@@ -6299,6 +6299,7 @@ impl App {
                 }
             }
             Page::Settings => self.refresh_autostart(),
+            Page::Stats => {}
         }
     }
 
@@ -13895,6 +13896,8 @@ impl App {
                 self.storage_usage.invalidate();
                 self.plays.clear();
                 self.plays.save(&self.files, &self.dirs.history_file());
+                // The statistics come from the same plays.
+                let _ = std::fs::remove_file(self.dirs.stats_file());
                 self.rebuild_recents();
                 self.toast(gettext(self.locale, "Play history cleared"));
             }
@@ -14710,8 +14713,10 @@ impl App {
             return;
         }
         listening.recorded = true;
-        self.plays
-            .record(crate::history::played_track(&now), jiff::Timestamp::now());
+        let track = crate::history::played_track(&now);
+        let at = jiff::Timestamp::now();
+        crate::stats::append(&self.dirs.stats_file(), &track, at, self.plays.plays());
+        self.plays.record(track, at);
         self.plays.save(&self.files, &self.dirs.history_file());
         self.rebuild_recents();
     }

@@ -157,6 +157,10 @@ impl AppDirs {
 
     /// What was played here, which Spotify never hears about and so
     /// cannot tell us later. See [`crate::history`].
+    pub fn stats_file(&self) -> PathBuf {
+        self.state.join("plays.tsv")
+    }
+
     pub fn history_file(&self) -> PathBuf {
         self.state.join("history.json")
     }

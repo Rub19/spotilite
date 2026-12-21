@@ -4409,3 +4409,42 @@ msgstr "Paroles plus grandes"
 
 msgid "Smaller lyrics"
 msgstr "Paroles plus petites"
+
+msgid "Statistics"
+msgstr "Statistiques"
+
+msgid "From the songs played on this computer. Nothing leaves it."
+msgstr "D’après les titres écoutés sur cet ordinateur. Rien n’en sort."
+
+msgid "Last 12 months"
+msgstr "12 derniers mois"
+
+msgid "All time"
+msgstr "Depuis le début"
+
+msgid "Listened"
+msgstr "Écouté"
+
+msgid "Plays per day"
+msgstr "Écoutes par jour"
+
+msgid "Plays per month"
+msgstr "Écoutes par mois"
+
+msgid "Top artists"
+msgstr "Artistes les plus écoutés"
+
+msgid "Top songs"
+msgstr "Titres les plus écoutés"
+
+msgid "Top albums"
+msgstr "Albums les plus écoutés"
+
+msgid "{count} plays"
+msgstr "{count} écoutes"
+
+msgid "No listening yet"
+msgstr "Pas encore d’écoute"
+
+msgid "A song counts once you have listened to 30 seconds of it here."
+msgstr "Un titre compte dès que vous en avez écouté 30 secondes ici."

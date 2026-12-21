@@ -978,6 +978,37 @@ fn play_here(app: &mut App) {
 }
 
 
+/// A year of made-up plays for the Statistics page, the same every time.
+#[cfg(feature = "demo")]
+fn demo_plays(path: &std::path::Path) {
+    const SONGS: [(&str, &str, &str, u32); 8] = [
+        ("Rosewood", "Bonobo", "Migration", 6),
+        ("Kerala", "Bonobo", "Migration", 4),
+        ("Under Pressure", "Queen, David Bowie", "Hot Space", 5),
+        ("Last Christmas", "Wham!", "Music from the Edge of Heaven", 3),
+        ("Midnight City", "M83", "Hurry Up, We're Dreaming", 4),
+        ("Teardrop", "Massive Attack", "Mezzanine", 2),
+        ("Nightcall", "Kavinsky", "OutRun", 3),
+        ("Intro", "The xx", "xx", 2),
+    ];
+    let now = jiff::Timestamp::now();
+    let mut text = String::new();
+    for day in (0..360u32).rev() {
+        for (index, (title, artists, album, weight)) in SONGS.iter().enumerate() {
+            if (day * 7 + index as u32 * 13) % (11 - weight) < 2 {
+                let at = now - jiff::SignedDuration::from_hours(i64::from(day) * 24 + index as i64);
+                text.push_str(&format!(
+                    "{at}\t200000\tspotify:track:demo{index}\t{title}\t{artists}\t{album}\n"
+                ));
+            }
+        }
+    }
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(path, text);
+}
+
 /// A Client ID of the right shape that Spotify never issued.
 #[cfg(feature = "demo")]
 const DEMO_CLIENT_ID: &str = "0123456789abcdef0123456789abcdef";
@@ -1115,6 +1146,9 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
             app.local_ready = true;
             app.open(Page::Album(id));
         }
+    }
+    if page == Some("stats") {
+        demo_plays(&app.dirs.stats_file());
     }
     if let Some(page) = page.and_then(Page::decode) {
         app.open(page);
