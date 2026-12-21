@@ -22,7 +22,7 @@ Chaque étape terminée est ajoutée ici avec les fichiers touchés, les choix t
 |---|---|---|---|
 | 1 | **Paroles** : décalage (±0,25 s / reset), copie, lecture libre | Fait | `src/ui/lyrics.rs`, `src/settings.rs`, `assets/i18n/*.po(t)` — vérifié par tests + capture `shot-lyrics.png` |
 | 2 | **Lecture** : répétition A-B, vitesse de lecture (podcasts/titres), pause au débranchement casque, fondu (crossfade librespot avec mesure RAM) | Fait | `src/sink.rs`, `src/player.rs`, `src/backend.rs`, `src/app.rs`, `src/model.rs`, `src/settings.rs`, `src/ui/player_bar.rs`, `src/ui/settings.rs`, `assets/i18n/*.po(t)` — `1592 passed; 0 failed; 6 ignored` |
-| 3 | **Playlists** : export en fichier, détection des doublons, bouton « aller au titre en cours » | À faire | |
+| 3 | **Playlists** : export en fichier, détection des doublons, bouton « aller au titre en cours » | Fait | `src/playlist_tools.rs`, `src/ui/collection.rs`, `src/ui/dialogs.rs`, `src/backend.rs`, `src/app.rs`, `src/model.rs` — `1595 passed; 0 failed; 6 ignored` |
 | 4 | **Réglages & Thèmes & Audio** : export/import/reset réglages, supprimer un thème, boosts Bass/Treble/Vocal en un clic | À faire | |
 | 5 | **Raccourcis** : personnalisables dans l'app + globaux Windows (fonctionnels même en jeu) | À faire | |
 | 6 | **Windows** : notification au changement de titre (optionnelle), playlists récentes au clic droit sur l'icône zone de notif | À faire | *(Discord ignoré)* |
@@ -45,3 +45,9 @@ Chaque étape terminée est ajoutée ici avec les fichiers touchés, les choix t
 - Pause automatique au débranchement casque (`pause_on_device_disconnect`, hook `DisconnectHook` / `EngineEvent::DeviceDisconnected` / toast dans `src/app.rs`).
 - Crossfade natif `librespot` (`crossfade_secs` 0/2/5/8/12 s, mixage double sink dans `src/sink.rs`).
 - Vérifié par `cargo test --lib --features demo` : `1592 passed; 0 failed; 6 ignored`.
+
+### 2026-12-21 — Lot 3 : Playlists (export, doublons, aller au titre en cours)
+- Export de playlist (`M3U8`, `CSV`, `TXT`, `JSON`) via boîte de dialogue native dans `src/playlist_tools.rs` et `src/backend.rs`.
+- Détection des doublons exacts (même URI) et similaires (titre + artiste + durée proche), avec suppression sécurisée des copies en trop dans `src/ui/dialogs.rs` + `src/app.rs`.
+- Bouton « Aller au titre en cours » dans `src/ui/collection.rs` réutilisant `linked_song` + `scroll_to`.
+- Vérifié par `cargo test --lib --features demo` : `1595 passed; 0 failed; 6 ignored`.

@@ -1131,6 +1131,7 @@ pub enum Dialog {
         position: Option<u32>,
         duplicate_uris: Vec<String>,
     },
+    PlaylistDuplicates(crate::playlist_tools::DuplicateReport),
     Shortcuts,
     /// The signed-in account is not Premium, so nothing will play.
     PremiumNeeded,
@@ -1423,6 +1424,13 @@ pub enum Action {
     SaveTheme,
     ImportTheme,
     ExportTheme,
+    ExportPlaylist(String),
+    FindPlaylistDuplicates(String),
+    RemovePlaylistExactDuplicates {
+        playlist_id: String,
+        rows: Vec<crate::session_reads::RemovedRow>,
+    },
+    JumpToCurrentTrack(Page),
     SetCustomTheme(String),
     /// Follow system shows this palette file (or Spotilite's own with
     /// `None`) while the system is in this appearance.

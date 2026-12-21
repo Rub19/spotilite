@@ -432,6 +432,25 @@ pub fn actions_row(
             {
                 app.actions.push(Action::SetShuffle(!shuffle));
             }
+            if context_here
+                && app.now_playing().is_some()
+                && matches!(
+                    app.page(),
+                    Page::Playlist(_) | Page::Album(_) | Page::LikedSongs
+                )
+                && theme::icon_button(
+                    ui,
+                    Icon::AudioLines,
+                    26.0,
+                    palette.secondary,
+                    palette.text,
+                    &gettext(locale, "Go to playing track"),
+                )
+                .clicked()
+            {
+                app.actions
+                    .push(Action::JumpToCurrentTrack(app.page().clone()));
+            }
         }
         if let Some((uri, saved)) = &actions.saved {
             // A saved button stays green under the pointer, like shuffle.
@@ -497,6 +516,35 @@ pub fn actions_row(
                         actions.name,
                         actions.owned_playlist.as_ref(),
                     );
+                }
+                if let Some(id) = uri
+                    .strip_prefix("spotify:playlist:")
+                    .filter(|_| actions.save_radio.is_none())
+                {
+                    let has_tracks = app
+                        .playlist_pages
+                        .get(id)
+                        .is_some_and(|page| !page.items.items.is_empty());
+                    widgets::menu_separator(ui, &palette);
+                    if widgets::menu_item_enabled(
+                        ui,
+                        &palette,
+                        Some(Icon::ExternalLink),
+                        &gettext(locale, "Export playlist…"),
+                        has_tracks,
+                    ) {
+                        app.actions.push(Action::ExportPlaylist(id.to_string()));
+                    }
+                    if widgets::menu_item_enabled(
+                        ui,
+                        &palette,
+                        Some(Icon::Search),
+                        &gettext(locale, "Find duplicates"),
+                        has_tracks,
+                    ) {
+                        app.actions
+                            .push(Action::FindPlaylistDuplicates(id.to_string()));
+                    }
                 }
                 if let Some((page, loading)) = &actions.reload {
                     widgets::menu_separator(ui, &palette);

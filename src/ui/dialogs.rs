@@ -153,6 +153,112 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         }
                     });
                 }
+                Dialog::PlaylistDuplicates(report) => {
+                    theme::text(
+                        ui,
+                        gettext(locale, "Duplicates in playlist"),
+                        theme::bold(20.0),
+                        palette.text,
+                    );
+                    ui.add_space(6.0);
+                    let summary = gettext(
+                        locale,
+                        "Found {exact} exact and {similar} possible duplicates in “{name}” ({count} loaded tracks).",
+                    )
+                    .replace("{exact}", &report.exact_count.to_string())
+                    .replace("{similar}", &report.similar_count.to_string())
+                    .replace("{name}", &report.playlist_name)
+                    .replace("{count}", &report.scanned_count.to_string());
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(summary)
+                                .font(theme::regular(13.0))
+                                .color(palette.secondary),
+                        )
+                        .wrap(),
+                    );
+                    if !report.complete {
+                        ui.add_space(4.0);
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(gettext(
+                                    locale,
+                                    "Scroll the playlist first to scan tracks that are not loaded yet.",
+                                ))
+                                .font(theme::regular(12.0))
+                                .color(palette.secondary),
+                            )
+                            .wrap(),
+                        );
+                    }
+                    ui.add_space(12.0);
+                    egui::ScrollArea::vertical()
+                        .max_height(240.0)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            for group in &report.groups {
+                                let kind_label = match group.kind {
+                                    crate::playlist_tools::DuplicateKind::Exact => {
+                                        gettext(locale, "Exact")
+                                    }
+                                    crate::playlist_tools::DuplicateKind::Similar => {
+                                        gettext(locale, "Similar")
+                                    }
+                                };
+                                let positions: Vec<String> =
+                                    group.positions.iter().map(|p| format!("#{p}")).collect();
+                                ui.horizontal(|ui| {
+                                    ui.vertical(|ui| {
+                                        ui.set_max_width(310.0);
+                                        theme::text(
+                                            ui,
+                                            &group.title,
+                                            theme::medium(13.0),
+                                            palette.text,
+                                        );
+                                        let sub = if group.artists.is_empty() {
+                                            positions.join(", ")
+                                        } else {
+                                            format!("{} · {}", group.artists, positions.join(", "))
+                                        };
+                                        theme::text(
+                                            ui,
+                                            sub,
+                                            theme::regular(12.0),
+                                            palette.secondary,
+                                        );
+                                    });
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        theme::text(
+                                            ui,
+                                            kind_label,
+                                            theme::medium(11.0),
+                                            palette.accent,
+                                        );
+                                    });
+                                });
+                                ui.add_space(8.0);
+                            }
+                        });
+                    ui.add_space(16.0);
+                    buttons(ui, |ui| {
+                        if report.editable && !report.exact_removals.is_empty() {
+                            let label = gettext(locale, "Remove {count} exact copies")
+                                .replace("{count}", &report.exact_removals.len().to_string());
+                            if theme::pill_button(ui, &palette, &label, true).clicked() {
+                                app.actions.push(Action::RemovePlaylistExactDuplicates {
+                                    playlist_id: report.playlist_id.clone(),
+                                    rows: report.exact_removals.clone(),
+                                });
+                            }
+                        }
+                        if theme::pill_button(ui, &palette, &gettext(locale, "Close"), false)
+                            .clicked()
+                        {
+                            app.actions.push(Action::CloseDialog);
+                        }
+                    });
+                }
                 Dialog::Shortcuts => {
                     theme::text(ui, gettext(locale, "Keyboard shortcuts"), theme::bold(20.0), palette.text);
                     ui.add_space(12.0);

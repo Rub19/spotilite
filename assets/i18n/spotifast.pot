@@ -4250,3 +4250,63 @@ msgstr ""
 #: src/ui/settings.rs
 msgid "Speed up podcasts or slow down songs without changing pitch."
 msgstr ""
+
+#: src/ui/collection.rs
+msgid "Go to playing track"
+msgstr ""
+
+#: src/ui/collection.rs
+msgid "Export playlist…"
+msgstr ""
+
+#: src/ui/collection.rs
+msgid "Find duplicates"
+msgstr ""
+
+#: src/app.rs
+msgid "Export playlist"
+msgstr ""
+
+#: src/app.rs
+msgid "No tracks loaded to export"
+msgstr ""
+
+#: src/app.rs
+msgid "Exported {count} tracks to {file}"
+msgstr ""
+
+#: src/app.rs
+msgid "Couldn't export the playlist: {error}"
+msgstr ""
+
+#: src/app.rs
+msgid "No duplicates found in {count} loaded tracks"
+msgstr ""
+
+#: src/app.rs
+msgid "Removed {count} duplicate copies"
+msgstr ""
+
+#: src/ui/dialogs.rs
+msgid "Duplicates in playlist"
+msgstr ""
+
+#: src/ui/dialogs.rs
+msgid "Found {exact} exact and {similar} possible duplicates in “{name}” ({count} loaded tracks)."
+msgstr ""
+
+#: src/ui/dialogs.rs
+msgid "Scroll the playlist first to scan tracks that are not loaded yet."
+msgstr ""
+
+#: src/ui/dialogs.rs
+msgid "Exact"
+msgstr ""
+
+#: src/ui/dialogs.rs
+msgid "Similar"
+msgstr ""
+
+#: src/ui/dialogs.rs
+msgid "Remove {count} exact copies"
+msgstr ""

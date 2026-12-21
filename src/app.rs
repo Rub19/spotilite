@@ -3112,6 +3112,25 @@ impl App {
                     gettext(self.locale, "Couldn't save the theme: {error}")
                         .replace("{error}", &error),
                 ),
+                Event::PlaylistExported {
+                    count,
+                    result: Ok(path),
+                } => self.toast(
+                    // Translators: {file} is a file name and {count} is the track count.
+                    gettext(self.locale, "Exported {count} tracks to {file}")
+                        .replace("{count}", &count.to_string())
+                        .replace(
+                            "{file}",
+                            &path.file_name().unwrap_or_default().to_string_lossy(),
+                        ),
+                ),
+                Event::PlaylistExported {
+                    result: Err(error), ..
+                } => self.toast_error(
+                    // Translators: {error} describes a filesystem error.
+                    gettext(self.locale, "Couldn't export the playlist: {error}")
+                        .replace("{error}", &error),
+                ),
                 Event::LocalFilesFolderChosen(Some(folder)) => {
                     self.set_local_files_folder(Some(folder));
                 }
@@ -13899,6 +13918,76 @@ impl App {
                         &studio.filename(),
                         crate::studio::to_file(&studio.draft),
                     );
+                }
+            }
+            Action::ExportPlaylist(id) => {
+                if let Some(page) = self.playlist_pages.get(&id) {
+                    let name = page
+                        .playlist
+                        .get()
+                        .map(|playlist| playlist.name.clone())
+                        .unwrap_or_else(|| gettext(self.locale, "Playlist").into_owned());
+                    let rows = crate::playlist_tools::export_rows_from_playlist_items(
+                        &page.items.items,
+                        page.items.base_offset,
+                    );
+                    if rows.is_empty() {
+                        self.toast(gettext(self.locale, "No tracks loaded to export"));
+                    } else {
+                        let filename = format!(
+                            "{}.m3u8",
+                            crate::playlist_tools::sanitize_export_filename(&name)
+                        );
+                        self.backend.export_playlist(
+                            &gettext(self.locale, "Export playlist"),
+                            &filename,
+                            name,
+                            rows,
+                        );
+                    }
+                }
+            }
+            Action::FindPlaylistDuplicates(id) => {
+                if let Some(page) = self.playlist_pages.get(&id) {
+                    let (name, editable) = match page.playlist.get() {
+                        Some(playlist) => (playlist.name.clone(), self.can_edit_playlist(playlist)),
+                        None => (gettext(self.locale, "Playlist").into_owned(), false),
+                    };
+                    let report = crate::playlist_tools::find_duplicates(
+                        id,
+                        name,
+                        editable,
+                        &page.items.items,
+                        page.items.base_offset,
+                        page.items.is_complete(),
+                    );
+                    if report.groups.is_empty() {
+                        self.toast(
+                            // Translators: {count} is the number of scanned tracks.
+                            gettext(self.locale, "No duplicates found in {count} loaded tracks")
+                                .replace("{count}", &report.scanned_count.to_string()),
+                        );
+                    } else {
+                        self.dialog = Some(Dialog::PlaylistDuplicates(report));
+                    }
+                }
+            }
+            Action::RemovePlaylistExactDuplicates { playlist_id, rows } => {
+                self.dialog = None;
+                let count = rows.len();
+                if count > 0 {
+                    self.remove_playlist_rows(playlist_id, rows);
+                    self.toast(
+                        // Translators: {count} is the number of duplicate entries removed.
+                        gettext(self.locale, "Removed {count} duplicate copies")
+                            .replace("{count}", &count.to_string()),
+                    );
+                }
+            }
+            Action::JumpToCurrentTrack(page) => {
+                if let Some(now) = self.now_playing() {
+                    let uri = now.uri.clone();
+                    self.linked_song = Some((page, [uri.clone(), uri]));
                 }
             }
             Action::OpenThemesFolder => {

@@ -4655,3 +4655,63 @@ msgstr "Fondre la fin d'un titre dans le début du suivant (lecteur intégré un
 #: src/ui/settings.rs
 msgid "Speed up podcasts or slow down songs without changing pitch."
 msgstr "Accélérer les podcasts ou ralentir un titre sans changer la hauteur."
+
+#: src/ui/collection.rs
+msgid "Go to playing track"
+msgstr "Aller au titre en cours"
+
+#: src/ui/collection.rs
+msgid "Export playlist…"
+msgstr "Exporter la playlist…"
+
+#: src/ui/collection.rs
+msgid "Find duplicates"
+msgstr "Rechercher les doublons"
+
+#: src/app.rs
+msgid "Export playlist"
+msgstr "Exporter la playlist"
+
+#: src/app.rs
+msgid "No tracks loaded to export"
+msgstr "Aucun titre chargé à exporter"
+
+#: src/app.rs
+msgid "Exported {count} tracks to {file}"
+msgstr "{count} titres exportés vers {file}"
+
+#: src/app.rs
+msgid "Couldn't export the playlist: {error}"
+msgstr "Impossible d'exporter la playlist : {error}"
+
+#: src/app.rs
+msgid "No duplicates found in {count} loaded tracks"
+msgstr "Aucun doublon trouvé parmi les {count} titres chargés"
+
+#: src/app.rs
+msgid "Removed {count} duplicate copies"
+msgstr "{count} doublons supprimés"
+
+#: src/ui/dialogs.rs
+msgid "Duplicates in playlist"
+msgstr "Doublons dans la playlist"
+
+#: src/ui/dialogs.rs
+msgid "Found {exact} exact and {similar} possible duplicates in “{name}” ({count} loaded tracks)."
+msgstr "{exact} doublons exacts et {similar} doublons probables trouvés dans « {name} » ({count} titres chargés)."
+
+#: src/ui/dialogs.rs
+msgid "Scroll the playlist first to scan tracks that are not loaded yet."
+msgstr "Faites défiler la playlist pour analyser les titres pas encore chargés."
+
+#: src/ui/dialogs.rs
+msgid "Exact"
+msgstr "Exact"
+
+#: src/ui/dialogs.rs
+msgid "Similar"
+msgstr "Similaire"
+
+#: src/ui/dialogs.rs
+msgid "Remove {count} exact copies"
+msgstr "Supprimer {count} doublons exacts"

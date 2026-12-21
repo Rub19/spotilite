@@ -769,6 +769,12 @@ pub enum Command {
         selected: PickedFile,
         contents: String,
     },
+    /// Write a playlist track list where a file dialog says.
+    ExportPlaylist {
+        selected: PickedFile,
+        playlist_name: String,
+        rows: Vec<crate::playlist_tools::PlaylistExportRow>,
+    },
     /// Read or change the login registration, off the UI thread: it reads
     /// and writes a file, the registry or D-Bus, and the Flatpak portal may
     /// ask the person first.
@@ -1052,6 +1058,10 @@ pub enum Event {
     /// A picked theme file's name and colours.
     ThemeImported(Result<(String, crate::theme::Palette), String>),
     ThemeExported(Result<std::path::PathBuf, String>),
+    PlaylistExported {
+        count: usize,
+        result: Result<std::path::PathBuf, String>,
+    },
     Soloist(crate::soloist::Update),
     AudioCacheCleared(Result<crate::storage::AudioCleared, crate::storage::ClearAudioError>),
     /// The folder picked in the local files dialog; `None` when cancelled.
@@ -1512,6 +1522,31 @@ impl Backend {
         self.send(Command::ExportTheme {
             selected: Box::pin(selected),
             contents,
+        });
+    }
+
+    pub fn export_playlist(
+        &self,
+        title: &str,
+        filename: &str,
+        playlist_name: String,
+        rows: Vec<crate::playlist_tools::PlaylistExportRow>,
+    ) {
+        if self.offline {
+            return;
+        }
+        let selected = rfd::AsyncFileDialog::new()
+            .set_title(title)
+            .set_file_name(filename)
+            .add_filter("M3U8", &["m3u8"])
+            .add_filter("CSV", &["csv"])
+            .add_filter("Text", &["txt"])
+            .add_filter("JSON", &["json"])
+            .save_file();
+        self.send(Command::ExportPlaylist {
+            selected: Box::pin(selected),
+            playlist_name,
+            rows,
         });
     }
 
@@ -2460,6 +2495,31 @@ impl Worker {
                             .map(|()| path)
                             .map_err(|error| error.to_string());
                         let _ = events.send(Event::ThemeExported(result));
+                        waker.wake();
+                    });
+                }
+                Command::ExportPlaylist {
+                    selected,
+                    playlist_name,
+                    rows,
+                } => {
+                    let events = self.events.clone();
+                    let waker = self.waker.clone();
+                    tokio::spawn(async move {
+                        let Some(file) = selected.await else { return };
+                        let path = file.path().to_path_buf();
+                        let count = rows.len();
+                        let format = crate::playlist_tools::PlaylistExportFormat::from_path(&path);
+                        let contents = crate::playlist_tools::format_playlist_export(
+                            &playlist_name,
+                            &rows,
+                            format,
+                        );
+                        let result = tokio::fs::write(&path, contents)
+                            .await
+                            .map(|()| path)
+                            .map_err(|error| error.to_string());
+                        let _ = events.send(Event::PlaylistExported { count, result });
                         waker.wake();
                     });
                 }
