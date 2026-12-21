@@ -1684,6 +1684,12 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
             "settings-appearance" => app.settings_tab = crate::ui::settings::Tab::Appearance,
             "settings-equalizer" => app.settings_tab = crate::ui::settings::Tab::Equalizer,
             "mini" => app.mini_player = true,
+            // The Search page while Spotify makes the app wait.
+            "search-waiting" => {
+                app.search.local = app.local_matches("bonobo");
+                app.search.results = Loadable::Loading;
+                app.search.catalogue_pending = true;
+            }
             "shortcuts" => app.dialog = Some(Dialog::Shortcuts),
             "premium" => app.dialog = Some(Dialog::PremiumNeeded),
             "edit" => {

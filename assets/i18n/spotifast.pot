@@ -4558,3 +4558,7 @@ msgstr ""
 #: src/ui/stats.rs
 msgid "Later"
 msgstr ""
+
+#: src/ui/search.rs
+msgid "From your library and recent plays"
+msgstr ""

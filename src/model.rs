@@ -841,6 +841,12 @@ pub struct SearchState {
     pub results: Loadable<SearchResults>,
     pub results_serial: u64,
     pub playlists: Option<(u64, crate::api::models::Page<Playlist>)>,
+    /// What this computer already knows that matches, shown until Spotify
+    /// answers.
+    pub local: SearchResults,
+    /// Whole answers of the last few minutes, newest first, so asking again
+    /// costs no request.
+    pub recent: Vec<(String, Instant, SearchResults)>,
     pub catalogue_pending: bool,
     pub playlists_pending: bool,
     /// The kind and offset of a further page of results being loaded.

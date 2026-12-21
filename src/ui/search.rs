@@ -38,6 +38,29 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     if let Some(error) = app.search.error.clone() {
         widgets::error_row(ui, app, &error, None);
     }
+    // Until Spotify's songs arrive, or when they never do, what this computer
+    // knows is shown at once.
+    let unanswered = app.search.catalogue_pending || matches!(app.search.results, Loadable::Failed(_));
+    if unanswered && !app.search.local.is_empty() {
+        let mut local = app.search.local.clone();
+        if let Some(playlists) = app
+            .search
+            .results
+            .get()
+            .and_then(|results| results.playlists.clone())
+        {
+            local.playlists = Some(playlists);
+        }
+        theme::text(
+            ui,
+            gettext(app.locale, "From your library and recent plays"),
+            theme::regular(13.0),
+            palette.secondary,
+        );
+        ui.add_space(8.0);
+        filtered(app, ui, &local);
+        return;
+    }
     let results = match &app.search.results {
         Loadable::Loaded(results) => results.clone(),
         Loadable::Loading | Loadable::NotLoaded => {
@@ -69,15 +92,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         );
         return;
     }
-    match app.search.filter {
-        SearchFilter::All => all(app, ui, &results),
-        SearchFilter::Songs => songs(app, ui, &results, usize::MAX),
-        SearchFilter::Artists => artists_grid(app, ui, &results),
-        SearchFilter::Albums => albums_grid(app, ui, &results),
-        SearchFilter::Playlists => playlists_grid(app, ui, &results),
-        SearchFilter::Podcasts => shows_grid(app, ui, &results),
-        SearchFilter::Episodes => episodes(app, ui, &results, usize::MAX),
-    }
+    filtered(app, ui, &results);
     if app.search.filter != SearchFilter::All {
         // Spotify answers a personal app ten of each kind at a time; a page
         // filtered to one kind continues as it scrolls, as library lists do.
@@ -86,6 +101,19 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         }
         let can_load = app.can_load_more_search().is_some();
         widgets::load_more_when_near_end(ui, app, Page::Search, can_load);
+    }
+}
+
+/// The results of the kind the page is filtered to.
+fn filtered(app: &mut App, ui: &mut egui::Ui, results: &SearchResults) {
+    match app.search.filter {
+        SearchFilter::All => all(app, ui, results),
+        SearchFilter::Songs => songs(app, ui, results, usize::MAX),
+        SearchFilter::Artists => artists_grid(app, ui, results),
+        SearchFilter::Albums => albums_grid(app, ui, results),
+        SearchFilter::Playlists => playlists_grid(app, ui, results),
+        SearchFilter::Podcasts => shows_grid(app, ui, results),
+        SearchFilter::Episodes => episodes(app, ui, results, usize::MAX),
     }
 }
 

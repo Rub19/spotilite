@@ -4963,3 +4963,7 @@ msgstr "Plus ancien"
 #: src/ui/stats.rs
 msgid "Later"
 msgstr "Plus récent"
+
+#: src/ui/search.rs
+msgid "From your library and recent plays"
+msgstr "Dans votre bibliothèque et vos écoutes récentes"

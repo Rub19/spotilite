@@ -46,6 +46,9 @@ const REMOTE_FRESH: Duration = Duration::from_secs(60);
 const FRIENDS_POLL: Duration = Duration::from_secs(15);
 const DEVICES_FRESH: Duration = Duration::from_secs(12);
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(280);
+/// How many whole search answers are kept, and for how long.
+const RECENT_ANSWERS: usize = 20;
+const RECENT_ANSWER_FRESH: Duration = Duration::from_secs(600);
 /// Spotify's search answers offsets up to 1000 and no further.
 const MAX_SEARCH_OFFSET: u32 = 1000;
 /// How long a suspend or the end of the session waits for pending file
@@ -4128,6 +4131,7 @@ impl App {
             ..Library::default()
         };
         self.liked_songs = crate::liked::LikedSongs::default();
+        self.search.recent.clear();
         self.liked_recheck_at = None;
         // Friends belong to the signed-out account; an answer still on its
         // way is dropped.
@@ -7952,6 +7956,24 @@ impl App {
         self.search.catalogue_pending = !query.is_empty();
         self.search.playlists_pending = false;
         self.search.more = None;
+        self.search.local = self.local_matches(&query);
+        let key = query.to_lowercase();
+        if let Some((_, _, answer)) = self
+            .search
+            .recent
+            .iter()
+            .find(|(kept, at, _)| *kept == key && at.elapsed() < RECENT_ANSWER_FRESH)
+        {
+            self.search.results = Loadable::Loaded(answer.clone());
+            self.search.results_serial = self.search.serial;
+            self.search.catalogue_pending = false;
+            // An empty search cancels the one still waiting on Spotify.
+            self.backend.api(ApiRequest::Search {
+                query: String::new(),
+                serial: self.search.serial,
+            });
+            return;
+        }
         // Results and their query change together. In particular, a failed
         // new query must never inherit the previous query's songs.
         self.search.results = if query.is_empty() {
@@ -7964,6 +7986,100 @@ impl App {
             query,
             serial: self.search.serial,
         });
+    }
+
+    /// Songs, artists, albums, playlists and podcasts already in memory whose
+    /// name or artists hold every word of `query`.
+    pub(crate) fn local_matches(&self, query: &str) -> crate::api::models::SearchResults {
+        use crate::api::models::Page as Matches;
+        let query = query.to_lowercase();
+        let words: Vec<&str> = query.split_whitespace().collect();
+        if words.is_empty() {
+            return Default::default();
+        }
+        let holds = |text: String| {
+            let text = text.to_lowercase();
+            words.iter().all(|word| text.contains(word))
+        };
+        fn page<T>(items: impl Iterator<Item = T>) -> Option<Matches<T>> {
+            Some(Matches::whole(items.take(20).collect()))
+        }
+        let mut seen = std::collections::HashSet::new();
+        crate::api::models::SearchResults {
+            tracks: page(
+                self.plays
+                    .plays()
+                    .iter()
+                    .map(|play| &play.track)
+                    .chain(self.library.liked.items.iter().map(|saved| &saved.track))
+                    .filter(|track| holds(format!("{} {}", track.name, track.artist_names())))
+                    .filter(|track| seen.insert(track.uri.clone()))
+                    .cloned(),
+            ),
+            artists: page(
+                self.library
+                    .artists
+                    .items
+                    .iter()
+                    .filter(|artist| holds(artist.name.clone()))
+                    .cloned(),
+            ),
+            albums: page(
+                self.library
+                    .albums
+                    .items
+                    .iter()
+                    .map(|saved| &saved.album)
+                    .filter(|album| {
+                        holds(format!(
+                            "{} {}",
+                            album.name,
+                            crate::api::models::join_names(
+                                album.artists.iter().map(|artist| artist.name.as_str())
+                            )
+                        ))
+                    })
+                    .cloned(),
+            ),
+            playlists: page(
+                self.library
+                    .playlists
+                    .get()
+                    .into_iter()
+                    .flatten()
+                    .filter(|playlist| holds(playlist.name.clone()))
+                    .cloned(),
+            ),
+            shows: page(
+                self.library
+                    .shows
+                    .items
+                    .iter()
+                    .map(|saved| &saved.show)
+                    .filter(|show| holds(show.name.clone()))
+                    .cloned(),
+            ),
+            episodes: None,
+        }
+    }
+
+    /// Keeps the current answer once both halves arrived without an error.
+    fn keep_answer(&mut self) {
+        let search = &mut self.search;
+        if search.catalogue_pending
+            || search.playlists_pending
+            || search.error.is_some()
+            || search.results_serial != search.serial
+        {
+            return;
+        }
+        let Some(results) = search.results.get().cloned() else {
+            return;
+        };
+        let key = search.committed.to_lowercase();
+        search.recent.retain(|(kept, _, _)| *kept != key);
+        search.recent.insert(0, (key, Instant::now(), results));
+        search.recent.truncate(RECENT_ANSWERS);
     }
 
     /// A search the debounce started while the user may still be typing.
@@ -9766,6 +9882,7 @@ impl App {
                     Ok(page) => {
                         self.search.playlists = Some((serial, page));
                         self.show_search_playlists();
+                        self.keep_answer();
                         self.remember_search(&query);
                     }
                     Err(error) => self.search_failed(&gettext(self.locale, "Playlists"), error),
@@ -9828,6 +9945,7 @@ impl App {
                         self.search.results = Loadable::Loaded(results);
                         self.search.results_serial = serial;
                         self.show_search_playlists();
+                        self.keep_answer();
                     }
                     Err(error) => self.search_failed(&gettext(self.locale, "Search"), error),
                 }
@@ -23587,6 +23705,40 @@ mod tests {
             assert_eq!(shown.tracks.as_ref().unwrap().items.len(), 1);
             assert_eq!(shown.playlists.as_ref().unwrap().items[0].id, "p");
         }
+    }
+
+    #[test]
+    fn a_search_shows_what_is_known_here_and_asks_spotify_once() {
+        let mut app = test_app("search-local");
+        let playlist = |name: &str| Playlist {
+            id: name.into(),
+            name: name.into(),
+            ..Playlist::default()
+        };
+        app.library.playlists =
+            Loadable::Loaded(vec![playlist("Last summer"), playlist("Focus")]);
+        let serial = searching(&mut app, "last");
+        assert!(app.search.results.get().is_none(), "Spotify has not answered");
+        let local = app.search.local.playlists.as_ref().unwrap();
+        assert_eq!(local.items.len(), 1);
+        assert_eq!(local.items[0].id, "Last summer");
+
+        app.handle_api(ApiResponse::Search {
+            query: "last".into(),
+            serial,
+            result: Ok(catalogue_answer()),
+        });
+        assert!(app.search.recent.is_empty(), "only half of the answer");
+        app.handle_api(ApiResponse::SearchPlaylists {
+            query: "last".into(),
+            serial,
+            result: Ok(search_page("p")),
+        });
+        searching(&mut app, "other");
+        app.run_search("Last".into());
+        let shown = app.search.results.get().expect("kept from before");
+        assert_eq!(shown.playlists.as_ref().unwrap().items[0].id, "p");
+        assert!(!app.search.catalogue_pending && !app.search.playlists_pending);
     }
 
     /// Spotify answers a personal app at most ten of each kind, and leaves a
