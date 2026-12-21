@@ -1,219 +1,135 @@
-<p align="center">
-  <img src="docs/assets/images/logo.svg" alt="Spotilite logo" width="88" height="88">
-</p>
+<!-- ░░ HEADER ░░ -->
+<div align="center">
+  <img src="https://capsule-render.vercel.app/api?type=waving&color=0:0d1117,50:1ED760,100:0d1117&height=110&section=header" width="100%" />
 
-<h1 align="center">Spotilite</h1>
+  <h1>Spotilite</h1>
+  <p><strong>Client Spotify natif pour Windows, léger et rapide, écrit en Rust</strong></p>
 
-<p align="center"><strong>Spotify, native and fast.</strong><br>A lightweight music app for Linux, macOS, and Windows.</p>
+  <img src="https://readme-typing-svg.demolab.com?font=JetBrains+Mono&size=14&pause=1400&color=1ED760&center=true&vCenter=true&width=480&lines=Natif+en+Rust%2C+sans+navigateur+embarque;Paroles+%7C+Egaliseur+%7C+Mini-lecteur+%7C+Wrapped;Raccourcis+globaux%2C+meme+en+jeu" alt="Spotilite" />
 
-<p align="center">
-  <a href="https://spotifast.rocks/download/"><strong>Download</strong></a> ·
-  <a href="https://spotifast.rocks/getting-started/">Getting started</a> ·
-  <a href="https://spotifast.rocks/using-spotifast/">User guide</a> ·
-  <a href="CONTRIBUTING.md">Contribute</a>
-</p>
+  <br/><br/>
 
-<p align="center">
-  <a href="Cargo.toml"><img src="https://img.shields.io/badge/Built_with-Rust-1ed760" alt="Built with Rust"></a>
-  <a href="https://spotifast.rocks/download/"><img src="https://img.shields.io/badge/Linux_%C2%B7_macOS_%C2%B7_Windows-24292f" alt="Linux, macOS, and Windows"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-1ed760" alt="MIT license"></a>
-</p>
+  <p>
+    <a href="https://github.com/Rub19/spotilite/releases">
+      <img src="https://img.shields.io/badge/Releases-Télécharger-0d1117?style=for-the-badge&logo=github&logoColor=1ED760&labelColor=161b22" alt="Releases" />
+    </a>
+    <img src="https://img.shields.io/badge/Windows-10%20%2F%2011-0d1117?style=for-the-badge&logo=windows&logoColor=1ED760&labelColor=161b22" alt="Windows" />
+    <img src="https://img.shields.io/badge/Rust-egui%20%2B%20librespot-0d1117?style=for-the-badge&logo=rust&logoColor=1ED760&labelColor=161b22" alt="Rust" />
+    <img src="https://img.shields.io/badge/Licence-MIT-0d1117?style=for-the-badge&logo=opensourceinitiative&logoColor=1ED760&labelColor=161b22" alt="Licence MIT" />
+  </p>
 
-Spotilite is a Spotify client written in Rust with
-[egui](https://www.egui.rs) and [fastframe](https://fastframe.dev), the
-framework behind a family of native desktop apps. It plays music through
-[Spotify Soloist](https://spotifast.rocks/soloist/) or the built-in
-[librespot](https://github.com/librespot-org/librespot) player, and has no browser engine.
+  <p>
+    <img src="https://skillicons.dev/icons?i=rust,windows,python" alt="Stack" />
+  </p>
 
-The interface includes complete
-[translations for all supported languages](docs/_reference/translating.md#languages-and-coverage).
+  <img src="docs/captures/accueil.jpg" alt="L'accueil de Spotilite" width="860" />
+</div>
 
-**Playback needs Spotify Premium.** Free accounts can browse and search, but
-cannot play music through Spotilite.
+<br/>
 
-![Spotilite Home with the playlist library, recommendations, queue, and player visible](docs/screenshot.png)
+## Installation et mise à jour
 
-<details>
-<summary><strong>Watch Spotilite in action</strong></summary>
+1. Télécharge `spotilite-vX.Y.Z-x86_64-pc-windows-msvc.zip` depuis les [Releases](https://github.com/Rub19/spotilite/releases/latest).
+2. Décompresse le dossier où tu veux et garde `spotilite-portable.txt` à côté de l'exécutable.
+3. Lance `spotilite.exe` et connecte-toi à Spotify dans ton navigateur.
 
-https://github.com/user-attachments/assets/a5f669ce-b3b7-4f8e-9933-976a78876c7e
+Ensuite, plus rien à télécharger à la main : Spotilite repère les nouvelles versions et les installe. Chaque version est signée, et une version dont la signature n'est pas la bonne est refusée.
 
-</details>
+> Windows peut afficher « Windows a protégé votre ordinateur » : clique sur **Informations complémentaires → Exécuter quand même**. L'écoute demande un compte **Spotify Premium**.
 
-[Features](#your-music-on-your-desktop) · [Install](#install) · [First playback](#start-listening) · [Mini player](#the-winamp-mini-player) · [MilkDrop](#music-in-motion) · [Help](#guides-and-help)
+<br/>
 
-Since 0.15, setup leads with Spotify's
-[Soloist player](https://spotifast.rocks/soloist/), with guided key setup,
-one-time pairing and automatic renewal of expiring builds. New listeners and
-people updating see this choice once after sign-in on supported platforms.
-**Use the built-in player** keeps librespot, with Spotilite's EQ, visualizers,
-local files and full queue editing. The choice is remembered.
-On Linux with PipeWire, Soloist also supports Spotilite’s EQ and visualizers
-through a private audio route. [Native audio support](https://spotifast.rocks/soloist/#native-audio)
-adds EQ and visualizers on macOS 14.2 or newer, and visualizers on Windows 11,
-including MilkDrop. Windows Soloist playback does not support audible EQ.
-The Mac route keeps Soloist at full volume after redirecting its output,
-then applies Spotilite’s volume after the visualizers, including mute. Phone
-volume changes adjust that output level; Spotify’s indicator returns to 100%.
-Windows visuals keep their level as Soloist’s volume falls and stop only when it is muted.
-When enabled, Soloist appears as **This computer**; settings show the controls
-that apply to it. Turning it off restores the built-in player's preferences.
-While Soloist starts and its account is verified, the Spotify loading screen shows
-**Verifying Soloist…** and waits to accept playback commands. Setup takes three
-steps, and ends with choosing the named device in Spotify, with the built-in
-player available as a quiet alternative below the card. If Soloist stops later,
-a banner over the app says so while Spotilite restarts it, and offers **Try
-again** if that does not work. **Settings → Spotify Soloist → Spotify access**
-connects the separate Spotify session for Made for you, listening activity and
-Spotify lyrics without changing players.
+## Fonctionnalités
 
-## Your music, on your desktop
+| Module | Ce que ça fait |
+| :--- | :--- |
+| **Lecture** | Lecteur intégré ou Spotify Soloist, contrôle des autres appareils Spotify Connect, boucle A-B sur un passage, minuteur de sommeil |
+| **Audio** *(lecteur intégré)* | Fondu enchaîné de 2 à 12 s, vitesse de 0,5× à 2× sans changer la hauteur, pause automatique quand le casque se débranche |
+| **Égaliseur** | 10 bandes, préréglages prêts à l'emploi (basses, aigus, voix…), tes propres préréglages, balance et mono |
+| **Paroles** | Synchronisées ou en lecture libre, décalage réglable par titre, copie en un clic, plein écran |
+| **Mini-lecteur** | Petite fenêtre toujours au premier plan, avec la pochette et la ligne chantée |
+| **Raccourcis** | Tous personnalisables, plus des raccourcis globaux qui marchent en jeu |
+| **Playlists** | Export en M3U8, CSV, TXT ou JSON, recherche des doublons, retour au titre en cours |
+| **Statistiques** | Titres, artistes et albums favoris, Wrapped du mois, de l'année ou d'une période libre, export en image |
+| **Activité d'écoute** | Ce que tes amis écoutent, comme sur mobile |
+| **Apparence** | Studio de thèmes, import et export, couleur tirée de la pochette |
+| **Windows** | Zone de notification avec tes playlists récentes, notification au changement de titre, démarrage avec l'ordinateur |
 
-| Feature | What you can do |
-|---|---|
-| **Library and search** | Browse playlists, Liked Songs, albums, artists, and podcasts. Discover upcoming albums on artist pages and open their countdown to pre-save. Search the catalogue and edit playlists you own. Copy a song's link, title, or artists from its menu. |
-| **Local files** | Play the local files your playlists list from a folder you choose in Settings, at any sample rate. Names show spaces and accents correctly, including in cached playlists. |
-| **Lyrics** | Spotify lyrics when the playback session is signed in, with LRCLIB as fallback. Temporary LRCLIB overloads retry and try search; older cached lyrics remain available during outages. |
-| **Spotify Connect** | Play on this computer or control playback on your other devices, including Google Cast speakers and groups. Cast devices appear as they are discovered; frequently and recently chosen outputs rise to the top. Remote volume keeps your chosen level while Spotify updates. |
-| **Queue** | Add songs to the queue, or choose **Play next** to put a song or selection first when playing on this computer. |
-| **Themes** | Choose light, dark, system appearance, or custom colours, with one theme for light mode and one for dark mode that switch with the system. On Omarchy, follow your desktop theme, in the panel, selection and muted shades each theme defines ([details](https://spotifast.rocks/settings-and-files/#follow-an-omarchy-theme)). |
-| **Desktop controls** | Use keyboard shortcuts and media keys. Keep music playing from the tray when supported by your desktop and settings, and start Spotilite with your computer, with its window or in the tray. |
-| **Winamp mini player** | Use classic skins with an equalizer, playlist, and animated sound displays. |
-| **MilkDrop** | Watch music-reactive visuals in a separate window or full screen. See platform availability below. |
+<div align="center">
+  <br/>
+  <img src="docs/captures/statistiques.jpg" alt="La page Statistiques" width="860" />
+  <br/><br/>
+  <img src="docs/captures/mini-lecteur.png" alt="Le mini-lecteur" width="390" />
+</div>
 
-## Install
+<br/>
 
-On Linux and macOS, run:
+## Utilisation
 
-```sh
-curl -fsSL https://spotifast.rocks/install | sh
+| Action | Raccourci par défaut |
+| :--- | :--- |
+| Lecture / pause | `Espace`, ou `Ctrl+Alt+Espace` depuis n'importe où |
+| Titre précédent / suivant | `Ctrl+←` / `Ctrl+→`, ou `Ctrl+Alt+←` / `Ctrl+Alt+→` depuis n'importe où |
+| Volume | `Ctrl+↑` / `Ctrl+↓`, ou `Ctrl+Alt+↑` / `Ctrl+Alt+↓` depuis n'importe où |
+| Reculer / avancer de 10 s | `Maj+←` / `Maj+→` |
+| Mini-lecteur | `Ctrl+M`, ou l'icône de la barre de lecture |
+| Paroles, plein écran | `L`, `F` |
+| Aimer le titre en cours | `B` |
+| Voir et changer les raccourcis | Paramètres → Lecture → **Configurer les raccourcis** |
+
+<br/>
+
+## Données et vie privée
+
+- **Réglages et historique** : ils restent sur ton PC, dans `spotifast-data` à côté de l'exécutable (`%APPDATA%\spotifast` pour une copie sans `spotilite-portable.txt`).
+- **Connexion** : elle se fait sur la page de Spotify et reste dans le coffre d'identifiants de Windows quand il est disponible. Spotilite ne voit jamais ton mot de passe.
+- **Statistiques** : elles sont calculées sur ton PC, à partir de ce que tu y écoutes.
+- **Export des réglages** : le mot de passe du proxy n'y figure jamais.
+
+> Ne partage pas le dossier `spotifast-data` : il contient ton historique et tes réglages.
+
+<br/>
+
+## Compiler depuis les sources
+
+Il faut [Rust](https://rustup.rs) et les outils de build C++ de Visual Studio. Le chemin court évite l'erreur `LNK1104` de Windows.
+
+```powershell
+$env:CARGO_TARGET_DIR = 'C:\sfbuild'
+cargo run --release --locked
 ```
 
-On Linux it adds Plenty's signed package repository and installs Spotilite,
-so it updates with your system; on a Mac it uses Homebrew. On Windows, run
-the installer from the [Download page](https://spotifast.rocks/download/#windows).
-If none of that fits, the Download page has
-[every other way to install](https://spotifast.rocks/download/#if-the-installer-doesnt-work).
-
-## Start listening
-
-1. Register Spotilite with Spotify, as the sign-in screen shows: in the
-   [Spotify developer dashboard](https://developer.spotify.com/dashboard),
-   click **Create app**, Spotify's name for this registration, with the
-   redirect URI `http://127.0.0.1:8989/login` and **Web API** ticked. It takes
-   about two minutes and gives you a Client ID. Spotify requires Premium on the
-   account that registers, so a Free account can't do this step itself.
-   [Getting started](https://spotifast.rocks/getting-started/#make-a-spotify-app)
-   has the steps.
-2. Paste the Client ID into Spotilite and choose **Sign in with Spotify**.
-   Approve access in your browser, then return to the app to see your library.
-3. To listen on this computer, open the device menu in the bottom player bar
-   and choose **Set up playback here**, also available in Settings.
-4. Complete the separate playback approval in your browser. Your computer
-   appears as a Spotify Connect device named **Spotilite**.
-
-Library access and local playback have separate approvals. Spotilite remembers
-both using your computer's protected storage. See
-[Getting started](https://spotifast.rocks/getting-started/) for the full walkthrough
-and [How it connects](https://spotifast.rocks/how-it-connects/) for the details.
-
-## The Winamp mini player
-
-A classic look for your music, with Winamp 2 `.wsz` and Windows Media Player `.wmz` skins, an equalizer,
-a playlist, and animated sound displays. Switch with **Ctrl+M**
-(**Cmd+Shift+M** on macOS), the shrink button, or Settings.
-The spectrum analyser and oscilloscope also work in the collapsed title bar.
-
-<p align="center">
-  <img src="docs/assets/images/winamp.png" alt="Spotilite's Winamp mini player with the built-in skin, equalizer, and playlist" width="320">
-</p>
-
-[Explore the mini player](https://spotifast.rocks/winamp/), including skins,
-window sizes, controls, and the return to the main player.
-
-## Music in motion
-
-MilkDrop reacts to music playing on this computer, with more than 10,000
-presets downloaded on first use. Open it from the visualiser button,
-Settings, or the mini player's **V** menu.
-
-![MilkDrop visualiser displaying coloured concentric patterns in Spotilite](docs/assets/images/milkdrop-poster.jpg)
-
-Included on **Linux**, **macOS**, and **Windows Intel/AMD** builds.
-It is not included in the Windows on ARM download.
-[Read the MilkDrop guide](https://spotifast.rocks/milkdrop/) for presets,
-controls, and fullscreen mode.
-
-## Guides and help
-
-The complete guide lives at **[spotifast.rocks](https://spotifast.rocks/)**.
-
-| You want to… | Read |
-|---|---|
-| Sign in, set up playback, or configure themes, fonts, and proxies | [Getting started](https://spotifast.rocks/getting-started/) |
-| Learn shortcuts, command-line controls, and updates | [Everyday use](https://spotifast.rocks/using-spotifast/) |
-| Check storage sizes, clear cached audio and find stored files | [Settings and files](https://spotifast.rocks/settings-and-files/) |
-| Understand scrolling performance and reduce loading delays | [Make it even faster](https://spotifast.rocks/make-it-even-faster/) |
-| Fix "Spotify refused the audio key" or "Spotify is being slow" | [When something goes wrong](https://spotifast.rocks/troubleshooting/) |
-| Understand what is stored and sent | [Privacy](https://spotifast.rocks/privacy/) · [How it connects](https://spotifast.rocks/how-it-connects/) |
-| Check Spotify and librespot limitations | [What Spotify allows](https://spotifast.rocks/what-spotify-allows/) |
-| Is it safe for my account? | [Account safety](https://spotifast.rocks/what-is-spotifast/#account-safety) |
-| Report a bug or propose a feature | Read [Contributing](CONTRIBUTING.md), then use the [issue forms](https://github.com/crmne/spotifast/issues/new/choose). |
-
-## Contributing
-
-Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening an issue or pull
-request. To look at the interface without a Spotify account, run:
-
-```sh
-cargo run --features demo -- --demo
+```powershell
+cargo test --features demo
 ```
 
-Translations live in `assets/i18n/`; see
-[Translating Spotilite](docs/_reference/translating.md). Release packaging
-is described in [PACKAGING.md](PACKAGING.md).
+<br/>
 
-## More native apps
+## Structure du dépôt
 
-**Want WhatsApp just as fast and native?** [ZapFast](https://zapfast.rocks)
-is Spotilite's sibling. Both are built on
-[fastframe](https://fastframe.dev).
+| Dossier ou fichier | Rôle |
+| :--- | :--- |
+| `src/app.rs`, `src/backend.rs` | État de l'application, réseau et tâches de fond |
+| `src/ui/` | Interface : pages, barre de lecture, mini-lecteur, dialogues |
+| `src/player.rs`, `src/sink.rs`, `src/eq.rs` | Lecteur intégré, sortie audio, égaliseur |
+| `src/soloist/` | Pilotage de Spotify Soloist |
+| `src/stats.rs`, `src/wrapped_poster.rs` | Statistiques et image Wrapped |
+| `src/hotkeys.rs`, `src/win_notify.rs` | Raccourcis globaux et notifications Windows |
+| `assets/i18n/` | Traductions |
+| `packaging/release.py` | Construction, signature et publication d'une version |
 
-## Spotify Connect updates
+<br/>
 
-With local playback enabled, Spotify pushes changes from other devices over
-Spotilite's existing Connect session. Playback changes trigger a refresh.
-Volume-only changes appear directly for the active playback device without
-an extra request; an unconfirmed volume change made in Spotilite takes
-precedence. Push-triggered refreshes are at least a second apart and wait for
-a pending playback read to finish. Changes received during that read are
-folded into one follow-up.
-Connect pushes are ignored when this computer is the active device both
-before and after. A seek on another device triggers a refresh; the position
-updates Spotify sends as a song plays on cause no requests. Regular polling
-remains the fallback.
+## Crédits et licence
 
-## Sonos playback
+Spotilite est un fork de [Spotifast](https://github.com/crmne/spotifast), © Carmine Paolino. Les deux projets sont sous [licence MIT](LICENSE).
 
-Sonos speakers use the Spotify Connect session for playback control. Enable
-local playback first, then select the speaker in the device picker.
+---
 
-## Acknowledgements
+*Spotilite n'est ni affilié ni approuvé par Spotify. Spotify est une marque de Spotify AB.*
 
-Spotilite uses [librespot](https://github.com/librespot-org/librespot),
-[egui](https://www.egui.rs), [fastframe](https://fastframe.dev), the [Inter](https://rsms.me/inter/)
-typeface (OFL), and [Lucide](https://lucide.dev) icons (ISC).
-
-Spotilite is an independent project and is not affiliated with Spotify.
-Spotify is a trademark of Spotify AB.
-
-Licensed under the [MIT License](LICENSE).
-
-## Star history
-
-<a href="https://www.star-history.com/?repos=crmne%2Fspotifast&amp;type=date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=crmne/spotifast&amp;type=date&amp;theme=dark">
-    <img alt="Spotilite GitHub stars over time" src="https://api.star-history.com/chart?repos=crmne/spotifast&amp;type=date">
-  </picture>
-</a>
+<!-- ░░ FOOTER ░░ -->
+<div align="center">
+  <br/>
+  <img src="https://capsule-render.vercel.app/api?type=waving&color=0:0d1117,50:1ED760,100:0d1117&height=80&section=footer" width="100%" />
+</div>
