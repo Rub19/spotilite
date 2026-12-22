@@ -496,6 +496,9 @@ pub struct App {
     /// Whether another window hid all of this one, and when that was asked.
     #[cfg(windows)]
     covered: (bool, Option<Instant>),
+    /// Whether a window recorder was open, and when that was asked.
+    #[cfg(windows)]
+    recorder: (bool, Option<Instant>),
     /// How often the monitor showing the main window refreshes, in hertz,
     /// once it has said; 0 before. Not saved: the window may open on
     /// another screen next time.
@@ -1400,6 +1403,8 @@ impl App {
             budget: crate::power::Budget::default(),
             #[cfg(windows)]
             covered: (false, None),
+            #[cfg(windows)]
+            recorder: (false, None),
             screen_hz: 0,
             motion: crate::motion::Motion::default(),
             #[cfg(target_os = "macos")]
@@ -6043,6 +6048,11 @@ impl App {
         if recent_playlists != self.tray_recent_shown {
             self.tray_recent_shown = recent_playlists.clone();
             self.tray_recent_uris = recent_playlists.iter().map(|(uri, _)| uri.clone()).collect();
+            #[cfg(windows)]
+            crate::jump_list::show(
+                gettext(self.locale, "Recent playlists").into_owned(),
+                recent_playlists.clone(),
+            );
             if let Some(tray) = &mut self.tray {
                 let any = !recent_playlists.is_empty();
                 tray.set_label(TRAY_RECENT_HEADER, gettext(self.locale, "Recent playlists"));
@@ -15375,6 +15385,23 @@ impl App {
         }
     }
 
+    /// Whether OBS or the like is open, asked now and then.
+    #[cfg(windows)]
+    fn is_recorder_open(&mut self) -> bool {
+        // Tests must not depend on what else is running.
+        if cfg!(test) {
+            return false;
+        }
+        if self
+            .recorder
+            .1
+            .is_none_or(|at| at.elapsed() >= Duration::from_secs(5))
+        {
+            self.recorder = (crate::window::covered::recorder_open(), Some(Instant::now()));
+        }
+        self.recorder.0
+    }
+
     /// Whether another window hides all of this one, asked a few times a
     /// second: often enough to move again as soon as it is seen, since a
     /// playing song wakes the logic that often.
@@ -15401,6 +15428,9 @@ impl App {
         let shown =
             !self.window_hidden && !ctx.input(|input| input.viewport().minimized.unwrap_or(false));
         let focused = ctx.input(|input| input.viewport().focused.unwrap_or(true));
+        // What a recorder films is drawn as if it was looked at.
+        #[cfg(windows)]
+        let focused = focused || (shown && self.is_recorder_open());
         #[cfg(windows)]
         let shown = shown && !self.is_covered(focused);
         let budget = crate::power::budget(conditions, shown, focused);

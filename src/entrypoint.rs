@@ -17,6 +17,11 @@ struct Cli {
     #[arg(value_name = "LINK")]
     link: Option<String>,
 
+    /// Play this Spotify URI in the running Spotilite, or start on its page.
+    /// The taskbar's list of playlists runs this.
+    #[arg(long, hide = true, value_name = "URI")]
+    play_or_open: Option<String>,
+
     /// Spotify Connect device name for this session.
     #[arg(long)]
     device_name: Option<String>,
@@ -384,6 +389,13 @@ pub(crate) fn run() -> eframe::Result<()> {
     if let Some(control) = cli.control {
         std::process::exit(run_control(control));
     }
+    let mut cli = cli;
+    if let Some(uri) = cli.play_or_open.take() {
+        if run_control(Control::PlayUri { uri: uri.clone() }) == 0 {
+            return Ok(());
+        }
+        cli.link = Some(uri);
+    }
     // A link is read before anything starts: one that is not a Spotify
     // link ends the launch here rather than reaching the running instance.
     let link = cli
@@ -740,6 +752,7 @@ pub(crate) fn run() -> eframe::Result<()> {
                 {
                     spotifast::window::covered::watch(window.hwnd.get());
                     if thumbbar_enabled {
+                        spotifast::jump_list::enable();
                         let wake = creator_waker.clone();
                         // The shell and toolbar share this window's thread
                         // and lifetime; the toolbar is detached on shell
@@ -1410,6 +1423,9 @@ mod tests {
         let verb = Cli::try_parse_from(["spotifast", "next"]).expect("a verb parses");
         assert!(matches!(verb.control, Some(Control::Next)));
         assert!(verb.link.is_none());
+        let listed =
+            Cli::try_parse_from(["spotilite", "--play-or-open", "spotify:playlist:x"]).unwrap();
+        assert_eq!(listed.play_or_open.as_deref(), Some("spotify:playlist:x"));
 
         let bare = Cli::try_parse_from(["spotifast"]).expect("a plain launch parses");
         assert!(bare.link.is_none() && bare.control.is_none());

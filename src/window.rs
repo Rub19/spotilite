@@ -219,11 +219,15 @@ static FIXED_SIZE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool
 pub mod covered {
     use std::sync::atomic::{AtomicIsize, Ordering};
 
-    use windows_sys::Win32::Foundation::{HWND, RECT};
+    use windows_sys::Win32::Foundation::{CloseHandle, HWND, INVALID_HANDLE_VALUE, RECT};
     use windows_sys::Win32::Graphics::Dwm::{
         DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
     };
     use windows_sys::Win32::Graphics::Gdi::GetWindowRgnBox;
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+        TH32CS_SNAPPROCESS,
+    };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GW_HWNDPREV, GWL_EXSTYLE, GetWindow, GetWindowLongW, IsIconic, IsWindowVisible,
         WS_EX_LAYERED, WS_EX_TRANSPARENT,
@@ -239,6 +243,45 @@ pub mod covered {
     pub fn now() -> bool {
         let window = MAIN.load(Ordering::Relaxed) as HWND;
         !window.is_null() && hidden_by_another(window)
+    }
+
+    /// Whether a program that films windows is open. Windows does not say when
+    /// one is filmed, so its presence stands for it.
+    ///
+    /// ponytail: known by name; a screen shared from a browser or Discord is
+    /// not noticed.
+    pub fn recorder_open() -> bool {
+        // SAFETY: the snapshot is closed below, and `entry` states its size.
+        unsafe {
+            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snapshot == INVALID_HANDLE_VALUE {
+                return false;
+            }
+            let mut entry = PROCESSENTRY32W {
+                dwSize: size_of::<PROCESSENTRY32W>() as u32,
+                ..Default::default()
+            };
+            let mut found = false;
+            let mut more = Process32FirstW(snapshot, &raw mut entry) != 0;
+            while more && !found {
+                found = is_recorder(&entry.szExeFile);
+                more = Process32NextW(snapshot, &raw mut entry) != 0;
+            }
+            CloseHandle(snapshot);
+            found
+        }
+    }
+
+    pub(super) fn is_recorder(name: &[u16]) -> bool {
+        let end = name.iter().position(|unit| *unit == 0).unwrap_or(name.len());
+        let name = String::from_utf16_lossy(&name[..end]).to_lowercase();
+        [
+            "obs64.exe",
+            "obs32.exe",
+            "streamlabs obs.exe",
+            "streamlabs desktop.exe",
+        ]
+        .contains(&name.as_str())
     }
 
     /// The window's visible frame, without its shadow.
@@ -351,6 +394,20 @@ mod tests {
         assert!(!covered::contains(&rect(0, 0, 899, 1080), &own));
         assert!(!covered::contains(&rect(1920, 0, 3840, 1080), &own));
         assert!(!covered::now(), "no window is watched here");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_recorder_is_known_by_its_name() {
+        let named = |name: &str| {
+            let mut units: Vec<u16> = name.encode_utf16().collect();
+            units.resize(260, 0);
+            covered::is_recorder(&units)
+        };
+        assert!(named("obs64.exe"));
+        assert!(named("Streamlabs OBS.exe"));
+        assert!(!named("obsidian.exe"));
+        assert!(!named(""));
     }
 
     #[test]

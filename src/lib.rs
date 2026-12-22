@@ -22,6 +22,8 @@ pub mod http;
 pub mod hyprland;
 pub mod i18n;
 pub mod images;
+#[cfg(windows)]
+pub mod jump_list;
 pub mod liked;
 pub mod limiter;
 pub mod link;
