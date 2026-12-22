@@ -6226,7 +6226,7 @@ dependencies = [
 
 [[package]]
 name = "spotifast"
-version = "0.19.1"
+version = "0.19.2"
 dependencies = [
  "aes 0.8.4",
  "anyhow",

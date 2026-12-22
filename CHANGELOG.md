@@ -2,7 +2,7 @@
 
 Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 
-## 0.19.2 — à venir
+## 0.19.2 — 22 décembre 2026
 
 ### Amélioré
 - **Barre de lecture** : le minuteur, la vitesse et la boucle A-B sont rangés dans un menu « … », qui devient vert quand l'un d'eux est actif.

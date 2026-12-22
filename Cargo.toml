@@ -1,7 +1,7 @@
 [package]
 name = "spotifast"
 default-run = "spotilite"
-version = "0.19.1"
+version = "0.19.2"
 edition = "2024"
 rust-version = "1.98"
 license = "MIT"
