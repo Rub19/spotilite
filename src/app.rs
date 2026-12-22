@@ -782,6 +782,9 @@ pub struct App {
     pub lyrics_following: bool,
     /// When playback pauses by itself, if the sleep timer is set.
     pub sleep: Option<Sleep>,
+    /// When Soloist was seen stopping at the end of its list, until
+    /// `continue_ended_list` starts it again.
+    list_ended_at: Option<Instant>,
     /// The theme being made, shown on the whole app in place of the saved one.
     pub studio: Option<crate::studio::Studio>,
     /// What is typed in the Ctrl+K bar, while it is open.
@@ -1579,6 +1582,7 @@ impl App {
             lyrics: Loadable::NotLoaded,
             lyrics_following: true,
             sleep: None,
+            list_ended_at: None,
             studio: None,
             command_bar: Default::default(),
             lyrics_card: None,
@@ -4975,6 +4979,29 @@ impl App {
         }
     }
 
+    /// Starts a list again once Soloist has stopped at its end: it goes back
+    /// to the first song and pauses there, Autoplay or not. The wait lets a
+    /// song that is only buffering start by itself.
+    // ponytail: replays the list; Soloist has no command for similar songs.
+    fn continue_ended_list(&mut self, now: Instant) {
+        if self
+            .list_ended_at
+            .is_none_or(|at| now.duration_since(at) < LIST_ENDED_WAIT)
+        {
+            return;
+        }
+        self.list_ended_at = None;
+        if self.settings.autoplay
+            && self.targets_own_soloist()
+            && !self.believed_playing()
+            && !matches!(self.optimistic_playing, Some((false, _)))
+        {
+            log::info!("the list ended; starting it again");
+            self.remote(RemoteAction::Play, self.soloist_device_id.clone());
+            self.optimistic_playing = Some((true, now));
+        }
+    }
+
     /// Whether every row of playlist `id` is loaded, or as many as can be.
     fn whole_playlist(&self, id: &str) -> bool {
         self.playlist_pages.get(id).is_none_or(|page| {
@@ -5037,6 +5064,7 @@ impl App {
     fn tick(&mut self, ctx: &egui::Context) {
         let tick_now = Instant::now();
         self.check_sleep(tick_now);
+        self.continue_ended_list(tick_now);
         self.check_ab_loop(tick_now);
         self.load_whole_playlist();
         self.poll_custom_themes(ctx);
@@ -8745,10 +8773,16 @@ impl App {
                             .remote
                             .as_ref()
                             .map(|remote| remote.state.shuffle_state);
-                        self.remote = state.map(|state| RemoteSnapshot {
-                            state,
-                            received_at: Instant::now(),
-                        });
+                        let received_at = Instant::now();
+                        if self.settings.autoplay
+                            && self.targets_own_soloist()
+                            && !matches!(self.optimistic_playing, Some((false, _)))
+                            && let (Some(before), Some(after)) = (&self.remote, &state)
+                            && list_ended(before, after, received_at)
+                        {
+                            self.list_ended_at = Some(received_at);
+                        }
+                        self.remote = state.map(|state| RemoteSnapshot { state, received_at });
                         if let (Some(previous), Some(current)) = (
                             previous_shuffle,
                             self.remote
@@ -15611,6 +15645,7 @@ impl App {
         if self.eviction_owed {
             deadlines.push(self.last_eviction + EVICT_EVERY);
         }
+        deadlines.extend(self.list_ended_at.map(|at| at + LIST_ENDED_WAIT));
         // A check or a download on its way wakes the app when it answers.
         if self.settings.check_for_updates
             && !self.offline
@@ -16581,6 +16616,24 @@ fn autoplay_seed(
     }
     let near_end = before.position_now() + 3_000 >= track.duration_ms;
     near_end.then(|| track.uri.clone())
+}
+
+/// How long a list that ended stays paused before it starts again.
+const LIST_ENDED_WAIT: Duration = Duration::from_millis(1_200);
+
+/// Whether a device that played a song to its end now waits, paused, at the
+/// start of one: its list is over. A pause by hand keeps its position.
+fn list_ended(before: &RemoteSnapshot, after: &PlaybackState, now: Instant) -> bool {
+    let Some(item) = &before.state.item else {
+        return false;
+    };
+    let heard = u64::from(before.state.progress_ms.unwrap_or(0))
+        + now.duration_since(before.received_at).as_millis() as u64;
+    before.state.is_playing
+        && !after.is_playing
+        && after.progress_ms.unwrap_or(0) < 1_000
+        && item.duration_ms() > 0
+        && heard + 3_000 >= u64::from(item.duration_ms())
 }
 
 /// The most songs a plain track list hands the player.
@@ -25582,6 +25635,63 @@ mod tests {
             assert_eq!(app.remote.is_some(), id == "speaker");
             assert_eq!(app.selected_device.is_some(), id == "speaker");
             assert_eq!(app.remote_poll_seq, seq + u64::from(id == "soloist"));
+        }
+    }
+
+    /// Soloist pauses on the first song when its list is over, and Autoplay
+    /// starts it again. A pause by hand, or Autoplay off, stays paused.
+    #[test]
+    fn a_list_that_ends_on_soloist_starts_again() {
+        // (progress before, progress after, autoplay, paused by hand, resumes)
+        for (index, (before, after, autoplay, by_hand, resumes)) in [
+            (219_000, 0, true, false, true),
+            (219_000, 0, false, false, false),
+            (219_000, 219_500, true, false, false),
+            (100_000, 0, true, false, false),
+            (219_000, 0, true, true, false),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let (_ctx, mut app) = listening_on_soloist(&format!("soloist-list-ends-{index}"));
+            app.settings.autoplay = autoplay;
+            let state = |progress, playing| PlaybackState {
+                device: Some(Device {
+                    id: app.soloist_device_id.clone(),
+                    is_active: true,
+                    ..Default::default()
+                }),
+                item: Some(PlayableItem::Track(Track {
+                    uri: "spotify:track:end".into(),
+                    duration_ms: 220_000,
+                    ..Default::default()
+                })),
+                progress_ms: Some(progress),
+                is_playing: playing,
+                ..Default::default()
+            };
+            let (playing, ended) = (state(before, true), state(after, false));
+            app.remote = Some(RemoteSnapshot {
+                state: playing,
+                received_at: Instant::now(),
+            });
+            app.optimistic_playing = by_hand.then(|| (false, Instant::now()));
+            app.backend.take_remote_play_requests();
+            let seq = app.remote_poll_seq;
+            app.handle_api(ApiResponse::PlaybackState {
+                seq,
+                result: Ok(Some(ended)),
+            });
+            app.continue_ended_list(Instant::now());
+            assert!(app.backend.take_remote_play_requests().is_empty());
+            app.continue_ended_list(Instant::now() + LIST_ENDED_WAIT);
+            assert_eq!(
+                app.backend.take_remote_play_requests().len(),
+                usize::from(resumes),
+                "case {index}"
+            );
+            assert!(app.list_ended_at.is_none());
+            app.backend.shutdown();
         }
     }
 

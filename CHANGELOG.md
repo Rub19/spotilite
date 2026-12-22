@@ -2,6 +2,11 @@
 
 Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 
+## À venir
+
+### Corrigé
+- **Musique qui s'arrête** : à la fin d'une liste, Soloist revenait au premier titre et restait en pause. Si « Lecture automatique » est activée, la liste repart maintenant toute seule.
+
 ## 0.19.5 — 22 décembre 2026
 
 ### Ajouté
