@@ -376,12 +376,15 @@ fn sort_menu(app: &mut App, ui: &mut egui::Ui, shelf: Filter, selected: LibraryS
         .expect("sort label")
         .1;
     let response = ui.add(
-        egui::Button::image_and_text(
-            Icon::ChevronDown.image(app.palette.text, 15.0),
-            egui::RichText::new(label.as_ref()).font(theme::medium(13.0)),
-        )
-        .wrap()
-        .fill(app.palette.surface)
+        egui::Button::new((
+            egui::RichText::new(label.as_ref())
+                .font(theme::medium(13.0))
+                .color(app.palette.secondary),
+            Icon::ChevronDown.image(app.palette.secondary, 14.0),
+        ))
+        .truncate()
+        .fill(egui::Color32::TRANSPARENT)
+        .stroke(egui::Stroke::NONE)
         .corner_radius(12)
         .min_size(vec2(0.0, 28.0)),
     );
@@ -1020,6 +1023,9 @@ fn nav_row(
 
 /// Draw Library navigation, shelf controls, search, and the visible rows.
 /// Playlist ownership and text filters are applied before ordering and pin placement.
+/// Remembers which end of the shelf chips an arrow was asked to show.
+pub(crate) const SHELVES_TURN_ID: &str = "sidebar-shelves-turn";
+
 fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
     let palette = app.palette;
     let page = app.page().clone();
@@ -1125,23 +1131,6 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
                     add_uris: Vec::new(),
                 }));
             }
-            if theme::icon_button(
-                ui,
-                Icon::Search,
-                16.0,
-                palette.secondary,
-                palette.text,
-                &gettext(locale, "Search Your Library"),
-            )
-            .clicked()
-            {
-                show_search = !show_search;
-                if show_search {
-                    focus_search = true;
-                } else {
-                    app.library.filter.clear();
-                }
-            }
             // The buttons come first; the heading takes the space left,
             // a little smaller where a translation runs long, and gives way
             // to them in the narrowest sidebar, where the icon still names
@@ -1164,28 +1153,104 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
     });
     ui.add_space(6.0);
 
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-        for (value, label) in [
-            (Filter::Playlists, gettext(locale, "Playlists")),
-            (Filter::Albums, gettext(locale, "Albums")),
-            (Filter::Artists, gettext(locale, "Artists")),
-            (Filter::Podcasts, gettext(locale, "Podcasts")),
-        ] {
-            if theme::soft_button(ui, &palette, None, &label, filter == value).clicked() {
-                filter = value;
+    let labels = [
+        (Filter::Playlists, gettext(locale, "Playlists")),
+        (Filter::Albums, gettext(locale, "Albums")),
+        (Filter::Artists, gettext(locale, "Artists")),
+        (Filter::Podcasts, gettext(locale, "Podcasts")),
+    ];
+    let row_top = ui.cursor().min;
+    let row_right = ui.max_rect().right();
+    // Which end an arrow asked for on the frame before.
+    let turn_id = egui::Id::unique(SHELVES_TURN_ID);
+    let turn = ui.data_mut(|data| data.remove_temp::<bool>(turn_id));
+    let mut ends = Rect::NOTHING;
+    super::widgets::chip_row(ui, egui::Id::unique("sidebar-shelves"), palette.panel, |ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        for (index, (value, label)) in labels.iter().enumerate() {
+            let chip = theme::soft_button(ui, &palette, None, label, filter == *value);
+            ends = ends.union(chip.rect);
+            if chip.clicked() {
+                chip.scroll_to_me(None);
+                filter = *value;
+            }
+            if turn == Some(true) && index + 1 == labels.len() || turn == Some(false) && index == 0 {
+                chip.scroll_to_me(None);
             }
         }
     });
+    // Chips past either end have an arrow over that end, as Spotify's do.
+    for (hidden, to_end, x, icon, label) in [
+        (
+            ends.left() < row_top.x - 0.5,
+            false,
+            row_top.x + 12.0,
+            Icon::ChevronLeft,
+            gettext(locale, "Previous"),
+        ),
+        (
+            ends.right() > row_right + 0.5,
+            true,
+            row_right - 12.0,
+            Icon::ChevronRight,
+            gettext(locale, "Next"),
+        ),
+    ] {
+        if !hidden {
+            continue;
+        }
+        let rect = Rect::from_center_size(pos2(x, ends.center().y), Vec2::splat(24.0));
+        let arrow = ui.interact(rect, turn_id.with(to_end), Sense::click());
+        arrow.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &*label));
+        let fill = if arrow.hovered() {
+            palette.surface_hover
+        } else {
+            palette.surface
+        };
+        ui.painter().circle(
+            rect.center(),
+            12.0,
+            fill,
+            egui::Stroke::new(3.0, palette.panel),
+        );
+        icon.image(palette.text, 14.0)
+            .paint_at(ui, Rect::from_center_size(rect.center(), Vec2::splat(14.0)));
+        if arrow.clicked() {
+            ui.data_mut(|data| data.insert_temp(turn_id, to_end));
+            ui.ctx().request_repaint();
+        }
+    }
     let sort = selected_sort(app, filter);
     ui.add_space(4.0);
-    ui.horizontal_wrapped(|ui| {
-        sort_menu(app, ui, filter, sort);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        if theme::icon_button(
+            ui,
+            Icon::Search,
+            16.0,
+            palette.secondary,
+            palette.text,
+            &gettext(locale, "Search Your Library"),
+        )
+        .clicked()
+        {
+            show_search = !show_search;
+            if show_search {
+                focus_search = true;
+            } else {
+                app.library.filter.clear();
+            }
+        }
         if filter == Filter::Playlists {
             // Translators: Library filter for playlists created by the signed-in user.
             let label = gettext(locale, "By You");
             let by_you = app.settings.library_by_you;
-            let response = theme::soft_button(ui, &palette, None, &label, by_you);
+            let color = if by_you {
+                palette.accent
+            } else {
+                palette.secondary
+            };
+            let response = theme::icon_button(ui, Icon::User, 16.0, color, palette.text, &label);
             response.widget_info(|| {
                 egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), by_you, &*label)
             });
@@ -1193,6 +1258,9 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
                 app.actions.push(Action::SetLibraryByYou(!by_you));
             }
         }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            sort_menu(app, ui, filter, sort);
+        });
     });
     ui.data_mut(|data| {
         data.insert_temp(filter_id, filter);

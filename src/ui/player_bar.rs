@@ -972,48 +972,35 @@ fn full_screen_button_fits(room: f32) -> bool {
     room >= EXTRAS_WIDTH + 18.0 + theme::ICON_BUTTON_PAD + 6.0 + TRANSPORT_GAP
 }
 
-/// The sleep timer: a moon, lit while set, whose menu sets or clears it.
-fn sleep_button(app: &mut App, ui: &mut egui::Ui) {
-    let palette = app.palette;
-    let left = match &app.sleep {
+/// The sleep timer's state, or its name while it is off.
+fn sleep_label(app: &App) -> String {
+    match &app.sleep {
         Some(crate::app::Sleep::At(at)) => {
             let minutes = at.saturating_duration_since(std::time::Instant::now()).as_secs().div_ceil(60);
             gettext(app.locale, "Pauses in {minutes} min").replace("{minutes}", &minutes.to_string())
         }
         Some(crate::app::Sleep::AfterSong(_)) => gettext(app.locale, "Pauses at the end of this song").into_owned(),
         None => gettext(app.locale, "Sleep timer").into_owned(),
-    };
-    let button = theme::icon_button(
-        ui,
-        Icon::Moon,
-        18.0,
-        if app.sleep.is_some() {
-            palette.accent
-        } else {
-            palette.secondary
-        },
-        palette.text,
-        &left,
-    );
-    fastframe_ui::Menu::new()
-        .placement(fastframe_ui::PopoverPlacement::TopEnd)
-        .show(&button, |menu| {
-            for minutes in [15, 30, 45, 60, 90] {
-                let label = gettext(app.locale, "{minutes} minutes").replace("{minutes}", &minutes.to_string());
-                if super::widgets::menu_item(menu, &palette, None, &label) {
-                    app.actions.push(Action::SetSleepTimer(Some(minutes)));
-                }
-            }
-            if super::widgets::menu_item(menu, &palette, None, &gettext(app.locale, "End of this song")) {
-                app.actions.push(Action::SetSleepTimer(Some(0)));
-            }
-            if app.sleep.is_some() {
-                super::widgets::menu_separator(menu, &palette);
-                if super::widgets::menu_item(menu, &palette, Some(Icon::X), &gettext(app.locale, "Turn off timer")) {
-                    app.actions.push(Action::SetSleepTimer(None));
-                }
-            }
-        });
+    }
+}
+
+fn sleep_items(app: &mut App, menu: &mut fastframe_ui::MenuUi<'_>) {
+    let palette = app.palette;
+    for minutes in [15, 30, 45, 60, 90] {
+        let label = gettext(app.locale, "{minutes} minutes").replace("{minutes}", &minutes.to_string());
+        if super::widgets::menu_item(menu, &palette, None, &label) {
+            app.actions.push(Action::SetSleepTimer(Some(minutes)));
+        }
+    }
+    if super::widgets::menu_item(menu, &palette, None, &gettext(app.locale, "End of this song")) {
+        app.actions.push(Action::SetSleepTimer(Some(0)));
+    }
+    if app.sleep.is_some() {
+        super::widgets::menu_separator(menu, &palette);
+        if super::widgets::menu_item(menu, &palette, Some(Icon::X), &gettext(app.locale, "Turn off timer")) {
+            app.actions.push(Action::SetSleepTimer(None));
+        }
+    }
 }
 
 fn format_speed(speed: f32) -> String {
@@ -1027,122 +1014,119 @@ fn format_speed(speed: f32) -> String {
     }
 }
 
-/// A short text control beside the bar's icons, drawn as they are: bare,
-/// brighter under the pointer, green while it does something.
-fn text_control(
-    ui: &mut egui::Ui,
-    palette: &theme::Palette,
-    label: &str,
-    active: bool,
-    tip: &str,
-) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(TEXT_CONTROL_WIDTH, 28.0), Sense::click());
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::Button, true, active, tip)
-    });
-    let color = if active {
-        palette.accent
-    } else if response.hovered() {
-        palette.text
-    } else {
-        palette.secondary
-    };
-    ui.painter().text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        label,
-        theme::semibold(13.0),
-        color,
-    );
-    theme::focus_ring(ui, &response);
-    response.on_hover_text(tip)
-}
-
-const TEXT_CONTROL_WIDTH: f32 = 36.0;
-
 /// Whether the playing sound goes through this app's own output, the only
 /// one whose speed it can change.
 fn speed_works(app: &App, now: Option<&NowPlaying>) -> bool {
     !app.settings.soloist_enabled && now.is_none_or(|now| now.local)
 }
 
-/// Playback speed selector for the built-in player.
-fn speed_button(app: &mut App, ui: &mut egui::Ui) {
+fn speed_items(app: &mut App, menu: &mut fastframe_ui::MenuUi<'_>) {
+    let palette = app.palette;
+    for speed in [0.5f32, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0] {
+        let chosen = (app.settings.playback_speed - speed).abs() < 0.01;
+        if super::widgets::menu_item(
+            menu,
+            &palette,
+            chosen.then_some(Icon::Check),
+            &format_speed(speed),
+        ) {
+            app.actions.push(Action::SetPlaybackSpeed(speed));
+        }
+    }
+}
+
+/// The A-B loop's points on the playing song, or its name without any.
+fn ab_label(app: &App, now: &NowPlaying) -> (String, bool) {
+    let points = app
+        .ab_loop
+        .as_ref()
+        .filter(|ab| ab.uri == now.uri)
+        .map(|ab| (ab.a_ms, ab.b_ms));
+    let label = match points {
+        Some((Some(a), Some(b))) => gettext(app.locale, "Loop {a} – {b}")
+            .replace("{a}", &util::format_duration_ms(a))
+            .replace("{b}", &util::format_duration_ms(b)),
+        Some((Some(a), None)) => gettext(app.locale, "Point A: {a}")
+            .replace("{a}", &util::format_duration_ms(a)),
+        _ => gettext(app.locale, "Repeat passage (A-B)").into_owned(),
+    };
+    (label, points.is_some())
+}
+
+fn ab_items(app: &mut App, menu: &mut fastframe_ui::MenuUi<'_>, active: bool) {
     let palette = app.palette;
     let locale = app.locale;
-    let current = app.settings.playback_speed;
-    let button = text_control(
+    if super::widgets::menu_item(menu, &palette, None, &gettext(locale, "Set point A")) {
+        app.actions.push(Action::SetAbPointA(None));
+    }
+    if super::widgets::menu_item(menu, &palette, None, &gettext(locale, "Set point B")) {
+        app.actions.push(Action::SetAbPointB(None));
+    }
+    if active {
+        super::widgets::menu_separator(menu, &palette);
+        if super::widgets::menu_item(menu, &palette, Some(Icon::X), &gettext(locale, "Clear A-B loop")) {
+            app.actions.push(Action::ClearAbLoop);
+        }
+    }
+}
+
+/// The sleep timer, the speed and the A-B loop behind one button, lit while
+/// any of them is at work; its tip says which.
+fn more_button(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let sleep = sleep_label(app);
+    let speed = speed_works(app, now).then(|| {
+        let current = app.settings.playback_speed;
+        (
+            format!("{} : {}", gettext(locale, "Playback speed"), format_speed(current)),
+            (current - 1.0).abs() >= 0.01,
+        )
+    });
+    let passage = now.map(|now| ab_label(app, now));
+    let mut working = Vec::new();
+    if app.sleep.is_some() {
+        working.push(sleep.clone());
+    }
+    working.extend(
+        [&speed, &passage]
+            .into_iter()
+            .flatten()
+            .filter(|(_, active)| *active)
+            .map(|(label, _)| label.clone()),
+    );
+    let tip = if working.is_empty() {
+        gettext(locale, "More").into_owned()
+    } else {
+        working.join("\n")
+    };
+    let button = theme::icon_button(
         ui,
-        &palette,
-        &format_speed(current),
-        (current - 1.0).abs() >= 0.01,
-        &gettext(locale, "Playback speed"),
+        Icon::Ellipsis,
+        18.0,
+        if working.is_empty() {
+            palette.secondary
+        } else {
+            palette.accent
+        },
+        palette.text,
+        &tip,
     );
     fastframe_ui::Menu::new()
         .placement(fastframe_ui::PopoverPlacement::TopEnd)
         .show(&button, |menu| {
-            for speed in [0.5f32, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0] {
-                let text = format_speed(speed);
-                let chosen = (current - speed).abs() < 0.01;
-                if super::widgets::menu_item(
-                    menu,
-                    &palette,
-                    chosen.then_some(Icon::Check),
-                    &text,
-                ) {
-                    app.actions.push(Action::SetPlaybackSpeed(speed));
-                }
+            super::widgets::menu_submenu(menu, &palette, Some(Icon::Moon), &sleep, |menu| {
+                sleep_items(app, menu);
+            });
+            if let Some((label, _)) = &speed {
+                super::widgets::menu_submenu(menu, &palette, Some(Icon::Zap), label, |menu| {
+                    speed_items(app, menu);
+                });
             }
-        });
-}
-
-/// A-B loop control for repeating a passage of the current track.
-fn ab_button(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>) {
-    let palette = app.palette;
-    let locale = app.locale;
-    let current_ab = now.and_then(|now| {
-        app.ab_loop
-            .as_ref()
-            .filter(|ab| ab.uri == now.uri)
-            .cloned()
-    });
-    let active = current_ab.is_some();
-    let label = match &current_ab {
-        Some(ab) if ab.a_ms.is_some() && ab.b_ms.is_some() => "A-B",
-        Some(ab) if ab.a_ms.is_some() => "A…",
-        _ => "A-B",
-    };
-    let tip = match &current_ab {
-        Some(ab) => match (ab.a_ms, ab.b_ms) {
-            (Some(a), Some(b)) => gettext(locale, "Loop {a} – {b}")
-                .replace("{a}", &util::format_duration_ms(a))
-                .replace("{b}", &util::format_duration_ms(b)),
-            (Some(a), None) => gettext(locale, "Point A: {a}")
-                .replace("{a}", &util::format_duration_ms(a)),
-            _ => gettext(locale, "Repeat passage (A-B)").into_owned(),
-        },
-        None => gettext(locale, "Repeat passage (A-B)").into_owned(),
-    };
-    let button = text_control(ui, &palette, label, active, &tip);
-    fastframe_ui::Menu::new()
-        .placement(fastframe_ui::PopoverPlacement::TopEnd)
-        .show(&button, |menu| {
-            if super::widgets::menu_item(menu, &palette, None, &gettext(locale, "Set point A")) {
-                app.actions.push(Action::SetAbPointA(None));
-            }
-            if super::widgets::menu_item(menu, &palette, None, &gettext(locale, "Set point B")) {
-                app.actions.push(Action::SetAbPointB(None));
-            }
-            if active {
-                super::widgets::menu_separator(menu, &palette);
-                if super::widgets::menu_item(
-                    menu,
-                    &palette,
-                    Some(Icon::X),
-                    &gettext(locale, "Clear A-B loop"),
-                ) {
-                    app.actions.push(Action::ClearAbLoop);
-                }
+            if let Some((label, active)) = &passage {
+                super::widgets::menu_submenu(menu, &palette, Some(Icon::Repeat), label, |menu| {
+                    ab_items(app, menu, *active);
+                });
             }
         });
 }
@@ -1322,25 +1306,17 @@ fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_
     {
         app.actions.push(Action::ToggleFriendsPanel);
     }
-    // The sleep timer goes first in a narrow window, before Listening
-    // activity.
+    // These go first in a narrow window, before Listening activity.
     let left = ui.min_rect().left() - ui.spacing().item_spacing.x - (18.0 + theme::ICON_BUTTON_PAD);
     if left - transport_right >= TRANSPORT_GAP {
-        sleep_button(app, ui);
-    }
-    let left = ui.min_rect().left() - ui.spacing().item_spacing.x - TEXT_CONTROL_WIDTH;
-    if left - transport_right >= TRANSPORT_GAP && speed_works(app, now) {
-        speed_button(app, ui);
-    }
-    let left = ui.min_rect().left() - ui.spacing().item_spacing.x - TEXT_CONTROL_WIDTH;
-    if left - transport_right >= TRANSPORT_GAP && now.is_some() {
-        ab_button(app, ui, now);
+        more_button(app, ui, now);
     }
     let left = ui.min_rect().left() - ui.spacing().item_spacing.x - (18.0 + theme::ICON_BUTTON_PAD);
     if left - transport_right >= TRANSPORT_GAP
+        && app.lyrics_fullscreen.is_none()
         && theme::icon_button(
             ui,
-            Icon::Shrink,
+            Icon::PictureInPicture,
             18.0,
             palette.secondary,
             palette.text,

@@ -576,6 +576,7 @@ fastframe_icons::icons! {
         Repeat1 => "repeat-1",
         Search => lucide "search",
         Settings => lucide "settings",
+        PictureInPicture => "picture-in-picture-2",
         Shrink => "shrink",
         Shuffle => "shuffle",
         SkipBack => "skip-back",

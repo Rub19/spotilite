@@ -2,6 +2,16 @@
 
 Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 
+## 0.19.2 — à venir
+
+### Amélioré
+- **Barre de lecture** : le minuteur, la vitesse et la boucle A-B sont rangés dans un menu « … », qui devient vert quand l'un d'eux est actif.
+- **Bibliothèque** : un en-tête plus compact, avec les filtres sur une seule ligne, comme dans Spotify.
+- **Vitesse** : après une pause imposée par Spotify, l'app essaie une seule demande avant d'envoyer les autres.
+
+### Corrigé
+- **Barre de lecture** : le mini-lecteur a sa propre icône. Elle ressemblait trop à celle du plein écran (pochette et paroles).
+
 ## 0.19.1 — 21 décembre 2026
 
 ### Amélioré

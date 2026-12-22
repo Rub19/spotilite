@@ -2064,7 +2064,7 @@ mod tests {
                 app.locale = locale;
                 app.settings.sidebar_width = width;
                 let heading = crate::i18n::gettext(locale, "Library").into_owned();
-                let search = crate::i18n::gettext(locale, "Search Your Library").into_owned();
+                let search = crate::i18n::gettext(locale, "Create a playlist").into_owned();
                 let mut last = None;
                 for _ in 0..2 {
                     let mut output = ctx.run_ui(
@@ -2096,7 +2096,7 @@ mod tests {
                     .iter()
                     .find(|(_, node)| node.label() == Some(search.as_str()))
                     .and_then(|(_, node)| node.bounds())
-                    .expect("the Search Your Library button");
+                    .expect("the button after the heading");
                 if let Some(label) = label {
                     assert!(
                         f64::from(label.right()) <= button.x0,
@@ -3365,6 +3365,11 @@ mod tests {
         let (ctx, mut app) = accessible_app("library-podcasts-audiobooks");
         let view = crate::ui::sidebar::show;
         view_frame(&ctx, &mut app, vec![], view);
+        // The last chip is past the edge until its arrow is clicked.
+        ctx.data_mut(|data| {
+            data.insert_temp(egui::Id::unique(crate::ui::sidebar::SHELVES_TURN_ID), true)
+        });
+        view_frame(&ctx, &mut app, vec![], view);
         let painted = view_frame(&ctx, &mut app, vec![], view);
         let chip = painted
             .iter()
@@ -3826,6 +3831,13 @@ mod tests {
             app.library.artists.after = Some("next".into());
             app.library.shows.next_offset = Some(50);
             view_frame(&ctx, &mut app, vec![], view);
+            if shelf == LibraryShelf::Podcasts {
+                // The last chip is past the edge until its arrow is clicked.
+                ctx.data_mut(|data| {
+                    data.insert_temp(egui::Id::unique(crate::ui::sidebar::SHELVES_TURN_ID), true)
+                });
+                view_frame(&ctx, &mut app, vec![], view);
+            }
             let painted = view_frame(&ctx, &mut app, vec![], view);
             let position = painted
                 .iter()

@@ -384,6 +384,11 @@ pub struct ApiClient {
     background_limiter: Semaphore,
     queue_writes: tokio::sync::Mutex<()>,
     cooldown_until: tokio::sync::Mutex<Instant>,
+    /// Spotify's last answer was a 429. Until another kind of answer comes,
+    /// requests go one at a time through `probe`, so the end of a wait is not
+    /// met by a burst that only earns the next one.
+    throttled: std::sync::atomic::AtomicBool,
+    probe: tokio::sync::Mutex<()>,
     partner_cooldown_until: tokio::sync::Mutex<Instant>,
     search_limit: u32,
     artist_albums_limit: u32,
@@ -409,6 +414,8 @@ impl ApiClient {
             background_limiter: Semaphore::new(MAX_BACKGROUND_IN_FLIGHT),
             queue_writes: tokio::sync::Mutex::new(()),
             cooldown_until: tokio::sync::Mutex::new(Instant::now()),
+            throttled: std::sync::atomic::AtomicBool::new(false),
+            probe: tokio::sync::Mutex::new(()),
             partner_cooldown_until: tokio::sync::Mutex::new(Instant::now()),
             search_limit,
             artist_albums_limit,
@@ -521,6 +528,18 @@ impl ApiClient {
         }
     }
 
+    /// The turn to try alone after a 429, or `None` when Spotify answers.
+    async fn probe_if_throttled(&self) -> Option<tokio::sync::MutexGuard<'_, ()>> {
+        let throttled = || self.throttled.load(std::sync::atomic::Ordering::SeqCst);
+        if !throttled() {
+            return None;
+        }
+        let turn = self.probe.lock().await;
+        // The one before may have been refused, and set another wait.
+        self.wait_for_cooldown().await;
+        throttled().then_some(turn)
+    }
+
     pub(super) async fn extend_cooldown(&self, wait: Duration) {
         let mut until = self.cooldown_until.lock().await;
         *until = (*until).max(Instant::now() + wait);
@@ -574,6 +593,7 @@ impl ApiClient {
             // After the permit: a 429 answered while this request queued has
             // extended the cooldown, and sending now would only earn another.
             self.wait_for_cooldown().await;
+            let probe = self.probe_if_throttled().await;
             let token = provider.access_token().await?;
             let mut request = self
                 .http
@@ -593,6 +613,11 @@ impl ApiClient {
             }
             let response = request.send().await?;
             let status = response.status();
+            let limited = status == StatusCode::TOO_MANY_REQUESTS;
+            self.throttled
+                .store(limited, std::sync::atomic::Ordering::SeqCst);
+            // A refused probe is held until the new wait is recorded.
+            let _probe = probe.filter(|_| limited);
 
             if status == StatusCode::UNAUTHORIZED && attempt == 1 {
                 drop(permit);
@@ -1817,6 +1842,60 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(queued.await.unwrap().unwrap(), "{}");
+    }
+
+    #[tokio::test]
+    async fn after_a_429_one_request_tries_before_the_rest() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        async fn accept(listener: &tokio::net::TcpListener) -> tokio::net::TcpStream {
+            let (mut socket, _) = tokio::time::timeout(Duration::from_secs(5), listener.accept())
+                .await
+                .unwrap()
+                .unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                request.push(socket.read_u8().await.unwrap());
+            }
+            socket
+        }
+        const LIMITED: &[u8] = b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        const OK: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}";
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = Arc::new(client_with_token(
+            Some(format!("http://{}", listener.local_addr().unwrap())),
+            "test-only",
+        ));
+        let requests: Vec<_> = (0..3)
+            .map(|_| {
+                let client = Arc::clone(&client);
+                tokio::spawn(async move { client.send(Method::GET, "/ping", &[], None).await })
+            })
+            .collect();
+        // All three were on their way when Spotify refused them.
+        let mut refused = Vec::new();
+        for _ in 0..3 {
+            refused.push(accept(&listener).await);
+        }
+        for mut socket in refused {
+            socket.write_all(LIMITED).await.unwrap();
+        }
+        // Refused again, then answered: never two at once until then.
+        for answer in [LIMITED, OK] {
+            let mut alone = accept(&listener).await;
+            assert!(
+                tokio::time::timeout(Duration::from_millis(150), listener.accept())
+                    .await
+                    .is_err(),
+                "the rest wait for this answer"
+            );
+            alone.write_all(answer).await.unwrap();
+        }
+        for _ in 0..2 {
+            accept(&listener).await.write_all(OK).await.unwrap();
+        }
+        for request in requests {
+            assert_eq!(request.await.unwrap().unwrap(), "{}");
+        }
     }
 
     #[tokio::test]
