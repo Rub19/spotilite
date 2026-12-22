@@ -2,7 +2,7 @@
 
 Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 
-## 0.19.5 — à venir
+## 0.19.5 — 22 décembre 2026
 
 ### Ajouté
 - **Titres oubliés** : tes favoris de l'année absents de tes 4 dernières semaines d'écoute. Ils sont dans « Vos titres préférés », ou en tapant « oubliés » dans la barre `Ctrl+K`.
