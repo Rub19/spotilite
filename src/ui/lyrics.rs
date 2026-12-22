@@ -646,9 +646,12 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
                         shade(rest + (1.0 - rest) * lit),
                     );
                 }
-                if is_active && now.playing {
+                if is_active
+                    && now.playing
+                    && let Some(wait) = app.sung_line_wait()
+                {
                     // Smooth enough for the fill, light on the processor.
-                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
+                    ui.ctx().request_repaint_after(wait);
                 }
                 crate::autoscroll::row(ui, &response);
                 if is_active {
@@ -1289,8 +1292,10 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
                             syllable_paced(text, progress),
                             palette.text.gamma_multiply(fade * lit.max(0.4)),
                         );
-                        if now.playing {
-                            ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
+                        if now.playing
+                            && let Some(wait) = app.sung_line_wait()
+                        {
+                            ui.ctx().request_repaint_after(wait);
                         }
                     }
                 } else {

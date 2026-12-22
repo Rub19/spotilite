@@ -735,15 +735,17 @@ pub(crate) fn run() -> eframe::Result<()> {
             let thumbbar = {
                 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
                 let mut toolbar = spotifast::thumbbar::ThumbBar::new();
-                if thumbbar_enabled
-                    && let Ok(handle) = cc.window_handle()
+                if let Ok(handle) = cc.window_handle()
                     && let RawWindowHandle::Win32(window) = handle.as_raw()
                 {
-                    let wake = creator_waker.clone();
-                    // The shell and toolbar share this window's thread
-                    // and lifetime; the toolbar is detached on shell
-                    // drop.
-                    unsafe { toolbar.attach(window.hwnd.get(), move || wake.wake()) };
+                    spotifast::window::covered::watch(window.hwnd.get());
+                    if thumbbar_enabled {
+                        let wake = creator_waker.clone();
+                        // The shell and toolbar share this window's thread
+                        // and lifetime; the toolbar is detached on shell
+                        // drop.
+                        unsafe { toolbar.attach(window.hwnd.get(), move || wake.wake()) };
+                    }
                 }
                 toolbar
             };

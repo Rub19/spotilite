@@ -493,6 +493,9 @@ pub struct App {
     /// What the app may spend on drawing and polling, from the power state
     /// and the window's; worked out in each logic pass.
     pub budget: crate::power::Budget,
+    /// Whether another window hid all of this one, and when that was asked.
+    #[cfg(windows)]
+    covered: (bool, Option<Instant>),
     /// How often the monitor showing the main window refreshes, in hertz,
     /// once it has said; 0 before. Not saved: the window may open on
     /// another screen next time.
@@ -1395,6 +1398,8 @@ impl App {
             playback_activity: None,
             keep_awake: None,
             budget: crate::power::Budget::default(),
+            #[cfg(windows)]
+            covered: (false, None),
             screen_hz: 0,
             motion: crate::motion::Motion::default(),
             #[cfg(target_os = "macos")]
@@ -5302,6 +5307,13 @@ impl App {
             self.power.conditions(),
             self.settings.visualizer_fps,
         )
+    }
+
+    /// How long the sung line's next frame waits: 30 a second, half out of
+    /// focus or saving energy. `None` while nobody can see it.
+    pub fn sung_line_wait(&self) -> Option<Duration> {
+        crate::power::visualiser_fps(self.budget, self.power.conditions(), 30)
+            .map(|rate| Duration::from_secs(1) / rate)
     }
 
     /// The screen rate the visualizers' frame-rate dial offers: the one
@@ -15363,6 +15375,23 @@ impl App {
         }
     }
 
+    /// Whether another window hides all of this one, asked a few times a
+    /// second: often enough to move again as soon as it is seen, since a
+    /// playing song wakes the logic that often.
+    #[cfg(windows)]
+    fn is_covered(&mut self, focused: bool) -> bool {
+        if focused {
+            self.covered = (false, None);
+        } else if self
+            .covered
+            .1
+            .is_none_or(|at| at.elapsed() >= Duration::from_millis(200))
+        {
+            self.covered = (crate::window::covered::now(), Some(Instant::now()));
+        }
+        self.covered.0
+    }
+
     /// Follows the system's power and session state: works out the budget
     /// for drawing and polling, tells the backend whether the internet can
     /// be reached, keeps local playback out of App Nap, and answers what the
@@ -15372,6 +15401,8 @@ impl App {
         let shown =
             !self.window_hidden && !ctx.input(|input| input.viewport().minimized.unwrap_or(false));
         let focused = ctx.input(|input| input.viewport().focused.unwrap_or(true));
+        #[cfg(windows)]
+        let shown = shown && !self.is_covered(focused);
         let budget = crate::power::budget(conditions, shown, focused);
         if budget != self.budget {
             log::debug!("budget: {budget:?}");

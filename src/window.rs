@@ -210,6 +210,116 @@ pub fn refit_size(inner: egui::Vec2, zoom: f32) -> Option<egui::Vec2> {
 
 static FIXED_SIZE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Whether other windows hide the whole main window, so that nobody sees what
+/// it draws. Windows does not say so by itself, unlike macOS.
+///
+/// ponytail: one window has to hide it alone; several side by side that do so
+/// together are not noticed, and it then draws as before.
+#[cfg(windows)]
+pub mod covered {
+    use std::sync::atomic::{AtomicIsize, Ordering};
+
+    use windows_sys::Win32::Foundation::{HWND, RECT};
+    use windows_sys::Win32::Graphics::Dwm::{
+        DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
+    };
+    use windows_sys::Win32::Graphics::Gdi::GetWindowRgnBox;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GW_HWNDPREV, GWL_EXSTYLE, GetWindow, GetWindowLongW, IsIconic, IsWindowVisible,
+        WS_EX_LAYERED, WS_EX_TRANSPARENT,
+    };
+
+    static MAIN: AtomicIsize = AtomicIsize::new(0);
+
+    /// Names the main window, once it exists.
+    pub fn watch(window: isize) {
+        MAIN.store(window, Ordering::Relaxed);
+    }
+
+    pub fn now() -> bool {
+        let window = MAIN.load(Ordering::Relaxed) as HWND;
+        !window.is_null() && hidden_by_another(window)
+    }
+
+    /// The window's visible frame, without its shadow.
+    fn bounds(window: HWND) -> Option<RECT> {
+        let mut rect = RECT::default();
+        // SAFETY: the attribute writes one RECT, which `rect` holds.
+        let result = unsafe {
+            DwmGetWindowAttribute(
+                window,
+                DWMWA_EXTENDED_FRAME_BOUNDS as u32,
+                (&raw mut rect).cast(),
+                size_of::<RECT>() as u32,
+            )
+        };
+        (result == 0).then_some(rect)
+    }
+
+    /// Whether Windows keeps the window off the screen: on another virtual
+    /// desktop, or a suspended app's.
+    fn cloaked(window: HWND) -> bool {
+        let mut cloaked = 0_u32;
+        // SAFETY: the attribute writes one u32, which `cloaked` holds.
+        let result = unsafe {
+            DwmGetWindowAttribute(
+                window,
+                DWMWA_CLOAKED as u32,
+                (&raw mut cloaked).cast(),
+                size_of::<u32>() as u32,
+            )
+        };
+        result == 0 && cloaked != 0
+    }
+
+    /// Whether the window paints its whole frame: overlays are layered or
+    /// let clicks through, and a shaped window has a region.
+    fn opaque(window: HWND) -> bool {
+        let mut rect = RECT::default();
+        // SAFETY: these only read the state of a window, which may be gone.
+        unsafe {
+            IsWindowVisible(window) != 0
+                && IsIconic(window) == 0
+                && GetWindowLongW(window, GWL_EXSTYLE) as u32
+                    & (WS_EX_LAYERED | WS_EX_TRANSPARENT)
+                    == 0
+                && GetWindowRgnBox(window, &raw mut rect) == 0
+        }
+    }
+
+    pub(super) fn contains(outer: &RECT, inner: &RECT) -> bool {
+        outer.left <= inner.left
+            && outer.top <= inner.top
+            && outer.right >= inner.right
+            && outer.bottom >= inner.bottom
+    }
+
+    fn hidden_by_another(window: HWND) -> bool {
+        if cloaked(window) {
+            return true;
+        }
+        let Some(own) = bounds(window) else {
+            return false;
+        };
+        let mut above = window;
+        // The order can change while it is walked, so the walk is bounded.
+        for _ in 0..1000 {
+            // SAFETY: a window that is gone only ends the walk.
+            above = unsafe { GetWindow(above, GW_HWNDPREV) };
+            if above.is_null() {
+                return false;
+            }
+            if opaque(above)
+                && !cloaked(above)
+                && bounds(above).is_some_and(|other| contains(&other, &own))
+            {
+                return true;
+            }
+        }
+        false
+    }
+}
+
 /// Whether the main window keeps one size it was given, as demo shots ask,
 /// so the interface must not raise its minimum.
 pub fn fixed_size() -> bool {
@@ -224,6 +334,24 @@ pub fn set_fixed_size(on: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn only_a_window_over_all_of_it_covers_the_main_window() {
+        use windows_sys::Win32::Foundation::RECT;
+        let rect = |left, top, right, bottom| RECT {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        let own = rect(100, 100, 900, 700);
+        assert!(covered::contains(&rect(0, 0, 1920, 1080), &own));
+        assert!(covered::contains(&own, &own));
+        assert!(!covered::contains(&rect(0, 0, 899, 1080), &own));
+        assert!(!covered::contains(&rect(1920, 0, 3840, 1080), &own));
+        assert!(!covered::now(), "no window is watched here");
+    }
 
     #[test]
     fn no_window_points_arm_at_the_store_pack_and_others_at_the_guide() {
