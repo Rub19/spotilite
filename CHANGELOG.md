@@ -2,7 +2,7 @@
 
 Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 
-## 0.19.4 — à venir
+## 0.19.4 — 22 décembre 2026
 
 ### Amélioré
 - **Processeur** : quand une autre fenêtre cache entièrement Spotilite (un jeu, un navigateur en grand), ses animations s'arrêtent. Elles reprennent dès que la fenêtre se voit à nouveau, et la musique continue.
