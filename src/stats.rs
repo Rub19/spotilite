@@ -415,6 +415,29 @@ pub fn summarize_range(plays: &[Play], range: &StatsRange, now: jiff::Zoned) -> 
 
 const TOP: usize = 10;
 
+/// The songs of `year` missing from `lately`, in the same order. The same song
+/// comes under several URIs, from its single, its album and its reissues, so
+/// its name and first artist tell it too.
+pub fn forgotten<'a>(year: &[Track], lately: impl Iterator<Item = &'a Track>) -> Vec<Track> {
+    let song = |track: &Track| {
+        let artist = track.artists.first().map(|artist| artist.name.as_str());
+        (
+            crate::lyrics::plain(&track.name),
+            crate::lyrics::plain(artist.unwrap_or_default()),
+        )
+    };
+    let mut uris = std::collections::HashSet::new();
+    let mut songs = std::collections::HashSet::new();
+    for track in lately {
+        uris.insert(track.uri.as_str());
+        songs.insert(song(track));
+    }
+    year.iter()
+        .filter(|track| !uris.contains(track.uri.as_str()) && !songs.contains(&song(track)))
+        .cloned()
+        .collect()
+}
+
 /// Counts a play, keeping the id and cover of the latest one that has them.
 fn count(ranked: &mut Ranked, id: &str, image: &str) {
     ranked.plays += 1;
@@ -435,6 +458,31 @@ fn ranked<K>(counted: HashMap<K, Ranked>) -> Vec<Ranked> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_song_heard_lately_under_another_uri_is_not_forgotten() {
+        let track = |uri: &str, name: &str| Track {
+            uri: uri.into(),
+            name: name.into(),
+            artists: vec![crate::api::models::ArtistRef {
+                name: "Bonobo".into(),
+                ..Default::default()
+            }],
+            ..Track::default()
+        };
+        let year = [
+            track("a", "Kerala"),
+            track("b", "Rosewood"),
+            track("c", "Été"),
+            track("d", "Cirrus"),
+        ];
+        let lately = [track("a", "Kerala"), track("other", "ete")];
+        let left: Vec<_> = forgotten(&year, lately.iter())
+            .into_iter()
+            .map(|track| track.uri)
+            .collect();
+        assert_eq!(left, ["b", "d"], "in the year's order");
+    }
 
     fn play(at: &str, uri: &str, artists: &str) -> Play {
         Play {

@@ -6962,8 +6962,44 @@ impl App {
         });
     }
 
+    /// Loads the rankings the Top Songs page shows now.
     fn load_top_songs(&mut self, force: bool) {
-        let period = self.home.top_period;
+        if self.home.top_forgotten {
+            for period in [TopPeriod::LongTerm, TopPeriod::ShortTerm] {
+                self.load_top_songs_of(period, force);
+            }
+        } else {
+            self.load_top_songs_of(self.home.top_period, force);
+        }
+    }
+
+    /// The year's favourites that the last 4 weeks left out: neither in
+    /// Spotify's ranking of them, nor played on this computer or among the
+    /// recent plays Spotify told of. `None` until both rankings are here.
+    pub fn forgotten_songs(&self) -> Option<Vec<Track>> {
+        let ranking = |period: TopPeriod| {
+            let idx = period.index();
+            (!self.home.top_songs_by_period_loading[idx])
+                .then(|| self.home.top_songs_by_period[idx].get())
+                .flatten()
+        };
+        let year = ranking(TopPeriod::LongTerm)?;
+        let lately = ranking(TopPeriod::ShortTerm)?;
+        let since = jiff::Timestamp::now() - jiff::SignedDuration::from_hours(28 * 24);
+        let played = self.recents_view.iter().filter(|play| {
+            play.played_at
+                .as_deref()
+                .and_then(|at| at.parse::<jiff::Timestamp>().ok())
+                .is_some_and(|at| at >= since)
+        });
+        Some(crate::stats::forgotten(
+            year,
+            lately.iter().chain(played.map(|play| &play.track)),
+        ))
+    }
+
+    fn load_top_songs_of(&mut self, period: TopPeriod, force: bool) {
+        let shown = period == self.home.top_period;
         let idx = period.index();
         if self.home.top_songs_by_period_loading[idx]
             || (!force && self.home.top_songs_by_period_complete[idx])
@@ -6976,10 +7012,14 @@ impl App {
         let generation = self.home.top_songs_generation;
         self.home.top_songs_generations[idx] = generation;
 
-        self.home.top_songs_loading = true;
-        self.home.top_songs_complete = false;
+        if shown {
+            self.home.top_songs_loading = true;
+            self.home.top_songs_complete = false;
+        }
         if force || self.home.top_songs_by_period[idx].get().is_none() {
-            self.home.top_songs = Loadable::Loading;
+            if shown {
+                self.home.top_songs = Loadable::Loading;
+            }
             self.home.top_songs_by_period[idx] = Loadable::Loading;
         }
         self.backend.api(ApiRequest::TopTracks {
@@ -13935,7 +13975,26 @@ impl App {
                 self.settings_dirty = true;
             }
             Action::SetSearchFilter(filter) => self.search.filter = filter,
-            Action::SetTopPeriod(period) => self.set_top_period(period),
+            Action::SetTopPeriod(period) => {
+                if std::mem::take(&mut self.home.top_forgotten) {
+                    self.table_rows.remove(&Page::TopSongs);
+                    if matches!(self.page(), Page::TopSongs) && self.network_reachable {
+                        self.load_top_songs(false);
+                    }
+                }
+                self.set_top_period(period);
+            }
+            Action::ShowForgottenSongs => {
+                self.home.top_forgotten = true;
+                self.table_rows.remove(&Page::TopSongs);
+                if matches!(self.page(), Page::TopSongs) {
+                    if self.network_reachable {
+                        self.load_top_songs(false);
+                    }
+                } else {
+                    self.open(Page::TopSongs);
+                }
+            }
             Action::FocusSearch => {
                 self.search.focus_requested = true;
                 if !matches!(self.page(), Page::Search) {
@@ -19544,6 +19603,46 @@ mod tests {
             app.home.top_tracks.get(),
             Some(&vec![song("spotify:track:long-ans")])
         );
+    }
+
+    #[test]
+    fn forgotten_songs_wait_for_both_rankings_and_a_period_leaves_them() {
+        let mut app = connected_listener();
+        let ctx = egui::Context::default();
+        app.backend.take_top_tracks_requests();
+        app.actions.push(Action::ShowForgottenSongs);
+        app.apply_actions(&ctx);
+        assert_eq!(app.page(), &Page::TopSongs);
+        let mut asked: Vec<_> = app
+            .backend
+            .take_top_tracks_requests()
+            .into_iter()
+            .filter(|(_, _, full, _)| *full)
+            .collect();
+        asked.sort_by_key(|(period, ..)| period.index());
+        assert_eq!(asked.len(), 2, "the year and the last weeks");
+        assert!(app.forgotten_songs().is_none(), "nothing is guessed");
+
+        let song = |uri: &str| Track {
+            uri: uri.into(),
+            name: uri.into(),
+            ..Track::default()
+        };
+        for (period, items) in [
+            (TopPeriod::ShortTerm, vec![song("kept")]),
+            (TopPeriod::LongTerm, vec![song("kept"), song("lost")]),
+        ] {
+            app.home.top_songs_by_period[period.index()] = Loadable::Loaded(items);
+            app.home.top_songs_by_period_loading[period.index()] = false;
+        }
+        let left = app.forgotten_songs().expect("both are here");
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].uri, "lost");
+
+        app.actions
+            .push(Action::SetTopPeriod(app.home.top_period));
+        app.apply_actions(&ctx);
+        assert!(!app.home.top_forgotten, "even the period chosen before");
     }
 
     #[test]

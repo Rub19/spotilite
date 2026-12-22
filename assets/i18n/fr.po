@@ -5015,3 +5015,15 @@ msgstr "Lancer une playlist, régler un minuteur, ouvrir une page…"
 #: src/ui/command_bar.rs
 msgid "Enter to play, Ctrl+Enter to open the page"
 msgstr "Entrée pour lancer, Ctrl+Entrée pour ouvrir la page"
+
+#: src/ui/collection.rs
+msgid "Forgotten songs"
+msgstr "Titres oubliés"
+
+#: src/ui/collection.rs
+msgid "Songs you loved over the past year and have not played much in the last 4 weeks."
+msgstr "Vos favoris de l’année que vous n’avez presque plus écoutés ces 4 dernières semaines."
+
+#: src/ui/collection.rs
+msgid "Nothing forgotten: you still play this year's favourites."
+msgstr "Rien d’oublié : vous écoutez toujours vos favoris de l’année."

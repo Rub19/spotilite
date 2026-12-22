@@ -2,6 +2,16 @@
 
 Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 
+## 0.19.5 — à venir
+
+### Ajouté
+- **Titres oubliés** : tes favoris de l'année absents de tes 4 dernières semaines d'écoute. Ils sont dans « Vos titres préférés », ou en tapant « oubliés » dans la barre `Ctrl+K`.
+- **Barre des tâches** : un clic droit sur l'icône montre tes playlists récentes. Un clic en lance une, ou ouvre sa page si l'app était fermée.
+
+### Amélioré
+- **OBS** : quand OBS ou Streamlabs est ouvert, les animations restent fluides même si une autre fenêtre cache Spotilite.
+- **Taille** : l'app pèse environ 12 % de moins.
+
 ## 0.19.4 — 22 décembre 2026
 
 ### Amélioré

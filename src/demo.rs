@@ -1691,6 +1691,12 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                 app.search.catalogue_pending = true;
             }
             "shortcuts" => app.dialog = Some(Dialog::Shortcuts),
+            "forgotten" => {
+                if let Some(songs) = app.home.top_songs_by_period[0].get_mut() {
+                    songs.truncate(3);
+                }
+                app.actions.push(Action::ShowForgottenSongs);
+            }
             "command-bar" => {
                 app.command_bar.query = "bonobo".into();
                 app.dialog = Some(Dialog::CommandBar);
@@ -7232,7 +7238,7 @@ mod tests {
                 pointer_click(details, egui::PointerButton::Primary),
             );
             search_frame(&ctx, &mut app, vec![]);
-            let output = ctx.run_ui(
+            let mut output = ctx.run_ui(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -7242,6 +7248,7 @@ mod tests {
                 },
                 |ui| crate::ui::search::show(&mut app, ui),
             );
+            output.textures_delta.clear();
             let text = menu_text(&output);
             let tree = output.platform_output.accesskit_update.unwrap();
             // A menu item spans its menu, so its width is the menu's.

@@ -688,6 +688,9 @@ pub struct HomeData {
     /// Whether the user has chosen a period during this session, preventing
     /// late cache restoration from overriding their selection.
     pub top_period_selected: bool,
+    /// Whether the Top Songs page lists the year's favourites that the last
+    /// weeks left out, rather than a period's ranking.
+    pub top_forgotten: bool,
     /// The 20-track preview shown on Home for the active period.
     pub top_tracks: Loadable<Vec<Track>>,
     /// Cached 20-track previews for each period.
@@ -1379,6 +1382,8 @@ pub enum Action {
     ForgetSearch(String),
     SetSearchFilter(SearchFilter),
     SetTopPeriod(TopPeriod),
+    /// Lists the forgotten songs on the Top Songs page.
+    ShowForgottenSongs,
     FocusSearch,
     LoadMore(Page),
     LoadWindow {

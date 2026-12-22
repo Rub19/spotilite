@@ -111,6 +111,11 @@ fn commands(app: &App) -> Vec<(Entry, &'static str)> {
         "Liked Songs",
         Action::Open(Page::LikedSongs),
     );
+    add(
+        Icon::Sparkles,
+        "Forgotten songs",
+        Action::ShowForgottenSongs,
+    );
     add(Icon::TrendingUp, "Statistics", Action::Open(Page::Stats));
     add(Icon::Settings, "Settings", Action::Open(Page::Settings));
     add(Icon::Sun, "Theme Studio", Action::OpenThemeStudio);
@@ -402,7 +407,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     }
     match chosen {
         // The large player is left before another page is opened under it.
-        Some(action @ (Action::Open(_) | Action::Search(_))) => {
+        Some(action @ (Action::Open(_) | Action::Search(_) | Action::ShowForgottenSongs)) => {
             if app.lyrics_fullscreen.is_some() {
                 app.actions.push(Action::SetLyricsFullscreen(false));
             }

@@ -4610,3 +4610,15 @@ msgstr ""
 #: src/ui/command_bar.rs
 msgid "Enter to play, Ctrl+Enter to open the page"
 msgstr ""
+
+#: src/ui/collection.rs
+msgid "Forgotten songs"
+msgstr ""
+
+#: src/ui/collection.rs
+msgid "Songs you loved over the past year and have not played much in the last 4 weeks."
+msgstr ""
+
+#: src/ui/collection.rs
+msgid "Nothing forgotten: you still play this year's favourites."
+msgstr ""

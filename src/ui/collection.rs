@@ -2785,7 +2785,14 @@ pub fn top_songs(app: &mut App, ui: &mut egui::Ui) {
     ui.add_space(4.0);
     theme::text(
         ui,
-        app.home.top_period.subtitle(app.locale),
+        if app.home.top_forgotten {
+            gettext(
+                app.locale,
+                "Songs you loved over the past year and have not played much in the last 4 weeks.",
+            )
+        } else {
+            app.home.top_period.subtitle(app.locale)
+        },
         theme::regular(13.5),
         palette.secondary,
     );
@@ -2795,14 +2802,25 @@ pub fn top_songs(app: &mut App, ui: &mut egui::Ui) {
         .iter()
         .map(|p| (*p, p.label(app.locale)))
         .collect();
-    let options: Vec<(TopPeriod, &str)> = labels
+    let forgotten = gettext(app.locale, "Forgotten songs");
+    // `None` stands for the forgotten songs, which are no period's ranking.
+    let options: Vec<(Option<TopPeriod>, &str)> = labels
         .iter()
-        .map(|(period, label)| (*period, label.as_ref()))
+        .map(|(period, label)| (Some(*period), label.as_ref()))
+        .chain([(None, forgotten.as_ref())])
         .collect();
-    if let Some(period) = widgets::chips(ui, &palette, &options, app.home.top_period) {
-        app.actions.push(Action::SetTopPeriod(period));
+    let shown = (!app.home.top_forgotten).then_some(app.home.top_period);
+    if let Some(chosen) = widgets::chips(ui, &palette, &options, shown) {
+        app.actions.push(match chosen {
+            Some(period) => Action::SetTopPeriod(period),
+            None => Action::ShowForgottenSongs,
+        });
     }
     ui.add_space(18.0);
+    if app.home.top_forgotten {
+        forgotten_songs(app, ui);
+        return;
+    }
 
     let tracks = match &app.home.top_songs {
         Loadable::Loaded(tracks) => tracks,
@@ -2829,16 +2847,75 @@ pub fn top_songs(app: &mut App, ui: &mut egui::Ui) {
                 .collect();
             remember_table_items(app, Page::TopSongs, generation, generation, names, rows)
         };
+    top_songs_table(app, ui, &items);
+}
+
+/// The year's favourites that the last weeks left out.
+fn forgotten_songs(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    let generation = app.home.top_songs_generation;
+    let names = app.user_names_revision;
+    // Worked out once, so that a row does not leave while it is played.
+    let items = if let Some(items) =
+        table_items_hit(app, &Page::TopSongs, generation, generation, names)
+    {
+        items
+    } else if let Some(tracks) = app.forgotten_songs() {
+        let rows = tracks
+            .into_iter()
+            .map(|track| (PlayableItem::Track(track), None, None))
+            .collect();
+        remember_table_items(app, Page::TopSongs, generation, generation, names, rows)
+    } else {
+        let failed = [TopPeriod::LongTerm, TopPeriod::ShortTerm]
+            .into_iter()
+            .find_map(|period| match &app.home.top_songs_by_period[period.index()] {
+                Loadable::Failed(error) => Some(error.clone()),
+                _ => None,
+            });
+        match failed {
+            Some(error) => widgets::error_row(ui, app, &error, Some(Page::TopSongs)),
+            None => widgets::skeleton_rows(ui, &palette, app.locale, 10),
+        }
+        return;
+    };
+    if items.is_empty() {
+        theme::text(
+            ui,
+            gettext(
+                app.locale,
+                "Nothing forgotten: you still play this year's favourites.",
+            ),
+            theme::regular(14.0),
+            palette.secondary,
+        );
+        return;
+    }
+    if theme::pill_button(ui, &palette, &gettext(app.locale, "Play"), true).clicked() {
+        app.actions.push(Action::PlayUris {
+            uris: items
+                .iter()
+                .map(|(item, _, _)| item.uri().to_string())
+                .collect(),
+            index: 0,
+        });
+    }
+    ui.add_space(14.0);
+    top_songs_table(app, ui, &items);
+}
+
+fn top_songs_table(app: &mut App, ui: &mut egui::Ui, items: &Arc<Vec<TableItem>>) {
     let uris: Arc<[String]> = items
         .iter()
         .map(|(item, _, _)| item.uri().to_string())
         .collect::<Vec<_>>()
         .into();
+    let loading = !app.home.top_forgotten && app.home.top_songs_loading;
     table(
         app,
         ui,
         Table {
-            items: &items,
+            items,
             row_offset: 0,
             pagination: None,
             context: RowContext::Uris(Arc::clone(&uris)),
@@ -2848,7 +2925,7 @@ pub fn top_songs(app: &mut App, ui: &mut egui::Ui) {
             show_added_by: false,
             show_plays: false,
             page: Page::TopSongs,
-            loading: app.home.top_songs_loading,
+            loading,
             error: None,
             can_load_more: false,
             filter: "",
