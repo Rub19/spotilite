@@ -646,8 +646,6 @@ fn paint_expanded_art(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
     let Some(url) = now.art_url.clone().or_else(|| now.art_small.clone()) else {
         return;
     };
-    let album_id = now.album_id.clone();
-    let show_id = now.show_id.clone();
     let palette = app.palette;
     ui.painter().add(
         egui::epaint::Shadow {
@@ -667,7 +665,10 @@ fn paint_expanded_art(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
         rect,
         8.0,
     );
-    let art = ui.interact(rect, egui::Id::unique("sidebar-art"), Sense::click());
+    let art = ui
+        .interact(rect, egui::Id::unique("sidebar-art"), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(gettext(app.locale, "Open the large player"));
     let chevron_rect = Rect::from_center_size(
         pos2(rect.right() - 16.0, rect.top() + 16.0),
         Vec2::splat(20.0),
@@ -694,11 +695,7 @@ fn paint_expanded_art(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
         }
     }
     if art.clicked() && !over_chevron {
-        if let Some(id) = album_id {
-            app.actions.push(Action::Open(Page::Album(id)));
-        } else if let Some(id) = show_id {
-            app.actions.push(Action::Open(Page::Show(id)));
-        }
+        app.actions.push(Action::SetLyricsFullscreen(true));
     }
 }
 

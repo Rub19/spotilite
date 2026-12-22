@@ -778,6 +778,10 @@ pub struct App {
     pub sleep: Option<Sleep>,
     /// The theme being made, shown on the whole app in place of the saved one.
     pub studio: Option<crate::studio::Studio>,
+    /// What is typed in the Ctrl+K bar, while it is open.
+    pub command_bar: crate::ui::command_bar::CommandBar,
+    /// The lyrics being made into an image, while its dialog is open.
+    pub lyrics_card: Option<crate::ui::lyrics_card::Draft>,
     /// The category the Settings page shows, kept until the app closes.
     pub settings_tab: crate::ui::settings::Tab,
     /// The line the panel last positioned itself for (`Some(None)` before
@@ -1566,6 +1570,8 @@ impl App {
             lyrics_following: true,
             sleep: None,
             studio: None,
+            command_bar: Default::default(),
+            lyrics_card: None,
             settings_tab: Default::default(),
             lyrics_line_shown: None,
             show_devices: false,
@@ -3210,14 +3216,14 @@ impl App {
                     gettext(self.locale, "Couldn't import settings: {error}")
                         .replace("{error}", &error),
                 ),
-                Event::WrappedExported(Ok(path)) => self.toast(
-                    gettext(self.locale, "Wrapped card saved to {file}").replace(
+                Event::ImageExported(Ok(path)) => self.toast(
+                    gettext(self.locale, "Image saved to {file}").replace(
                         "{file}",
                         &path.file_name().unwrap_or_default().to_string_lossy(),
                     ),
                 ),
-                Event::WrappedExported(Err(error)) => self.toast_error(
-                    gettext(self.locale, "Couldn't export Wrapped image: {error}")
+                Event::ImageExported(Err(error)) => self.toast_error(
+                    gettext(self.locale, "Couldn't save the image: {error}")
                         .replace("{error}", &error),
                 ),
                 Event::LocalFilesFolderChosen(Some(folder)) => {
@@ -7992,13 +7998,13 @@ impl App {
     /// name or artists hold every word of `query`.
     pub(crate) fn local_matches(&self, query: &str) -> crate::api::models::SearchResults {
         use crate::api::models::Page as Matches;
-        let query = query.to_lowercase();
+        let query = crate::lyrics::plain(query);
         let words: Vec<&str> = query.split_whitespace().collect();
         if words.is_empty() {
             return Default::default();
         }
         let holds = |text: String| {
-            let text = text.to_lowercase();
+            let text = crate::lyrics::plain(&text);
             words.iter().all(|word| text.contains(word))
         };
         fn page<T>(items: impl Iterator<Item = T>) -> Option<Matches<T>> {
@@ -13732,6 +13738,8 @@ impl App {
             }
             Action::CloseDialog => {
                 self.recording_hotkey = None;
+                self.command_bar = Default::default();
+                self.lyrics_card = None;
                 if matches!(self.dialog, Some(Dialog::PersonalAppIntro)) {
                     self.intro_answered(jiff::Timestamp::now());
                 }
@@ -14771,10 +14779,10 @@ impl App {
                     .to_lowercase()
                     .replace(' ', "-");
                 let filename = format!("spotilite-wrapped-{slug}.png");
-                self.backend.export_wrapped_png(
+                self.backend.export_png(
                     &gettext(self.locale, "Export Wrapped image"),
                     &filename,
-                    export,
+                    Box::new(move || crate::wrapped_poster::render_png(&export)),
                 );
             }
             Action::ResetShortcuts => {

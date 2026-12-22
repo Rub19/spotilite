@@ -4479,14 +4479,6 @@ msgstr ""
 msgid "Export Wrapped image"
 msgstr ""
 
-#: src/app.rs
-msgid "Wrapped card saved to {file}"
-msgstr ""
-
-#: src/app.rs
-msgid "Couldn't export Wrapped image: {error}"
-msgstr ""
-
 #: src/ui/stats.rs
 msgid "Monthly Wrapped"
 msgstr ""
@@ -4561,4 +4553,60 @@ msgstr ""
 
 #: src/ui/search.rs
 msgid "From your library and recent plays"
+msgstr ""
+
+#: src/ui/player_bar.rs
+msgid "Open the large player"
+msgstr ""
+
+#: src/app.rs
+msgid "Image saved to {file}"
+msgstr ""
+
+#: src/app.rs
+msgid "Couldn't save the image: {error}"
+msgstr ""
+
+#: src/ui/keys.rs
+msgid "Command bar: play or do anything by name"
+msgstr ""
+
+#: src/ui/lyrics.rs
+msgid "Create a lyrics card"
+msgstr ""
+
+#: src/ui/lyrics_card.rs
+msgid "Lyrics card"
+msgstr ""
+
+#: src/ui/lyrics_card.rs
+msgid "Choose up to {count} lines."
+msgstr ""
+
+#: src/ui/lyrics_card.rs
+msgid "Copy the image"
+msgstr ""
+
+#: src/ui/lyrics_card.rs
+msgid "Image copied"
+msgstr ""
+
+#: src/ui/lyrics_card.rs
+msgid "Save the lyrics card"
+msgstr ""
+
+#: src/ui/command_bar.rs
+msgid "Pause at the end of this song"
+msgstr ""
+
+#: src/ui/command_bar.rs
+msgid "Search Spotify for “{query}”"
+msgstr ""
+
+#: src/ui/command_bar.rs
+msgid "Play a playlist, set a timer, open a page…"
+msgstr ""
+
+#: src/ui/command_bar.rs
+msgid "Enter to play, Ctrl+Enter to open the page"
 msgstr ""

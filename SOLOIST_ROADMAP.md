@@ -36,6 +36,7 @@ Le nom affiché est **Spotilite** (choix confirmé). « Soloist » désigne le l
   - [x] dossiers repliables.
 - [x] **Pages** : Accueil, Recherche, Titres likés, Albums, Artistes, Podcasts, Épisodes, Playlist, Album, Artiste, Émission, Radio, File d'attente, Paramètres, Nouveautés, Top titres.
 - [x] **Recherche** : historique des recherches ; recherche dans les paramètres.
+- [x] **Barre de commandes** (`Ctrl+K`) : bibliothèque, écoutes récentes, pages, commandes, minuteur et volume.
 - [x] **Affichage** : zoom de l'interface ; liste de titres compacte ; barre de titre personnalisée.
 - [x] **Accessibilité** : arbre AccessKit, avec les libellés lus par les lecteurs d'écran.
 - [x] **Langues** : traductions (gettext), dont le français.
@@ -66,6 +67,7 @@ Le nom affiché est **Spotilite** (choix confirmé). « Soloist » désigne le l
   - [x] karaoké syllabe par syllabe (estimé) ;
   - [x] fond couleur de pochette.
 - [x] **Mode plein écran.**
+- [x] **Carte de paroles** : image 1080×1350 à copier ou enregistrer (pas encore pour l'arabe et l'hébreu).
 - [x] **Paroles indisponibles** : gérées, y compris les morceaux instrumentaux.
 - [!] **Minutage mot par mot réel** : ni Spotify (pour les clients tiers) ni LRCLIB ne le fournissent. Le découpage par syllabes est donc estimé.
 - [x] **Karaoké en plein écran** (même rendu que le panneau).

@@ -269,6 +269,11 @@ pub fn render_png(data: &WrappedExport) -> Result<Vec<u8>, String> {
         800.0,
     );
 
+    encode_png(pixmap)
+}
+
+pub(crate) fn encode_png(pixmap: Pixmap) -> Result<Vec<u8>, String> {
+    let (width, height) = (pixmap.width(), pixmap.height());
     // Unpremultiply tiny-skia RGBA for PNG encoding.
     let mut rgba = pixmap.take();
     for px in rgba.chunks_exact_mut(4) {
@@ -283,7 +288,7 @@ pub fn render_png(data: &WrappedExport) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     let encoder = PngEncoder::new(Cursor::new(&mut out));
     encoder
-        .write_image(&rgba, CARD_WIDTH, CARD_HEIGHT, ColorType::Rgba8.into())
+        .write_image(&rgba, width, height, ColorType::Rgba8.into())
         .map_err(|e| e.to_string())?;
     Ok(out)
 }
@@ -338,7 +343,7 @@ fn stroke_rounded_rect(pixmap: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, r: f
     pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
 }
 
-fn blit_rounded_rgba(pixmap: &mut Pixmap, src: &image::RgbaImage, ox: i32, oy: i32, radius: f32) {
+pub(crate) fn blit_rounded_rgba(pixmap: &mut Pixmap, src: &image::RgbaImage, ox: i32, oy: i32, radius: f32) {
     let w = src.width() as i32;
     let h = src.height() as i32;
     let pw = pixmap.width() as i32;
@@ -354,22 +359,25 @@ fn blit_rounded_rgba(pixmap: &mut Pixmap, src: &image::RgbaImage, ox: i32, oy: i
             if dx < 0 || dx >= pw {
                 continue;
             }
-            if !inside_rounded(px as f32 + 0.5, py as f32 + 0.5, w as f32, h as f32, radius) {
+            let cover =
+                rounded_coverage(px as f32 + 0.5, py as f32 + 0.5, w as f32, h as f32, radius);
+            let sp = src.get_pixel(px as u32, py as u32).0;
+            let a = f32::from(sp[3]) / 255.0 * cover;
+            if a <= 0.0 {
                 continue;
             }
-            let sp = src.get_pixel(px as u32, py as u32).0;
             let idx = ((dy * pw + dx) * 4) as usize;
-            // Premultiply for tiny-skia Pixmap.
-            let a = f32::from(sp[3]) / 255.0;
-            data[idx] = (f32::from(sp[0]) * a) as u8;
-            data[idx + 1] = (f32::from(sp[1]) * a) as u8;
-            data[idx + 2] = (f32::from(sp[2]) * a) as u8;
-            data[idx + 3] = sp[3];
+            // tiny-skia's pixels are premultiplied.
+            for (channel, value) in [sp[0], sp[1], sp[2], 255].into_iter().enumerate() {
+                let under = f32::from(data[idx + channel]);
+                data[idx + channel] = (f32::from(value) * a + under * (1.0 - a)).round() as u8;
+            }
         }
     }
 }
 
-fn inside_rounded(x: f32, y: f32, w: f32, h: f32, r: f32) -> bool {
+/// How much of the pixel around a point lies inside the rounded corners.
+fn rounded_coverage(x: f32, y: f32, w: f32, h: f32, r: f32) -> f32 {
     let cx = if x < r {
         r - x
     } else if x > w - r {
@@ -384,7 +392,7 @@ fn inside_rounded(x: f32, y: f32, w: f32, h: f32, r: f32) -> bool {
     } else {
         0.0
     };
-    cx * cx + cy * cy <= r * r
+    (r - (cx * cx + cy * cy).sqrt() + 0.5).clamp(0.0, 1.0)
 }
 
 struct SkiaPen {
@@ -423,8 +431,35 @@ impl OutlinePen for SkiaPen {
     }
 }
 
+/// The face that draws `ch`, Inter or else an installed font, and its glyph.
+fn glyph_for<'a>(font: &FontRef<'a>, ch: char) -> Option<(FontRef<'a>, skrifa::GlyphId)> {
+    if let Some(id) = font.charmap().map(ch) {
+        return Some((font.clone(), id));
+    }
+    fastframe_fonts::system::fallbacks().iter().find_map(|face| {
+        let font = FontRef::from_index(face.bytes, face.index).ok()?;
+        let id = font.charmap().map(ch)?;
+        Some((font, id))
+    })
+}
+
+fn char_width(font: &FontRef<'_>, ch: char, size_px: f32, weight: f32) -> f32 {
+    glyph_for(font, ch)
+        .and_then(|(face, id)| {
+            let loc = face.axes().location(&[("wght", weight)]);
+            face.glyph_metrics(Size::new(size_px), &loc).advance_width(id)
+        })
+        .unwrap_or(size_px * 0.45)
+}
+
+pub(crate) fn text_width(font: &FontRef<'_>, text: &str, size_px: f32, weight: f32) -> f32 {
+    text.chars()
+        .map(|ch| char_width(font, ch, size_px, weight))
+        .sum()
+}
+
 #[allow(clippy::too_many_arguments)]
-fn draw_text(
+pub(crate) fn draw_text(
     pixmap: &mut Pixmap,
     font: &FontRef<'_>,
     x: f32,
@@ -435,56 +470,34 @@ fn draw_text(
     text: &str,
     max_width: f32,
 ) {
-    let charmap = font.charmap();
-    let loc = font.axes().location(&[("wght", weight)]);
-    let loc_ref: LocationRef<'_> = (&loc).into();
-    let glyph_metrics = font.glyph_metrics(Size::new(size_px), loc_ref);
-    let outlines = font.outline_glyphs();
-    let ellipsis_id = charmap.map('…');
-    let ellipsis_w = ellipsis_id
-        .and_then(|id| glyph_metrics.advance_width(id))
-        .unwrap_or(size_px * 0.6);
-
-    let chars: Vec<char> = text.chars().collect();
-    let mut widths: Vec<f32> = Vec::with_capacity(chars.len());
-    let mut total = 0.0f32;
-    for &ch in &chars {
-        let w = charmap
-            .map(ch)
-            .and_then(|id| glyph_metrics.advance_width(id))
-            .unwrap_or(size_px * 0.45);
-        total += w;
-        widths.push(w);
-    }
-
-    let mut render_chars: Vec<char> = chars;
-    if total > max_width {
-        let mut used = 0.0f32;
-        let mut keep = 0usize;
-        for &w in &widths {
-            if used + w + ellipsis_w > max_width {
-                break;
-            }
-            used += w;
-            keep += 1;
-        }
-        render_chars.truncate(keep);
-        if ellipsis_id.is_some() {
-            render_chars.push('…');
-        }
+    let mut chars: Vec<(char, f32)> = text
+        .chars()
+        .map(|ch| (ch, char_width(font, ch, size_px, weight)))
+        .collect();
+    if chars.iter().map(|(_, width)| width).sum::<f32>() > max_width {
+        let ellipsis = char_width(font, '…', size_px, weight);
+        let mut used = ellipsis;
+        let keep = chars
+            .iter()
+            .take_while(|(_, width)| {
+                used += width;
+                used <= max_width
+            })
+            .count();
+        chars.truncate(keep);
+        chars.push(('…', ellipsis));
     }
 
     let mut paint = Paint::default();
     paint.set_color(color);
     paint.anti_alias = true;
     let mut cursor_x = x;
-
-    for ch in render_chars {
-        let Some(glyph_id) = charmap.map(ch) else {
-            cursor_x += size_px * 0.45;
-            continue;
-        };
-        if let Some(glyph) = outlines.get(glyph_id) {
+    for (ch, width) in chars {
+        if let Some((face, id)) = glyph_for(font, ch)
+            && let Some(glyph) = face.outline_glyphs().get(id)
+        {
+            let loc = face.axes().location(&[("wght", weight)]);
+            let loc_ref: LocationRef<'_> = (&loc).into();
             let mut pen = SkiaPen {
                 pb: PathBuilder::new(),
                 ox: cursor_x,
@@ -497,9 +510,7 @@ fn draw_text(
                 pixmap.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
             }
         }
-        cursor_x += glyph_metrics
-            .advance_width(glyph_id)
-            .unwrap_or(size_px * 0.45);
+        cursor_x += width;
     }
 }
 

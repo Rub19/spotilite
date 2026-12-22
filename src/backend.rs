@@ -782,10 +782,10 @@ pub enum Command {
     },
     /// Read settings JSON from a picked file.
     ImportSettings(PickedFile),
-    /// Render and write a Wrapped PNG poster where a file dialog says.
-    ExportWrappedPng {
+    /// Draw a PNG and write it where a file dialog says.
+    ExportPng {
         selected: PickedFile,
-        export: crate::wrapped_poster::WrappedExport,
+        render: RenderPng,
     },
     /// Read or change the login registration, off the UI thread: it reads
     /// and writes a file, the registry or D-Bus, and the Flatpak portal may
@@ -1062,6 +1062,9 @@ pub struct LyricsRequest {
     pub local_file: Option<std::path::PathBuf>,
 }
 
+/// Draws a PNG, off the UI thread.
+pub type RenderPng = Box<dyn FnOnce() -> Result<Vec<u8>, String> + Send>;
+
 /// A file dialog's answer, `None` when cancelled.
 pub type PickedFile =
     std::pin::Pin<Box<dyn std::future::Future<Output = Option<rfd::FileHandle>> + Send>>;
@@ -1076,7 +1079,7 @@ pub enum Event {
     },
     SettingsExported(Result<std::path::PathBuf, String>),
     SettingsImported(Result<crate::settings::Settings, String>),
-    WrappedExported(Result<std::path::PathBuf, String>),
+    ImageExported(Result<std::path::PathBuf, String>),
     Soloist(crate::soloist::Update),
     AudioCacheCleared(Result<crate::storage::AudioCleared, crate::storage::ClearAudioError>),
     /// The folder picked in the local files dialog; `None` when cancelled.
@@ -1591,12 +1594,7 @@ impl Backend {
         self.send(Command::ImportSettings(Box::pin(selected)));
     }
 
-    pub fn export_wrapped_png(
-        &self,
-        title: &str,
-        filename: &str,
-        export: crate::wrapped_poster::WrappedExport,
-    ) {
+    pub fn export_png(&self, title: &str, filename: &str, render: RenderPng) {
         if self.offline {
             return;
         }
@@ -1605,9 +1603,9 @@ impl Backend {
             .set_file_name(filename)
             .add_filter("PNG", &["png"])
             .save_file();
-        self.send(Command::ExportWrappedPng {
+        self.send(Command::ExportPng {
             selected: Box::pin(selected),
-            export,
+            render,
         });
     }
 
@@ -2615,15 +2613,13 @@ impl Worker {
                         waker.wake();
                     });
                 }
-                Command::ExportWrappedPng { selected, export } => {
+                Command::ExportPng { selected, render } => {
                     let events = self.events.clone();
                     let waker = self.waker.clone();
                     tokio::spawn(async move {
                         let Some(file) = selected.await else { return };
                         let path = file.path().to_path_buf();
-                        let rendered =
-                            tokio::task::spawn_blocking(move || crate::wrapped_poster::render_png(&export))
-                                .await;
+                        let rendered = tokio::task::spawn_blocking(render).await;
                         let result = match rendered {
                             Ok(Ok(bytes)) => tokio::fs::write(&path, bytes)
                                 .await
@@ -2632,7 +2628,7 @@ impl Worker {
                             Ok(Err(e)) => Err(e),
                             Err(e) => Err(e.to_string()),
                         };
-                        let _ = events.send(Event::WrappedExported(result));
+                        let _ = events.send(Event::ImageExported(result));
                         waker.wake();
                     });
                 }

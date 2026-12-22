@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 pub mod artist;
 pub mod collection;
+pub(crate) mod command_bar;
 pub(crate) mod devices;
 mod dialogs;
 pub(crate) mod friends;
@@ -13,6 +14,7 @@ pub mod library;
 mod line;
 pub mod login;
 mod lyrics;
+pub(crate) mod lyrics_card;
 mod mini_player;
 pub mod new_releases;
 pub mod player_bar;

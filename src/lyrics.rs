@@ -624,6 +624,11 @@ fn push_normalized(out: &mut String, space: &mut bool, c: char) {
     }
 }
 
+/// Lowercase text without its Latin accents, for matching what is typed.
+pub(crate) fn plain(text: &str) -> String {
+    text.chars().map(fold).flat_map(char::to_lowercase).collect()
+}
+
 /// The plain letter behind the Latin accents titles most often carry.
 fn fold(c: char) -> char {
     match c {

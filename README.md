@@ -46,7 +46,7 @@ Ensuite, plus rien à télécharger à la main : Spotilite repère les nouvelles
 | **Lecture** | Lecteur intégré ou Spotify Soloist, contrôle des autres appareils Spotify Connect, boucle A-B sur un passage, minuteur de sommeil |
 | **Audio** *(lecteur intégré)* | Fondu enchaîné de 2 à 12 s, vitesse de 0,5× à 2× sans changer la hauteur, pause automatique quand le casque se débranche |
 | **Égaliseur** | 10 bandes, préréglages prêts à l'emploi (basses, aigus, voix…), tes propres préréglages, balance et mono |
-| **Paroles** | Synchronisées ou en lecture libre, décalage réglable par titre, copie en un clic, plein écran |
+| **Paroles** | Synchronisées ou en lecture libre, décalage réglable par titre, copie en un clic, plein écran, carte de paroles à partager en image |
 | **Mini-lecteur** | Petite fenêtre toujours au premier plan, avec la pochette et la ligne chantée |
 | **Raccourcis** | Tous personnalisables, plus des raccourcis globaux qui marchent en jeu |
 | **Playlists** | Export en M3U8, CSV, TXT ou JSON, recherche des doublons, retour au titre en cours |
@@ -72,8 +72,9 @@ Ensuite, plus rien à télécharger à la main : Spotilite repère les nouvelles
 | Titre précédent / suivant | `Ctrl+←` / `Ctrl+→`, ou `Ctrl+Alt+←` / `Ctrl+Alt+→` depuis n'importe où |
 | Volume | `Ctrl+↑` / `Ctrl+↓`, ou `Ctrl+Alt+↑` / `Ctrl+Alt+↓` depuis n'importe où |
 | Reculer / avancer de 10 s | `Maj+←` / `Maj+→` |
+| Barre de commandes : tout lancer par son nom | `Ctrl+K` |
 | Mini-lecteur | `Ctrl+M`, ou l'icône de la barre de lecture |
-| Paroles, plein écran | `L`, `F` |
+| Paroles, grand lecteur | `L`, `F`, ou un clic sur la pochette en cours |
 | Aimer le titre en cours | `B` |
 | Voir et changer les raccourcis | Paramètres → Lecture → **Configurer les raccourcis** |
 

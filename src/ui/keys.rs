@@ -42,6 +42,12 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
     let songs_picked = app.picked_rows(app.page()).is_some();
     let shortcuts = app.settings.shortcuts.clone();
     let is_fullscreen_lyrics = app.lyrics_fullscreen.is_some();
+    // Never over another dialog, which may hold something half written.
+    let command_bar = match app.dialog {
+        Some(Dialog::CommandBar) => Some(Action::CloseDialog),
+        None if !app.mini_player => Some(Action::ShowDialog(Dialog::CommandBar)),
+        _ => None,
+    };
     let mut actions = Vec::new();
     ctx.input_mut(|input| {
         // With songs picked, Shift+Q is the song list's: it queues them.
@@ -90,6 +96,9 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
             );
         }
         key(Modifiers::COMMAND, Key::F, Action::FocusSearch);
+        if let Some(action) = command_bar {
+            key(Modifiers::COMMAND, Key::K, action);
+        }
         key(Modifiers::COMMAND, Key::B, Action::ToggleSidebar);
         key(Modifiers::COMMAND, Key::Comma, Action::Open(Page::Settings));
         key(Modifiers::COMMAND, Key::Q, Action::Quit);
@@ -364,6 +373,10 @@ pub fn shortcuts(locale: Locale) -> Vec<(Cow<'static, str>, Cow<'static, str>)> 
                 gettext(locale, "Ctrl+F  or  /")
             },
             gettext(locale, "Search"),
+        ),
+        (
+            keys(platform_shortcut("Ctrl+K", "Cmd+K")),
+            gettext(locale, "Command bar: play or do anything by name"),
         ),
         (
             keys(SIDEBAR_SHORTCUT),

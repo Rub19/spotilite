@@ -445,11 +445,15 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
             egui::Id::unique("now-playing-cover"),
             drag_sense,
         )
-        .on_hover_cursor(if song.is_some() {
-            egui::CursorIcon::Grab
-        } else {
-            egui::CursorIcon::Default
-        });
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(gettext(app.locale, "Open the large player"));
+    cover_response.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Button,
+            true,
+            gettext(app.locale, "Open the large player"),
+        )
+    });
     // Hovering the cover offers to dock the art large at the sidebar's
     // bottom, the way Spotify expands it. (#92)
     let art_available = now.art_url.is_some() || now.art_small.is_some();
@@ -459,12 +463,10 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
     );
     let offer_expand = art_available && !app.settings.art_expanded && app.settings.sidebar_visible;
     let over_expand = offer_expand && ui.rect_contains_pointer(expand_rect);
+    // The album stays one click away on the title.
     if cover_response.clicked() && !over_expand {
-        if let Some(id) = &now.album_id {
-            app.actions.push(Action::Open(Page::Album(id.clone())));
-        } else if let Some(id) = &now.show_id {
-            app.actions.push(Action::Open(Page::Show(id.clone())));
-        }
+        app.actions
+            .push(Action::SetLyricsFullscreen(app.lyrics_fullscreen.is_none()));
     }
     if offer_expand && (cover_response.hovered() || over_expand) {
         let expand = ui.interact(

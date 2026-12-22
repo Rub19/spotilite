@@ -1143,6 +1143,10 @@ pub enum Dialog {
     },
     ConfirmResetSettings,
     Shortcuts,
+    /// The Ctrl+K bar: type a name or a command, press Enter.
+    CommandBar,
+    /// Chosen lines of the song made into an image to share.
+    LyricsCard,
     /// The signed-in account is not Premium, so nothing will play.
     PremiumNeeded,
     /// Introduce personal Spotify apps to eligible listeners once.

@@ -4884,14 +4884,6 @@ msgstr "Toujours au premier plan : Désactivé"
 msgid "Export Wrapped image"
 msgstr "Exporter l'image Wrapped"
 
-#: src/app.rs
-msgid "Wrapped card saved to {file}"
-msgstr "Carte Wrapped enregistrée vers {file}"
-
-#: src/app.rs
-msgid "Couldn't export Wrapped image: {error}"
-msgstr "Impossible d'exporter l'image Wrapped : {error}"
-
 #: src/ui/stats.rs
 msgid "Monthly Wrapped"
 msgstr "Wrapped mensuel"
@@ -4967,3 +4959,59 @@ msgstr "Plus récent"
 #: src/ui/search.rs
 msgid "From your library and recent plays"
 msgstr "Dans votre bibliothèque et vos écoutes récentes"
+
+#: src/ui/player_bar.rs
+msgid "Open the large player"
+msgstr "Ouvrir le grand lecteur"
+
+#: src/app.rs
+msgid "Image saved to {file}"
+msgstr "Image enregistrée dans {file}"
+
+#: src/app.rs
+msgid "Couldn't save the image: {error}"
+msgstr "Impossible d’enregistrer l’image : {error}"
+
+#: src/ui/keys.rs
+msgid "Command bar: play or do anything by name"
+msgstr "Barre de commandes : tout lancer par son nom"
+
+#: src/ui/lyrics.rs
+msgid "Create a lyrics card"
+msgstr "Créer une carte de paroles"
+
+#: src/ui/lyrics_card.rs
+msgid "Lyrics card"
+msgstr "Carte de paroles"
+
+#: src/ui/lyrics_card.rs
+msgid "Choose up to {count} lines."
+msgstr "Choisissez jusqu’à {count} lignes."
+
+#: src/ui/lyrics_card.rs
+msgid "Copy the image"
+msgstr "Copier l’image"
+
+#: src/ui/lyrics_card.rs
+msgid "Image copied"
+msgstr "Image copiée"
+
+#: src/ui/lyrics_card.rs
+msgid "Save the lyrics card"
+msgstr "Enregistrer la carte de paroles"
+
+#: src/ui/command_bar.rs
+msgid "Pause at the end of this song"
+msgstr "Mettre en pause à la fin du titre"
+
+#: src/ui/command_bar.rs
+msgid "Search Spotify for “{query}”"
+msgstr "Rechercher « {query} » sur Spotify"
+
+#: src/ui/command_bar.rs
+msgid "Play a playlist, set a timer, open a page…"
+msgstr "Lancer une playlist, régler un minuteur, ouvrir une page…"
+
+#: src/ui/command_bar.rs
+msgid "Enter to play, Ctrl+Enter to open the page"
+msgstr "Entrée pour lancer, Ctrl+Entrée pour ouvrir la page"

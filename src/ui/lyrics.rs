@@ -276,6 +276,16 @@ fn options_menu(app: &mut App, ui: &mut egui::Ui, palette: &theme::Palette) {
         if widgets::menu_item(menu, palette, Some(Icon::Copy), &gettext(locale, "Copy lyrics")) {
             app.actions.push(Action::CopyText(text.trim().to_string()));
         }
+        if super::lyrics_card::offered(app)
+            && widgets::menu_item(
+                menu,
+                palette,
+                Some(Icon::Sparkles),
+                &gettext(locale, "Create a lyrics card"),
+            )
+        {
+            super::lyrics_card::open(app);
+        }
         if !synced {
             return;
         }

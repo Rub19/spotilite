@@ -1691,6 +1691,20 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                 app.search.catalogue_pending = true;
             }
             "shortcuts" => app.dialog = Some(Dialog::Shortcuts),
+            "command-bar" => {
+                app.command_bar.query = "bonobo".into();
+                app.dialog = Some(Dialog::CommandBar);
+            }
+            "command-timer" => {
+                app.command_bar.query = "minuteur 30".into();
+                app.dialog = Some(Dialog::CommandBar);
+            }
+            "lyrics-card" => {
+                app.lyrics_uri = app.now_playing().map(|now| now.uri);
+                app.lyrics = Loadable::Loaded(Some(sample_lyrics()));
+                crate::ui::lyrics_card::open(app);
+                app.dialog = Some(Dialog::LyricsCard);
+            }
             "premium" => app.dialog = Some(Dialog::PremiumNeeded),
             "edit" => {
                 app.dialog = Some(Dialog::EditPlaylist {
@@ -4008,6 +4022,62 @@ mod tests {
         );
         assert!(app.dialog.is_none());
         assert!(app.settings.personal_app_intro_seen);
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn the_playing_cover_opens_and_leaves_the_large_player() {
+        use egui::accesskit::{Action as AccessibleAction, Role};
+        let (ctx, mut app) = accessible_app("cover-large-player");
+        accessible_frame(&ctx, &mut app, vec![]);
+        for open in [true, false] {
+            let tree = accessible_frame(&ctx, &mut app, vec![]);
+            let cover = accessible_node(&tree, "Open the large player", Role::Button);
+            let click = accessible_action(cover, AccessibleAction::Click, None);
+            accessible_frame(&ctx, &mut app, vec![click]);
+            assert_eq!(app.lyrics_fullscreen.is_some(), open);
+        }
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn the_command_bar_runs_what_is_typed() {
+        let (ctx, mut app) = accessible_app("command-bar");
+        let open = || vec![keyboard(egui::Key::K, egui::Modifiers::COMMAND)];
+        let run = |ctx: &egui::Context, app: &mut App, typed: &str| {
+            accessible_frame(ctx, app, open());
+            assert!(matches!(app.dialog, Some(Dialog::CommandBar)));
+            for _ in 0..3 {
+                accessible_frame(ctx, app, vec![]);
+            }
+            accessible_frame(ctx, app, vec![egui::Event::Text(typed.into())]);
+            assert_eq!(app.command_bar.query, typed, "typing goes into the bar");
+            let enter = keyboard(egui::Key::Enter, egui::Modifiers::NONE);
+            accessible_frame(ctx, app, vec![enter]);
+            accessible_frame(ctx, app, vec![]);
+        };
+        run(&ctx, &mut app, "timer 30");
+        assert!(matches!(app.sleep, Some(crate::app::Sleep::At(_))));
+        assert!(app.dialog.is_none(), "the bar closes behind the command");
+        assert!(app.command_bar.query.is_empty(), "and starts empty next time");
+        run(&ctx, &mut app, "statist");
+        assert_eq!(app.page(), &Page::Stats);
+        run(&ctx, &mut app, "zzz nothing here");
+        assert_eq!(app.page(), &Page::Search);
+
+        app.lyrics_uri = app.now_playing().map(|now| now.uri);
+        app.lyrics = Loadable::Loaded(Some(sample_lyrics()));
+        run(&ctx, &mut app, "lyrics card");
+        assert!(matches!(app.dialog, Some(Dialog::LyricsCard)));
+        assert!(app.lyrics_card.is_some());
+        accessible_frame(&ctx, &mut app, open());
+        assert!(
+            matches!(app.dialog, Some(Dialog::LyricsCard)),
+            "never over another dialog"
+        );
+        app.actions.push(Action::CloseDialog);
+        accessible_frame(&ctx, &mut app, vec![]);
+        assert!(app.lyrics_card.is_none(), "its image leaves memory");
         app.backend.shutdown();
     }
 
@@ -9422,6 +9492,7 @@ mod tests {
         app.show_lyrics_panel = false;
         for dialog in [
             Dialog::Shortcuts,
+            Dialog::CommandBar,
             Dialog::CreatePlaylist {
                 name: "x".into(),
                 public: true,

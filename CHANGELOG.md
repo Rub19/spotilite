@@ -2,6 +2,16 @@
 
 Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 
+## 0.19.3 — 22 décembre 2026
+
+### Ajouté
+- **Barre de commandes** (`Ctrl+K`) : tape le nom d'une playlist, d'un artiste, d'un album ou d'un titre et appuie sur Entrée pour le lancer. Elle comprend aussi « minuteur 30 », « volume 40 » et les noms des pages. Elle cherche dans ce que l'app connaît déjà, donc sans attendre Spotify.
+- **Carte de paroles** : jusqu'à 8 lignes deviennent une image avec la pochette et sa couleur, à copier ou à enregistrer. Elle se trouve dans le menu « … » des paroles.
+
+### Amélioré
+- **Grand lecteur** : un clic sur la pochette en cours l'ouvre. L'album reste accessible en cliquant sur le titre.
+- **Recherche** : les résultats déjà connus sont trouvés même sans les accents.
+
 ## 0.19.2 — 22 décembre 2026
 
 ### Amélioré
