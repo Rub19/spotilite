@@ -470,7 +470,8 @@ pub struct App {
     #[cfg(test)]
     autostart_sent: Vec<crate::backend::AutostartRequest>,
     /// Whether the tray menu last offered Pause rather than Play.
-    tray_playing: bool,
+    /// What the tray menu's words were last set for.
+    tray_labelled: (Locale, bool),
     tray_recent_uris: Vec<String>,
     tray_recent_shown: Vec<(String, String)>,
     tray_tooltip: String,
@@ -1184,9 +1185,19 @@ const LYRICS_RETRIES: [Duration; 4] = [
 /// How often a volume drag updates our own Soloist.
 const SOLOIST_VOLUME_PACE: Duration = Duration::from_millis(100);
 
-/// The tray menu's Play or Pause entry, for what is playing.
-fn play_pause_label(playing: bool) -> &'static str {
-    if playing { "Pause" } else { "Play" }
+/// The tray menu's entries whose words follow the language and playback.
+fn tray_labels(locale: Locale, playing: bool) -> [(&'static str, String); 7] {
+    let play_pause = if playing { "Pause" } else { "Play" };
+    [
+        (TRAY_SHOW, gettext(locale, "Show or hide Spotilite")),
+        (TRAY_MAIN_WINDOW, gettext(locale, "Open main window")),
+        (TRAY_PLAY_PAUSE, gettext(locale, play_pause)),
+        (TRAY_NEXT, gettext(locale, "Next")),
+        (TRAY_PREVIOUS, gettext(locale, "Previous")),
+        (TRAY_RECENT_HEADER, gettext(locale, "Recent playlists")),
+        (TRAY_QUIT, gettext(locale, "Quit")),
+    ]
+    .map(|(id, label)| (id, label.into_owned()))
 }
 
 /// macOS: whether the Dock shows Spotilite. Settings can take it out, but
@@ -1215,8 +1226,10 @@ fn tray_icon_colour(choice: crate::settings::TrayIcon) -> fastframe_tray::IconCo
 
 /// The tray item: Spotilite's icon, and a menu that shows or hides the
 /// window, controls playback and quits.
-fn tray_config() -> fastframe_tray::Config {
+fn tray_config(locale: Locale) -> fastframe_tray::Config {
     use fastframe_tray::MenuItem;
+    let [show, main_window, play_pause, next, previous, recent, quit] =
+        tray_labels(locale, false).map(|(id, label)| MenuItem::action(id, label));
     fastframe_tray::Config {
         id: "spotifast",
         title: "Spotilite".into(),
@@ -1224,23 +1237,21 @@ fn tray_config() -> fastframe_tray::Config {
         template_icon: Some(util::tray_template_rgba),
         themed_icon: true,
         menu: vec![
-            MenuItem::action(TRAY_SHOW, "Show or hide Spotilite"),
-            MenuItem::action(TRAY_MAIN_WINDOW, "Open main window"),
+            show,
+            main_window,
             MenuItem::Separator,
-            MenuItem::action(TRAY_PLAY_PAUSE, play_pause_label(false)),
-            MenuItem::action(TRAY_NEXT, "Next"),
-            MenuItem::action(TRAY_PREVIOUS, "Previous"),
+            play_pause,
+            next,
+            previous,
             MenuItem::Separator,
-            MenuItem::action(TRAY_RECENT_HEADER, "Recent playlists")
-                .enabled(false)
-                .visible(false),
+            recent.enabled(false).visible(false),
             MenuItem::action(TRAY_RECENT_IDS[0], String::new()).visible(false),
             MenuItem::action(TRAY_RECENT_IDS[1], String::new()).visible(false),
             MenuItem::action(TRAY_RECENT_IDS[2], String::new()).visible(false),
             MenuItem::action(TRAY_RECENT_IDS[3], String::new()).visible(false),
             MenuItem::action(TRAY_RECENT_IDS[4], String::new()).visible(false),
             MenuItem::Separator,
-            MenuItem::action(TRAY_QUIT, "Quit"),
+            quit,
         ],
     }
 }
@@ -1342,9 +1353,10 @@ impl App {
             media_controls
         };
         let wake = waker.clone();
+        let tray_locale = settings.language.resolve();
         let mut tray = options
             .tray
-            .then(|| fastframe_tray::Tray::spawn(tray_config(), move || wake.wake()))
+            .then(|| fastframe_tray::Tray::spawn(tray_config(tray_locale), move || wake.wake()))
             .flatten();
         if let Some(tray) = &mut tray {
             tray.set_icon_colour(tray_icon_colour(settings.tray_icon));
@@ -1397,7 +1409,7 @@ impl App {
             autostart_live: options.autostart,
             #[cfg(test)]
             autostart_sent: Vec::new(),
-            tray_playing: false,
+            tray_labelled: (tray_locale, false),
             tray_recent_uris: Vec::new(),
             tray_recent_shown: Vec::new(),
             tray_tooltip: String::new(),
@@ -3135,7 +3147,7 @@ impl App {
                                 // Translators: {size} includes its unit, such as 12.5 MB.
                                 gettext(self.locale, "Cleared {size} of audio").replace(
                                     "{size}",
-                                    &crate::storage::format_bytes(cleared.bytes),
+                                    &crate::storage::format_bytes(self.locale, cleared.bytes),
                                 ),
                             );
                             if cleared.skipped > 0 {
@@ -3207,7 +3219,14 @@ impl App {
                     result: Ok(path),
                 } => self.toast(
                     // Translators: {file} is a file name and {count} is the track count.
-                    gettext(self.locale, "Exported {count} tracks to {file}")
+                    gettext(
+                        self.locale,
+                        if count == 1 {
+                            "Exported {count} track to {file}"
+                        } else {
+                            "Exported {count} tracks to {file}"
+                        },
+                    )
                         .replace("{count}", &count.to_string())
                         .replace(
                             "{file}",
@@ -3397,7 +3416,9 @@ impl App {
                     config,
                     result,
                 } => self.handle_proxy_applied(request, config, result),
-                Event::Error(message) => self.toast_error(message),
+                Event::Error(message) => {
+                    self.toast_error(engine_error_text(self.locale, &message));
+                }
                 Event::Rootlist { result } => match result {
                     Ok(rootlist) => {
                         let account_id = self.user_id().map(str::to_owned).or_else(|| {
@@ -4161,6 +4182,7 @@ impl App {
     fn reset_data(&mut self) {
         // A held Liked Songs play belongs to the signed-out account.
         self.liked_play_wait = None;
+        self.drop_waiting_spread_out();
         self.pending_remote_volume = None;
         self.settled_remote_volume = None;
         self.local_transfer_sequence = None;
@@ -5051,7 +5073,12 @@ impl App {
     }
 
     /// Whether every row of playlist `id` is loaded, or as many as can be.
+    /// Liked Songs go by their URI.
     fn whole_playlist(&self, id: &str) -> bool {
+        if id.ends_with(":collection") {
+            let liked = &self.library.liked;
+            return liked.is_complete() || liked.error.is_some() || !self.network_reachable;
+        }
         self.playlist_pages.get(id).is_none_or(|page| {
             page.items.is_complete() || page.items.error.is_some() || !self.network_reachable
         })
@@ -5079,8 +5106,99 @@ impl App {
             .is_some_and(|page| page.items.base_offset > 0 && !page.items.loading)
         {
             self.load_playlist_items_at(&id, 0);
+        } else if id.ends_with(":collection") {
+            self.load_more(Page::LikedSongs);
         } else {
             self.load_more(Page::Playlist(id));
+        }
+    }
+
+    /// Forgets a spread-out shuffle still loading its songs: a newer choice
+    /// must not be undone when they arrive.
+    fn drop_waiting_spread_out(&mut self) {
+        if matches!(
+            self.whole_playlist_wait,
+            Some((_, Action::PlaySpreadOut(_)))
+        ) {
+            self.whole_playlist_wait = None;
+        }
+    }
+
+    /// Plays the songs of a playlist or Liked Songs with artists apart and
+    /// those heard lately last. The order is made here and sent as a list,
+    /// as a sorted view is, so shuffle must be off to keep it.
+    fn play_spread_out(&mut self, uri: String, ctx: &egui::Context) {
+        use rand::seq::SliceRandom;
+        let hidden = self.hidden_songs.get(&uri);
+        let song = |item: &PlayableItem| {
+            let playable = crate::ui::widgets::row_playable(item)
+                && !hidden.is_some_and(|songs| songs.contains(item.uri()));
+            playable.then(|| {
+                let artist = match item {
+                    PlayableItem::Track(track) => track
+                        .artists
+                        .first()
+                        .map(|artist| artist.name.clone())
+                        .unwrap_or_default(),
+                    PlayableItem::Episode(_) => item.subtitle(),
+                };
+                (item.uri().to_string(), artist)
+            })
+        };
+        let mut songs: Vec<(String, String)> = match uri.strip_prefix("spotify:playlist:") {
+            Some(id) => self
+                .playlist_pages
+                .get(id)
+                .into_iter()
+                .flat_map(|page| &page.items.items)
+                .filter_map(|row| song(row.playable()?))
+                .collect(),
+            None => self
+                .library
+                .liked
+                .items
+                .iter()
+                .filter_map(|saved| song(&PlayableItem::Track(saved.track.clone())))
+                .collect(),
+        };
+        songs.shuffle(&mut rand::rng());
+        let heard: Vec<&str> = self
+            .plays
+            .plays()
+            .iter()
+            .map(|play| play.track.uri.as_str())
+            .collect();
+        let order = crate::playlist_tools::spread_out(songs, &heard, MAX_PLAYED_URIS);
+        let Some(first) = order.first().cloned() else {
+            self.toast(gettext(self.locale, "No playable songs in this view"));
+            return;
+        };
+        let count = order.len();
+        if self.shuffle_wanted || self.now_playing().is_some_and(|now| now.shuffle) {
+            self.set_shuffle(false);
+        }
+        self.apply(
+            Action::PlayFromRow {
+                context: RowContext::View {
+                    uris: order.into(),
+                    context_uri: uri,
+                    editable_playlist: None,
+                },
+                uri: String::new(),
+                index: 0,
+            },
+            ctx,
+        );
+        // Not when there was no device to play on.
+        if self.play_pending(&first) {
+            self.toast(
+                // Translators: {count} is a number of songs. "Shuffle" is the player's button.
+                gettext(
+                    self.locale,
+                    "Spread-out shuffle, songs: {count}. Shuffle is off to keep this order.",
+                )
+                .replace("{count}", &count.to_string()),
+            );
         }
     }
 
@@ -6094,10 +6212,12 @@ impl App {
         }
         let playing = self.now_playing().is_some_and(|now| now.playing);
         if let Some(tray) = &mut self.tray
-            && self.tray_playing != playing
+            && self.tray_labelled != (self.locale, playing)
         {
-            self.tray_playing = playing;
-            tray.set_label(TRAY_PLAY_PAUSE, play_pause_label(playing));
+            self.tray_labelled = (self.locale, playing);
+            for (id, label) in tray_labels(self.locale, playing) {
+                tray.set_label(id, label);
+            }
         }
         if let Some(tray) = &mut self.tray {
             // Changes the item only when the setting did.
@@ -6131,7 +6251,6 @@ impl App {
             );
             if let Some(tray) = &mut self.tray {
                 let any = !recent_playlists.is_empty();
-                tray.set_label(TRAY_RECENT_HEADER, gettext(self.locale, "Recent playlists"));
                 tray.set_visible(TRAY_RECENT_HEADER, any);
                 for (index, id) in TRAY_RECENT_IDS.iter().enumerate() {
                     if let Some((_, name)) = recent_playlists.get(index) {
@@ -8505,7 +8624,7 @@ impl App {
                     cover.error = None;
                 }
                 Ok(None) => {}
-                Err(error) => cover.error = Some(error),
+                Err(error) => cover.error = Some(engine_error_text(self.locale, &error)),
             }
         }
     }
@@ -9701,7 +9820,7 @@ impl App {
                 match result {
                     Ok(snapshot) => {
                         if !message.is_empty() {
-                            self.toast(message);
+                            self.toast(playlist_change_text(self.locale, &message));
                         }
                         let mut generation = None;
                         if let Some(page) = self.playlist_pages.get_mut(&id) {
@@ -11211,6 +11330,7 @@ impl App {
         }
         // Whatever starts now outranks a play-search still in flight.
         self.supersede_play_search();
+        self.drop_waiting_spread_out();
         // A play from a row names its row again after this.
         self.played_row = None;
         self.resume_load = None;
@@ -13264,6 +13384,7 @@ impl App {
                     | Action::PlayUris { .. }
                     | Action::PlayFromRow { .. }
                     | Action::ShufflePlay(_)
+                    | Action::PlaySpreadOut(_)
                     | Action::TogglePlay
                     | Action::Next
                     | Action::Previous
@@ -13327,9 +13448,11 @@ impl App {
                 | Action::Previous
                 | Action::Transfer(_)
                 | Action::SetSoloist(_)
-        ) && self.liked_play_wait.take().is_some()
-        {
-            self.clear_play_pending();
+        ) {
+            self.drop_waiting_spread_out();
+            if self.liked_play_wait.take().is_some() {
+                self.clear_play_pending();
+            }
         }
         match action {
             Action::Open(page) => self.open(page),
@@ -13507,6 +13630,14 @@ impl App {
                 // The random starting song is picked in `play_request`,
                 // which every shuffled play goes through.
                 self.play_request(PlayRequest::context(uri), true);
+            }
+            Action::PlaySpreadOut(uri) => {
+                let id = uri.strip_prefix("spotify:playlist:").unwrap_or(&uri);
+                if self.whole_playlist(id) {
+                    self.play_spread_out(uri, ctx);
+                } else {
+                    self.wait_for_playlist(id.to_string(), Action::PlaySpreadOut(uri));
+                }
             }
             Action::TogglePlay => self.toggle_play(),
             Action::Next if self.resume_only() => {
@@ -13858,7 +13989,12 @@ impl App {
                     self.cover_request = self.cover_request.wrapping_add(1);
                     cover.request = Some(self.cover_request);
                     cover.error = None;
-                    self.backend.choose_playlist_cover(id, self.cover_request);
+                    self.backend.choose_playlist_cover(
+                        id,
+                        self.cover_request,
+                        &gettext(self.locale, "Choose playlist cover"),
+                        &gettext(self.locale, "JPEG or PNG image"),
+                    );
                 }
             }
             Action::UploadPlaylistCover(id) => {
@@ -14551,8 +14687,15 @@ impl App {
                     self.remove_playlist_rows(playlist_id, rows);
                     self.toast(
                         // Translators: {count} is the number of duplicate entries removed.
-                        gettext(self.locale, "Removed {count} duplicate copies")
-                            .replace("{count}", &count.to_string()),
+                        gettext(
+                            self.locale,
+                            if count == 1 {
+                                "Removed {count} duplicate copy"
+                            } else {
+                                "Removed {count} duplicate copies"
+                            },
+                        )
+                        .replace("{count}", &count.to_string()),
                     );
                 }
             }
@@ -15074,7 +15217,9 @@ impl App {
             // The same request the window's own close button makes, so the
             // close-to-tray setting decides what follows.
             Action::CloseWindow => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
-            Action::ChooseLocalFilesFolder => self.backend.choose_local_files_folder(),
+            Action::ChooseLocalFilesFolder => self
+                .backend
+                .choose_local_files_folder(&gettext(self.locale, "Choose the local files folder")),
             Action::ForgetLocalFilesFolder => self.set_local_files_folder(None),
             Action::OpenLocalFilesFolder => {
                 if let Some(folder) = self.settings.local_files_folder() {
@@ -16529,7 +16674,48 @@ fn fill_availability(availability: &HashMap<String, bool>, items: &mut [Playlist
 
 /// The playback engine reports in English from its own thread. The
 /// messages the interface recognises are shown in the user's language.
-fn engine_error_text(locale: Locale, error: &str) -> String {
+/// What an edit of a playlist did, as the backend words it.
+fn playlist_change_text(locale: Locale, message: &str) -> String {
+    match message.strip_prefix("Added to ") {
+        // Translators: {name} is a playlist.
+        Some(name) => gettext(locale, "Added to {name}").replace("{name}", name),
+        None if message == "Removed from playlist" => {
+            gettext(locale, "Removed from playlist").into_owned()
+        }
+        None => message.to_owned(),
+    }
+}
+
+/// Messages the backend words in English, shown in the interface language.
+const BACKEND_ERRORS: [&str; 13] = [
+    "Local playback isn't set up on this computer yet",
+    "Local playback keeps dropping. Re-enable it from Settings.",
+    "Spotify rejected the saved sign-in. Please sign in again.",
+    "Couldn't open that image. Check that it is still available.",
+    "Choose a JPEG or PNG file.",
+    "Couldn't read that image. Try another file.",
+    "Couldn't encode this image. Try another file.",
+    "This image is too detailed for Spotify's upload limit. Choose a smaller image.",
+    "Choose an image smaller than 20 MB.",
+    "Choose a JPEG or PNG image.",
+    "Couldn't decode this image. Choose a valid JPEG or PNG no larger than 8192 pixels per side.",
+    "This image needs too much memory. Choose a smaller JPEG or PNG.",
+    "Couldn't decode this image. Try another JPEG or PNG.",
+];
+
+pub(crate) fn engine_error_text(locale: Locale, error: &str) -> String {
+    if let Some(known) = BACKEND_ERRORS.into_iter().find(|known| *known == error) {
+        return gettext(locale, known).into_owned();
+    }
+    for (prefix, text) in [
+        ("Couldn't reach Spotify: ", "Couldn't reach Spotify: {error}"),
+        ("Sign-in failed: ", "Sign-in failed: {error}"),
+        ("Playback error: ", "Playback error: {error}"),
+    ] {
+        if let Some(rest) = error.strip_prefix(prefix) {
+            return gettext(locale, text).replace("{error}", &engine_error_text(locale, rest));
+        }
+    }
     if error == crate::player::AUDIO_KEY_REFUSED {
         return gettext(
             locale,
@@ -17163,6 +17349,17 @@ mod tests {
         let german = engine_error_text(Locale::German, crate::sink::NO_DEVICE);
         assert_ne!(german, crate::sink::NO_DEVICE);
         assert!(!german.is_empty());
+        assert_eq!(
+            engine_error_text(Locale::French, "Sign-in failed: Choose a JPEG or PNG file."),
+            "Échec de la connexion : Choisissez un fichier JPEG ou PNG.",
+        );
+        for known in super::BACKEND_ERRORS {
+            assert_ne!(engine_error_text(Locale::French, known), known);
+        }
+        assert_eq!(
+            playlist_change_text(Locale::French, "Added to Added to"),
+            "Ajouté à Added to"
+        );
         assert_eq!(
             engine_error_text(Locale::German, "Something else"),
             "Something else"
@@ -25349,6 +25546,47 @@ mod tests {
             Some(liked.as_str())
         );
         assert!(sent_play(&sent[0]).uris.is_empty());
+        app.backend.shutdown();
+    }
+
+    /// A spread-out shuffle sends Soloist the page's own songs as a list,
+    /// with shuffle off, once they are all loaded and unless something else
+    /// was chosen meanwhile.
+    #[test]
+    fn a_spread_out_shuffle_sends_every_song_with_shuffle_off() {
+        let (ctx, mut app) = listening_on_soloist("soloist-spread-out");
+        app.network_reachable = true;
+        let liked = crate::link::liked_songs_uri("listener");
+        app.library.liked.items = liked_rows(&["spotify:track:a", "spotify:track:b"]);
+        app.library.liked.loaded_once = true;
+        app.library.liked.next_offset = Some(2);
+        app.shuffle_wanted = true;
+
+        app.apply(Action::PlaySpreadOut(liked.clone()), &ctx);
+        assert!(app.whole_playlist_wait.is_some(), "more songs to load");
+        assert!(app.shuffle_wanted, "nothing changes while it waits");
+        app.apply(Action::Next, &ctx);
+        assert!(app.whole_playlist_wait.is_none(), "a newer choice wins");
+        app.backend.take_remote_play_requests();
+        app.backend.take_remote_shuffle_requests();
+
+        app.library.liked.next_offset = None;
+        app.apply(Action::PlaySpreadOut(liked.clone()), &ctx);
+        assert!(!app.shuffle_wanted);
+        assert!(matches!(
+            app.backend.take_remote_shuffle_requests().as_slice(),
+            [ApiRequest::Remote { flag: false, .. }]
+        ));
+        let sent = app.backend.take_remote_play_requests();
+        assert_eq!(sent.len(), 1);
+        assert!(matches!(sent[0], ApiRequest::Remote { .. }));
+        let play = sent_play(&sent[0]);
+        assert_eq!(play.context_uri, None);
+        assert_eq!(play.offset_position, Some(0));
+        let mut uris = play.uris.clone();
+        uris.sort();
+        assert_eq!(uris, ["spotify:track:a", "spotify:track:b"]);
+        assert_eq!(app.playing_context_uri(), Some(liked));
         app.backend.shutdown();
     }
 

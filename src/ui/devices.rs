@@ -117,6 +117,9 @@ fn enable_playback_row(app: &mut App, ui: &mut egui::Ui) {
             | crate::backend::LocalPlayback::WaitingForNetwork
     );
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::click());
+    let label = gettext(app.locale, "Set up playback here");
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !authorizing, &label));
+    theme::focus_ring(ui, &response);
     if response.hovered() && !authorizing {
         ui.painter()
             .rect_filled(rect, egui::CornerRadius::same(6), palette.surface_hover);
@@ -178,6 +181,10 @@ fn receiver_row(app: &mut App, ui: &mut egui::Ui, receiver: &crate::zeroconf::Re
     let palette = app.palette;
     let activating = app.activating_receiver.as_deref() == Some(receiver.name.as_str());
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, !activating, &receiver.name)
+    });
+    theme::focus_ring(ui, &response);
     if response.hovered() && !activating {
         ui.painter()
             .rect_filled(rect, egui::CornerRadius::same(6), palette.surface_hover);

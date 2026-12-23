@@ -226,11 +226,20 @@ fn audio_file_id(root: &Path, path: &Path) -> Option<librespot_core::file_id::Fi
     Some(librespot_core::file_id::FileId::from_raw(&id))
 }
 
+/// A size such as "4.5 GB" as `locale` writes it.
+pub(crate) fn size_text(locale: crate::i18n::Locale, size: &str) -> String {
+    if locale == crate::i18n::Locale::French {
+        size.replace('.', ",").replace('B', "o")
+    } else {
+        size.to_owned()
+    }
+}
+
 /// Decimal units. Keep nonempty
 /// files visibly nonzero, even below one kilobyte.
-pub(crate) fn format_bytes(bytes: u64) -> String {
+pub(crate) fn format_bytes(locale: crate::i18n::Locale, bytes: u64) -> String {
     if bytes < 1_000 {
-        return format!("{bytes} B");
+        return size_text(locale, &format!("{bytes} B"));
     }
     let units = ["kB", "MB", "GB", "TB", "PB", "EB"];
     let mut value = bytes as f64 / 1_000.0;
@@ -239,7 +248,7 @@ pub(crate) fn format_bytes(bytes: u64) -> String {
         value /= 1_000.0;
         unit += 1;
     }
-    format!("{value:.1} {}", units[unit])
+    size_text(locale, &format!("{value:.1} {}", units[unit]))
 }
 
 #[cfg(test)]
@@ -378,8 +387,10 @@ mod tests {
             (4_000_000_000, "4.0 GB"),
             (u64::MAX, "18.4 EB"),
         ] {
-            assert_eq!(format_bytes(bytes), expected);
+            assert_eq!(format_bytes(crate::i18n::Locale::English, bytes), expected);
         }
+        let french = crate::i18n::Locale::French;
+        assert_eq!(format_bytes(french, 12_500_000), "12,5 Mo");
     }
 
     #[test]

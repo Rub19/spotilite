@@ -3718,14 +3718,15 @@ mod tests {
         let (ctx, mut app) = accessible_app("library-grid-drop-highlight");
         app.settings.sidebar_grid = true;
         let tree = accessible_frame(&ctx, &mut app, vec![]);
+        // The sidebar's card: Home has a tile of the same name.
         let liked = tree
             .nodes
             .iter()
-            .find_map(|(_, node)| {
-                (node.role() == Role::Button && node.label() == Some("Liked Songs"))
-                    .then(|| node.bounds())
-                    .flatten()
+            .filter(|(_, node)| {
+                node.role() == Role::Button && node.label() == Some("Liked Songs")
             })
+            .filter_map(|(_, node)| node.bounds())
+            .min_by(|a, b| a.x0.total_cmp(&b.x0))
             .expect("Liked Songs card");
         let pos = egui::pos2(liked.x0 as f32 + 24.0, liked.y0 as f32 + 24.0);
         egui::DragAndDrop::set_payload(
@@ -4489,7 +4490,7 @@ mod tests {
             "Audio cache · 27 B".to_owned(),
             format!(
                 "Play history · {}",
-                crate::storage::format_bytes(history_size)
+                crate::storage::format_bytes(crate::i18n::Locale::English, history_size)
             ),
         ] {
             assert!(text.iter().any(|text| text == &label), "{text:?}");

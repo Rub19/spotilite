@@ -38,9 +38,11 @@ Le nom affiché est **Spotilite** (choix confirmé). « Soloist » désigne le l
 - [x] **Recherche** : historique des recherches ; recherche dans les paramètres.
 - [x] **Barre de commandes** (`Ctrl+K`) : bibliothèque, écoutes récentes, pages, commandes, minuteur et volume.
 - [x] **Affichage** : zoom de l'interface ; liste de titres compacte ; barre de titre personnalisée.
-- [x] **Accessibilité** : arbre AccessKit, avec les libellés lus par les lecteurs d'écran.
+- [x] **Accessibilité** : arbre AccessKit, avec les libellés lus par les lecteurs d'écran ; textes des thèmes fournis au niveau WCAG AA (testé).
+- [x] **Barre de lecture** : boutons au choix et mode minimal.
+- [x] **Mélange espacé** : ordre fait par l'app, à part de l'aléatoire de Spotify.
 - [x] **Langues** : traductions (gettext), dont le français.
-- [~] **Transitions animées entre pages** : seulement des fondus ponctuels.
+- [x] **Transitions animées** : fondu entre les pages et entre les titres, coupé si Windows réduit les animations.
 - [x] **Theme Studio** : six couleurs à régler (les nuances suivent), aperçu en direct sur toute l'app, alerte de contraste, import/export JSON. Un thème fourni n'est jamais écrasé.
 
 - [x] **Paramètres** : catégories avec icônes (une affichée à la fois), recherche dans toutes les catégories, réglages séparés par de fines lignes.

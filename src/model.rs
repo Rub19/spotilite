@@ -1256,6 +1256,9 @@ pub enum Action {
         index: u32,
     },
     ShufflePlay(String),
+    /// Play the songs of a playlist or Liked Songs, by URI, in an order made
+    /// here (see [`crate::playlist_tools::spread_out`]), with shuffle off.
+    PlaySpreadOut(String),
     TogglePlay,
     Next,
     Previous,

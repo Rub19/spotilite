@@ -475,6 +475,8 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
             egui::Id::unique("now-playing-art-expand"),
             Sense::click(),
         );
+        let label = gettext(app.locale, "Enlarge cover");
+        expand.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
         ui.painter()
             .circle_filled(expand_rect.center(), 9.0, palette.panel.gamma_multiply(0.9));
         Icon::ChevronUp.image(palette.text, 12.0).paint_at(

@@ -517,6 +517,19 @@ pub fn actions_row(
                         actions.owned_playlist.as_ref(),
                     );
                 }
+                if actions.save_radio.is_none()
+                    && (uri.starts_with("spotify:playlist:") || uri.ends_with(":collection"))
+                {
+                    widgets::menu_separator(ui, &palette);
+                    if widgets::menu_item(
+                        ui,
+                        &palette,
+                        Some(Icon::Shuffle),
+                        &gettext(locale, "Spread-out shuffle"),
+                    ) {
+                        app.actions.push(Action::PlaySpreadOut(uri.clone()));
+                    }
+                }
                 if let Some(id) = uri
                     .strip_prefix("spotify:playlist:")
                     .filter(|_| actions.save_radio.is_none())

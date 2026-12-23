@@ -2726,8 +2726,8 @@ msgstr "无法加载 Omarchy 调色板，将保留上次可用的外观。详情
 
 #: src/theme.rs:252
 msgid ""
-"Custom themes could not be loaded. Run spotifast reload-themes to try again."
-msgstr "无法加载自定义主题。请运行 spotifast reload-themes 重试。"
+"Custom themes could not be loaded. Run spotilite reload-themes to try again."
+msgstr "无法加载自定义主题。请运行 spotilite reload-themes 重试。"
 
 #: src/ui/artist.rs:35
 msgid "Popular"

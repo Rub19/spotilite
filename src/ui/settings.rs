@@ -825,7 +825,7 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
         ),
         crate::backend::LocalPlayback::Failed(message) => (
             pgettext(locale, "playback status", "Unavailable"),
-            message.clone().into(),
+            crate::app::engine_error_text(locale, message).into(),
             Some(gettext(locale, "Try again")),
         ),
         crate::backend::LocalPlayback::Unavailable => (
@@ -1285,7 +1285,7 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
                                 ui,
                                 &palette,
                                 None,
-                                label,
+                                &crate::storage::size_text(locale, label),
                                 app.settings.audio_cache_mb == mb,
                             )
                             .clicked()
@@ -1748,7 +1748,7 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
                     (&mut buttons.friends, gettext(locale, "Listening activity")),
                     (&mut buttons.lyrics, gettext(locale, "Lyrics")),
                     (&mut buttons.queue, gettext(locale, "Queue")),
-                    (&mut buttons.devices, gettext(locale, "Connect to a device")),
+                    (&mut buttons.devices, gettext(locale, "Devices")),
                 ];
                 let choice_gap = 6.0;
                 let choices_width = choices
@@ -2076,6 +2076,10 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
     }
 
     let equalizer = gettext(locale, "Equalizer");
+    let built_in_presets: Vec<_> = crate::eq::PRESETS
+        .iter()
+        .map(|preset| pgettext(locale, "equalizer", preset.name))
+        .collect();
     let equalizer_rows = [
         RowText::new(
             equalizer.clone(),
@@ -2093,9 +2097,9 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
                 // Translators: a search keyword for the equalizer's frequency band sliders.
                 gettext(locale, "Bands"),
             ),
-            crate::eq::PRESETS
+            built_in_presets
                 .iter()
-                .map(|preset| preset.name)
+                .map(|name| name.as_ref())
                 .chain(
                     app.settings
                         .eq_user_presets
@@ -2132,9 +2136,9 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
             // carry their preamp too and are the current one when both match.
             let built_in = crate::eq::PRESETS.len();
             let user_presets = app.settings.eq_user_presets.clone();
-            let names: Vec<(usize, &str)> = crate::eq::PRESETS
+            let names: Vec<(usize, &str)> = built_in_presets
                 .iter()
-                .map(|preset| preset.name)
+                .map(|name| name.as_ref())
                 .chain(user_presets.iter().map(|preset| preset.name.as_str()))
                 .enumerate()
                 .collect();
@@ -2239,7 +2243,7 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
         for (row, size) in storage_rows.iter_mut().zip(app.storage_usage.sizes) {
             let size = match size {
                 crate::storage::Size::Checking => gettext(locale, "Checking…").into_owned(),
-                crate::storage::Size::Bytes(bytes) => crate::storage::format_bytes(bytes),
+                crate::storage::Size::Bytes(bytes) => crate::storage::format_bytes(locale, bytes),
                 crate::storage::Size::Unavailable => gettext(locale, "Unavailable").into_owned(),
             };
             row.title = format!("{} · {size}", row.title).into();
@@ -2680,6 +2684,27 @@ fn eq_slider(ui: &mut egui::Ui, palette: &Palette, label: &str, value: &mut f32,
         let track = Rect::from_center_size(rect.center(), vec2(4.0, rect.height() - 20.0));
         let y_of = |db: f32| track.bottom() - (db + range) / (2.0 * range) * track.height();
         let mut changed = false;
+        response.widget_info(|| egui::WidgetInfo::slider(on, f64::from(*value), label));
+        theme::focus_ring(ui, &response);
+        if response.has_focus() {
+            ui.memory_mut(|memory| {
+                memory.set_focus_lock_filter(
+                    response.id,
+                    egui::EventFilter {
+                        vertical_arrows: true,
+                        ..Default::default()
+                    },
+                )
+            });
+            let steps = ui.input(|input| {
+                input.num_presses(egui::Key::ArrowUp) as f32
+                    - input.num_presses(egui::Key::ArrowDown) as f32
+            });
+            if steps != 0.0 {
+                *value = (*value + steps * 0.5).clamp(-range, range);
+                changed = true;
+            }
+        }
         if response.double_clicked() {
             *value = 0.0;
             changed = true;

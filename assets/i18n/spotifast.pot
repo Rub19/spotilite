@@ -2697,7 +2697,7 @@ msgstr ""
 
 #: src/theme.rs:252
 msgid ""
-"Custom themes could not be loaded. Run spotifast reload-themes to try again."
+"Custom themes could not be loaded. Run spotilite reload-themes to try again."
 msgstr ""
 
 #: src/ui/artist.rs:35
@@ -4681,4 +4681,238 @@ msgstr ""
 
 #: src/ui/stats.rs
 msgid "Artists played here for the first time: {count}"
+msgstr ""
+
+#: src/ui/collection.rs
+msgid "Spread-out shuffle"
+msgstr ""
+
+#. Translators: {count} is a number of songs. "Shuffle" is the player's button.
+#: src/app.rs
+msgid "Spread-out shuffle, songs: {count}. Shuffle is off to keep this order."
+msgstr ""
+
+#: src/ui/collection.rs
+msgctxt "column heading"
+msgid "TITLE"
+msgstr ""
+
+#: src/ui/collection.rs
+msgctxt "column heading"
+msgid "ALBUM"
+msgstr ""
+
+#: src/ui/collection.rs
+msgctxt "column heading"
+msgid "ADDED BY"
+msgstr ""
+
+#: src/ui/collection.rs
+msgctxt "column heading"
+msgid "DATE ADDED"
+msgstr ""
+
+#: src/ui/collection.rs
+msgctxt "column heading"
+msgid "PLAYS"
+msgstr ""
+
+#: src/app.rs
+msgid "Show or hide Spotilite"
+msgstr ""
+
+#: src/app.rs
+msgid "Open main window"
+msgstr ""
+
+#: src/app.rs
+msgid "Added to {name}"
+msgstr ""
+
+#: src/app.rs
+msgid "Removed from playlist"
+msgstr ""
+
+#: src/app.rs
+msgid "Local playback isn't set up on this computer yet"
+msgstr ""
+
+#: src/app.rs
+msgid "Local playback keeps dropping. Re-enable it from Settings."
+msgstr ""
+
+#: src/app.rs
+msgid "Spotify rejected the saved sign-in. Please sign in again."
+msgstr ""
+
+#: src/app.rs
+msgid "Couldn't open that image. Check that it is still available."
+msgstr ""
+
+#: src/app.rs
+msgid "Choose a JPEG or PNG file."
+msgstr ""
+
+#: src/app.rs
+msgid "Couldn't read that image. Try another file."
+msgstr ""
+
+#: src/app.rs
+msgid "Couldn't encode this image. Try another file."
+msgstr ""
+
+#: src/app.rs
+msgid "This image is too detailed for Spotify's upload limit. Choose a smaller image."
+msgstr ""
+
+#: src/app.rs
+msgid "Choose an image smaller than 20 MB."
+msgstr ""
+
+#: src/app.rs
+msgid "Choose a JPEG or PNG image."
+msgstr ""
+
+#: src/app.rs
+msgid "Couldn't decode this image. Choose a valid JPEG or PNG no larger than 8192 pixels per side."
+msgstr ""
+
+#: src/app.rs
+msgid "This image needs too much memory. Choose a smaller JPEG or PNG."
+msgstr ""
+
+#: src/app.rs
+msgid "Couldn't decode this image. Try another JPEG or PNG."
+msgstr ""
+
+#: src/app.rs
+msgid "Couldn't reach Spotify: {error}"
+msgstr ""
+
+#: src/app.rs
+msgid "Sign-in failed: {error}"
+msgstr ""
+
+#: src/app.rs
+msgid "Playback error: {error}"
+msgstr ""
+
+#: src/app.rs
+msgid "Choose playlist cover"
+msgstr ""
+
+#: src/app.rs
+msgid "JPEG or PNG image"
+msgstr ""
+
+#: src/app.rs
+msgid "Choose the local files folder"
+msgstr ""
+
+#: src/app.rs
+msgid "Removed {count} duplicate copy"
+msgstr ""
+
+#: src/app.rs
+msgid "Exported {count} track to {file}"
+msgstr ""
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Flat"
+msgstr ""
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Classical"
+msgstr ""
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Full Bass"
+msgstr ""
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Full Bass & Treble"
+msgstr ""
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Full Treble"
+msgstr ""
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Laptop Speakers / Headphones"
+msgstr ""
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Large Hall"
+msgstr ""
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Party"
+msgstr ""
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Soft"
+msgstr ""
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Bass Booster"
+msgstr ""
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Bass Reducer"
+msgstr ""
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Treble Booster"
+msgstr ""
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Vocal Booster"
+msgstr ""
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Small Speakers"
+msgstr ""
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Spoken Word"
+msgstr ""
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Night Listening"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "YYYY-MM-DD"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "{count} play"
+msgstr ""
+
+#: src/ui/dialogs.rs
+msgid "Remove {count} exact copy"
+msgstr ""
+
+#: src/ui/sidebar.rs
+msgid "Shrink cover"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Devices"
 msgstr ""

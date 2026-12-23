@@ -89,7 +89,11 @@ fn cover_play_button(
         ui.scope_id().with(("library-cover-play", index)),
         Sense::click(),
     );
-    let play_hover = play.hovered();
+    let label = if playing { "Pause {name}" } else { "Play {name}" };
+    let label = gettext(app.locale, label).replace("{name}", &entry.name);
+    play.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
+    theme::focus_ring(ui, &play);
+    let play_hover = play.hovered() || play.has_focus();
     if play_hover || parent.hovered() {
         let radius = if entry.round {
             (cover_rect.width() / 2.0).min(127.0) as u8
@@ -669,6 +673,9 @@ fn paint_expanded_art(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
         .interact(rect, egui::Id::unique("sidebar-art"), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(gettext(app.locale, "Open the large player"));
+    let label = gettext(app.locale, "Open the large player");
+    art.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
+    theme::focus_ring(ui, &art);
     let chevron_rect = Rect::from_center_size(
         pos2(rect.right() - 16.0, rect.top() + 16.0),
         Vec2::splat(20.0),
@@ -680,6 +687,8 @@ fn paint_expanded_art(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
             egui::Id::unique("sidebar-art-collapse"),
             Sense::click(),
         );
+        let label = gettext(app.locale, "Shrink cover");
+        chevron.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
         ui.painter().circle_filled(
             chevron_rect.center(),
             10.0,

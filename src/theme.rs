@@ -50,7 +50,7 @@ impl Palette {
             outline: Color32::from_rgb(0x2a, 0x30, 0x38),
             text: Color32::from_rgb(0xf2, 0xf4, 0xf6),
             secondary: Color32::from_rgb(0xa9, 0xb1, 0xbc),
-            dim: Color32::from_rgb(0x6e, 0x77, 0x84),
+            dim: Color32::from_rgb(0x85, 0x8e, 0x9a),
             accent: Color32::from_rgb(0x1e, 0xd7, 0x60),
             accent_hover: Color32::from_rgb(0x3c, 0xe8, 0x7a),
             on_accent: Color32::from_rgb(0x0a, 0x14, 0x0e),
@@ -73,12 +73,12 @@ impl Palette {
             outline: Color32::from_rgb(0xdd, 0xe1, 0xe6),
             text: Color32::from_rgb(0x14, 0x17, 0x1a),
             secondary: Color32::from_rgb(0x53, 0x5b, 0x66),
-            dim: Color32::from_rgb(0x8b, 0x93, 0x9e),
-            accent: Color32::from_rgb(0x15, 0xa6, 0x4a),
-            accent_hover: Color32::from_rgb(0x12, 0x8f, 0x40),
+            dim: Color32::from_rgb(0x66, 0x6e, 0x7a),
+            accent: Color32::from_rgb(0x10, 0x7e, 0x38),
+            accent_hover: Color32::from_rgb(0x0d, 0x6b, 0x2f),
             on_accent: Color32::WHITE,
-            danger: Color32::from_rgb(0xd6, 0x3b, 0x4c),
-            warning: Color32::from_rgb(0xb8, 0x7a, 0x14),
+            danger: Color32::from_rgb(0xcf, 0x2b, 0x3d),
+            warning: Color32::from_rgb(0x95, 0x63, 0x10),
             overlay: Color32::from_rgb(0xff, 0xff, 0xff),
             shadow: Color32::from_black_alpha(50),
             tint: Color32::TRANSPARENT,
@@ -287,7 +287,7 @@ fn status_detail(status: Option<fastframe_theme::Status>, locale: Locale) -> Cow
         ),
         Status::Problem(_) => gettext(
             locale,
-            "Custom themes could not be loaded. Run spotifast reload-themes to try again.",
+            "Custom themes could not be loaded. Run spotilite reload-themes to try again.",
         ),
     }
 }
@@ -1234,6 +1234,23 @@ pub(crate) mod tests {
     /// The play disc's hover follows the palette's text (#1426): the
     /// built-in dark theme's is white as it always was, a custom theme's
     /// stays that theme's colour, and a light palette keeps its text.
+    /// WCAG AA, for body text on every resting background.
+    #[test]
+    fn built_in_text_colours_are_readable() {
+        for palette in [super::Palette::dark(), super::Palette::light()] {
+            let p = palette;
+            for text in [p.text, p.secondary, p.dim, p.accent, p.danger, p.warning] {
+                for back in [p.window, p.panel, p.surface, p.overlay] {
+                    let ratio = crate::studio::contrast(text, back);
+                    assert!(ratio >= 4.5, "{text:?} on {back:?}: {ratio}");
+                }
+            }
+            for fill in [p.accent, p.accent_hover] {
+                assert!(crate::studio::contrast(p.on_accent, fill) >= 4.5);
+            }
+        }
+    }
+
     #[test]
     fn the_play_discs_hover_follows_the_palettes_text() {
         assert_eq!(Palette::dark().text_hover(), Color32::WHITE);

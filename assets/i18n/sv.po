@@ -2820,9 +2820,9 @@ msgstr ""
 
 #: src/theme.rs:252
 msgid ""
-"Custom themes could not be loaded. Run spotifast reload-themes to try again."
+"Custom themes could not be loaded. Run spotilite reload-themes to try again."
 msgstr ""
-"Anpassade teman kunde inte läsas in. Kör spotifast reload-themes för att "
+"Anpassade teman kunde inte läsas in. Kör spotilite reload-themes för att "
 "försöka igen."
 
 #: src/ui/artist.rs:35

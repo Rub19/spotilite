@@ -124,7 +124,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     ui,
                     &palette,
                     egui::Id::unique("mini-player-seek"),
-                    &gettext(locale, "Position"),
+                    &gettext(locale, "Playback position (%)"),
                     (now.position_ms as f32 / duration as f32).clamp(0.0, 1.0),
                     slider,
                     None,

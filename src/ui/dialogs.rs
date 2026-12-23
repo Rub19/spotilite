@@ -254,8 +254,14 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     ui.add_space(16.0);
                     buttons(ui, |ui| {
                         if report.editable && !report.exact_removals.is_empty() {
-                            let label = gettext(locale, "Remove {count} exact copies")
-                                .replace("{count}", &report.exact_removals.len().to_string());
+                            let count = report.exact_removals.len();
+                            let label = if count == 1 {
+                                "Remove {count} exact copy"
+                            } else {
+                                "Remove {count} exact copies"
+                            };
+                            let label =
+                                gettext(locale, label).replace("{count}", &count.to_string());
                             if theme::pill_button(ui, &palette, &label, true).clicked() {
                                 app.actions.push(Action::RemovePlaylistExactDuplicates {
                                     playlist_id: report.playlist_id.clone(),

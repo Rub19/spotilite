@@ -846,7 +846,7 @@ msgid ""
 "system credential store is unavailable. Unlock or enable it to keep the key."
 msgstr ""
 "Soloist utilisera cette clé jusqu'à la fermeture de Spotilite, mais ne peut "
-"pas l'enregistrer : le trousseau d'identifiants du système est indisponible. "
+"pas l'enregistrer : le gestionnaire d’identifiants du système est indisponible. "
 "Déverrouillez-le ou activez-le pour conserver la clé."
 
 #: src/app.rs:3794
@@ -2407,7 +2407,7 @@ msgid ""
 "system's credential store."
 msgstr ""
 "Spotify attribue à chaque compte Premium sa propre clé. Spotilite la "
-"conserve dans le magasin d’identifiants de votre système."
+"conserve dans le gestionnaire d’identifiants de votre système."
 
 #: src/ui/soloist.rs:389
 msgid "Copy your key from Spotify's Soloist page."
@@ -2622,7 +2622,7 @@ msgstr "Accès à Spotify"
 
 #: src/ui/soloist.rs:872
 msgid "Made for you, listening activity and Spotify lyrics."
-msgstr "Conçu pour vous, activité des amis et paroles Spotify."
+msgstr "Conçu pour vous, activité d’écoute et paroles Spotify."
 
 #: src/ui/soloist.rs:877
 msgid "Turn off Soloist"
@@ -2696,7 +2696,7 @@ msgid ""
 "and try again."
 msgstr ""
 "Spotilite n’a pas pu accéder à votre clé enregistrée. Déverrouillez le "
-"magasin d’identifiants du système et réessayez."
+"gestionnaire d’identifiants du système et réessayez."
 
 #: src/soloist/mod.rs:92
 msgid ""
@@ -2880,9 +2880,9 @@ msgstr ""
 
 #: src/theme.rs:252
 msgid ""
-"Custom themes could not be loaded. Run spotifast reload-themes to try again."
+"Custom themes could not be loaded. Run spotilite reload-themes to try again."
 msgstr ""
-"Impossible de charger les thèmes personnalisés. Exécutez spotifast reload-"
+"Impossible de charger les thèmes personnalisés. Exécutez spotilite reload-"
 "themes pour réessayer."
 
 #: src/ui/artist.rs:35
@@ -4714,11 +4714,11 @@ msgstr "Supprimer {count} doublons exacts"
 
 #: src/app.rs
 msgid "Export settings"
-msgstr "Exporter les réglages"
+msgstr "Exporter les paramètres"
 
 #: src/app.rs
 msgid "Import settings"
-msgstr "Importer les réglages"
+msgstr "Importer les paramètres"
 
 #: src/app.rs
 msgid "Settings exported to {file}"
@@ -4726,7 +4726,7 @@ msgstr "Réglages exportés vers {file}"
 
 #: src/app.rs
 msgid "Couldn't export settings: {error}"
-msgstr "Impossible d'exporter les réglages : {error}"
+msgstr "Impossible d'exporter les paramètres : {error}"
 
 #: src/app.rs
 msgid "Settings imported"
@@ -4734,11 +4734,11 @@ msgstr "Réglages importés"
 
 #: src/app.rs
 msgid "Couldn't import settings: {error}"
-msgstr "Impossible d'importer les réglages : {error}"
+msgstr "Impossible d'importer les paramètres : {error}"
 
 #: src/app.rs
 msgid "Settings reset to defaults"
-msgstr "Réglages réinitialisés par défaut"
+msgstr "Paramètres par défaut rétablis"
 
 #: src/app.rs
 msgid "Theme deleted"
@@ -4754,23 +4754,23 @@ msgstr "Supprimer le thème"
 
 #: src/ui/settings.rs
 msgid "Settings backup"
-msgstr "Sauvegarde des réglages"
+msgstr "Sauvegarde des paramètres"
 
 #: src/ui/settings.rs
 msgid "Export or import your preferences without passwords, or reset settings to defaults."
-msgstr "Exporter ou importer vos préférences sans mots de passe, ou réinitialiser les réglages."
+msgstr "Exporter ou importer vos préférences sans mots de passe, ou réinitialiser les paramètres."
 
 #: src/ui/settings.rs
 msgid "Export settings…"
-msgstr "Exporter les réglages…"
+msgstr "Exporter les paramètres…"
 
 #: src/ui/settings.rs
 msgid "Import settings…"
-msgstr "Importer les réglages…"
+msgstr "Importer les paramètres…"
 
 #: src/ui/settings.rs
 msgid "Reset settings…"
-msgstr "Réinitialiser les réglages…"
+msgstr "Réinitialiser les paramètres…"
 
 #: src/ui/dialogs.rs
 msgid "Delete custom theme?"
@@ -4782,11 +4782,11 @@ msgstr "Supprimer « {name} » du dossier des thèmes ? Cette action est irréve
 
 #: src/ui/dialogs.rs
 msgid "Reset settings to defaults?"
-msgstr "Réinitialiser les réglages par défaut ?"
+msgstr "Rétablir les paramètres par défaut ?"
 
 #: src/ui/dialogs.rs
 msgid "Playback, appearance, and equalizer settings will return to their defaults. Your Spotify sign-in and custom themes will stay intact."
-msgstr "Les réglages de lecture, d'apparence et d'égaliseur reviendront par défaut. Votre connexion Spotify et vos thèmes personnalisés seront conservés."
+msgstr "Les paramètres de lecture, d’apparence et d’égaliseur reprendront leurs valeurs par défaut. Votre connexion Spotify et vos thèmes personnalisés seront conservés."
 
 #: src/ui/dialogs.rs
 msgid "Reset"
@@ -4794,7 +4794,7 @@ msgstr "Réinitialiser"
 
 #: src/app.rs
 msgid "Shortcuts reset to defaults"
-msgstr "Raccourcis réinitialisés par défaut"
+msgstr "Raccourcis par défaut rétablis"
 
 #: src/ui/keys.rs
 msgid "Previous song"
@@ -4822,7 +4822,7 @@ msgstr "Baisser le volume"
 
 #: src/ui/dialogs.rs
 msgid "Reset defaults"
-msgstr "Par défaut"
+msgstr "Rétablir"
 
 #: src/ui/dialogs.rs
 msgid "Customizable playback shortcuts"
@@ -5087,3 +5087,237 @@ msgstr "Par rapport à la période {start} – {end} : {plays} écoutes, {time} 
 #: src/ui/stats.rs
 msgid "Artists played here for the first time: {count}"
 msgstr "Artistes que vous écoutez ici pour la première fois : {count}"
+
+#: src/ui/collection.rs
+msgid "Spread-out shuffle"
+msgstr "Mélange espacé"
+
+#. Translators: {count} is a number of songs. "Shuffle" is the player's button.
+#: src/app.rs
+msgid "Spread-out shuffle, songs: {count}. Shuffle is off to keep this order."
+msgstr "Mélange espacé, titres : {count}. La lecture aléatoire est désactivée pour garder cet ordre."
+
+#: src/ui/collection.rs
+msgctxt "column heading"
+msgid "TITLE"
+msgstr "TITRE"
+
+#: src/ui/collection.rs
+msgctxt "column heading"
+msgid "ALBUM"
+msgstr "ALBUM"
+
+#: src/ui/collection.rs
+msgctxt "column heading"
+msgid "ADDED BY"
+msgstr "AJOUTÉ PAR"
+
+#: src/ui/collection.rs
+msgctxt "column heading"
+msgid "DATE ADDED"
+msgstr "DATE D’AJOUT"
+
+#: src/ui/collection.rs
+msgctxt "column heading"
+msgid "PLAYS"
+msgstr "ÉCOUTES"
+
+#: src/app.rs
+msgid "Show or hide Spotilite"
+msgstr "Afficher ou masquer Spotilite"
+
+#: src/app.rs
+msgid "Open main window"
+msgstr "Ouvrir la fenêtre principale"
+
+#: src/app.rs
+msgid "Added to {name}"
+msgstr "Ajouté à {name}"
+
+#: src/app.rs
+msgid "Removed from playlist"
+msgstr "Retiré de la playlist"
+
+#: src/app.rs
+msgid "Local playback isn't set up on this computer yet"
+msgstr "La lecture n’est pas encore configurée sur cet ordinateur"
+
+#: src/app.rs
+msgid "Local playback keeps dropping. Re-enable it from Settings."
+msgstr "La lecture sur cet ordinateur ne cesse de s’interrompre. Réactivez-la dans les paramètres."
+
+#: src/app.rs
+msgid "Spotify rejected the saved sign-in. Please sign in again."
+msgstr "Spotify a refusé la connexion enregistrée. Reconnectez-vous."
+
+#: src/app.rs
+msgid "Couldn't open that image. Check that it is still available."
+msgstr "Impossible d’ouvrir cette image. Vérifiez qu’elle est toujours disponible."
+
+#: src/app.rs
+msgid "Choose a JPEG or PNG file."
+msgstr "Choisissez un fichier JPEG ou PNG."
+
+#: src/app.rs
+msgid "Couldn't read that image. Try another file."
+msgstr "Impossible de lire cette image. Essayez un autre fichier."
+
+#: src/app.rs
+msgid "Couldn't encode this image. Try another file."
+msgstr "Impossible de convertir cette image. Essayez un autre fichier."
+
+#: src/app.rs
+msgid "This image is too detailed for Spotify's upload limit. Choose a smaller image."
+msgstr "Cette image est trop détaillée pour la limite d’envoi de Spotify. Choisissez une image plus petite."
+
+#: src/app.rs
+msgid "Choose an image smaller than 20 MB."
+msgstr "Choisissez une image de moins de 20 Mo."
+
+#: src/app.rs
+msgid "Choose a JPEG or PNG image."
+msgstr "Choisissez une image JPEG ou PNG."
+
+#: src/app.rs
+msgid "Couldn't decode this image. Choose a valid JPEG or PNG no larger than 8192 pixels per side."
+msgstr "Impossible de décoder cette image. Choisissez une image JPEG ou PNG valide de 8192 pixels de côté au maximum."
+
+#: src/app.rs
+msgid "This image needs too much memory. Choose a smaller JPEG or PNG."
+msgstr "Cette image demande trop de mémoire. Choisissez une image JPEG ou PNG plus petite."
+
+#: src/app.rs
+msgid "Couldn't decode this image. Try another JPEG or PNG."
+msgstr "Impossible de décoder cette image. Essayez une autre image JPEG ou PNG."
+
+#: src/app.rs
+msgid "Couldn't reach Spotify: {error}"
+msgstr "Impossible de joindre Spotify : {error}"
+
+#: src/app.rs
+msgid "Sign-in failed: {error}"
+msgstr "Échec de la connexion : {error}"
+
+#: src/app.rs
+msgid "Playback error: {error}"
+msgstr "Erreur de lecture : {error}"
+
+#: src/app.rs
+msgid "Choose playlist cover"
+msgstr "Choisir la pochette de la playlist"
+
+#: src/app.rs
+msgid "JPEG or PNG image"
+msgstr "Image JPEG ou PNG"
+
+#: src/app.rs
+msgid "Choose the local files folder"
+msgstr "Choisir le dossier des fichiers locaux"
+
+#: src/app.rs
+msgid "Removed {count} duplicate copy"
+msgstr "{count} doublon supprimé"
+
+#: src/app.rs
+msgid "Exported {count} track to {file}"
+msgstr "{count} titre exporté vers {file}"
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Flat"
+msgstr "Neutre"
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Classical"
+msgstr "Classique"
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Full Bass"
+msgstr "Basses renforcées"
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Full Bass & Treble"
+msgstr "Basses et aigus renforcés"
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Full Treble"
+msgstr "Aigus renforcés"
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Laptop Speakers / Headphones"
+msgstr "Portable / casque"
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Large Hall"
+msgstr "Grande salle"
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Party"
+msgstr "Fête"
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Soft"
+msgstr "Doux"
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Bass Booster"
+msgstr "Plus de basses"
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Bass Reducer"
+msgstr "Moins de basses"
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Treble Booster"
+msgstr "Plus d’aigus"
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Vocal Booster"
+msgstr "Voix en avant"
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Small Speakers"
+msgstr "Petites enceintes"
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Spoken Word"
+msgstr "Voix parlée"
+
+#: src/eq.rs
+msgctxt "equalizer"
+msgid "Night Listening"
+msgstr "Écoute nocturne"
+
+#: src/ui/stats.rs
+msgid "YYYY-MM-DD"
+msgstr "AAAA-MM-JJ"
+
+#: src/ui/stats.rs
+msgid "{count} play"
+msgstr "{count} écoute"
+
+#: src/ui/dialogs.rs
+msgid "Remove {count} exact copy"
+msgstr "Supprimer {count} doublon exact"
+
+#: src/ui/sidebar.rs
+msgid "Shrink cover"
+msgstr "Réduire la pochette"
+
+#: src/ui/settings.rs
+msgid "Devices"
+msgstr "Appareils"

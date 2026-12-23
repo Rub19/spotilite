@@ -1,6 +1,6 @@
 //! Pure helpers for exporting playlists and finding duplicate tracks.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use serde::Serialize;
@@ -370,6 +370,59 @@ pub fn find_duplicates(
     }
 }
 
+/// The order of a spread-out shuffle: each URI once, at most `most` of them,
+/// an artist never twice in a row while another one can go between. `songs`
+/// are (URI, artist) pairs, already shuffled. `heard` lists the songs played
+/// here, the latest first: those come last, though never more than half of
+/// the songs, or a list heard whole would keep one order.
+// ponytail: counts the artists again for every song; fine for 500 songs.
+pub fn spread_out(
+    mut songs: Vec<(String, String)>,
+    heard: &[&str],
+    most: usize,
+) -> Vec<String> {
+    let mut held = HashSet::new();
+    songs.retain(|(uri, _)| held.insert(uri.clone()));
+    let mut late = HashSet::new();
+    for uri in heard {
+        if late.len() == songs.len() / 2 {
+            break;
+        }
+        if held.contains(*uri) {
+            late.insert(*uri);
+        }
+    }
+    songs.sort_by_key(|(uri, _)| late.contains(uri.as_str()));
+    songs.truncate(most);
+    let first_late = songs.partition_point(|(uri, _)| !late.contains(uri.as_str()));
+    let late_songs = songs.split_off(first_late);
+    let mut order: Vec<(String, String)> = Vec::new();
+    for mut left in [songs, late_songs] {
+        while !left.is_empty() {
+            let next = {
+                let mut counts: HashMap<&str, usize> = HashMap::new();
+                for (_, artist) in &left {
+                    *counts.entry(artist).or_default() += 1;
+                }
+                let last = |back: usize, artist: &str| {
+                    order.iter().rev().take(back).any(|(_, held)| held == artist)
+                };
+                // An artist with over half of what is left goes now, or two
+                // of their songs end up side by side.
+                left.iter()
+                    .position(|(_, artist)| {
+                        counts[artist.as_str()] * 2 > left.len() && !last(1, artist)
+                    })
+                    .or_else(|| left.iter().position(|(_, artist)| !last(3, artist)))
+                    .or_else(|| left.iter().position(|(_, artist)| !last(1, artist)))
+                    .unwrap_or(0)
+            };
+            order.push(left.remove(next));
+        }
+    }
+    order.into_iter().map(|(uri, _)| uri).collect()
+}
+
 fn normalize_key(text: &str) -> String {
     text.split_whitespace()
         .collect::<Vec<_>>()
@@ -407,6 +460,35 @@ mod tests {
             })),
             track: None,
         }
+    }
+
+    #[test]
+    fn spread_out_keeps_artists_apart_and_heard_songs_for_later() {
+        let song = |uri: &str| (uri.to_string(), uri[..1].to_string());
+        let artists_apart = |order: &[String]| order.windows(2).all(|two| two[0][..1] != two[1][..1]);
+
+        // Three of five by one artist: only one arrangement keeps them apart.
+        let songs: Vec<_> = ["b1", "c1", "a1", "a2", "a3", "a1"].map(song).into();
+        let order = spread_out(songs, &[], 500);
+        assert!(artists_apart(&order), "{order:?}");
+        let mut every = order.clone();
+        every.sort();
+        assert_eq!(every, ["a1", "a2", "a3", "b1", "c1"], "each song once");
+
+        // Heard songs come last, and one not in the list changes nothing.
+        let songs: Vec<_> = ["a1", "b1", "c1", "d1", "e1", "f1"].map(song).into();
+        let order = spread_out(songs.clone(), &["x1", "b1", "a1", "b1"], 500);
+        assert_eq!(order, ["c1", "d1", "e1", "f1", "a1", "b1"]);
+        // All of them heard: the half heard last still waits.
+        let order = spread_out(songs.clone(), &["a1", "b1", "c1", "d1", "e1", "f1"], 500);
+        assert_eq!(order, ["d1", "e1", "f1", "a1", "b1", "c1"]);
+        // A list too long leaves out the heard songs first.
+        assert_eq!(spread_out(songs, &["a1"], 5), ["b1", "c1", "d1", "e1", "f1"]);
+
+        // One artist, one song and none are all fine.
+        assert_eq!(spread_out(["a1", "a2"].map(song).into(), &[], 500).len(), 2);
+        assert_eq!(spread_out(vec![song("a1")], &["a1"], 500), ["a1"]);
+        assert!(spread_out(Vec::new(), &["a1"], 500).is_empty());
     }
 
     #[test]

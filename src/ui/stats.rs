@@ -177,13 +177,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 ui.add(
                     egui::TextEdit::singleline(&mut custom_start)
                         .desired_width(130.0)
-                        .hint_text("YYYY-MM-DD"),
+                        .hint_text(gettext(locale, "YYYY-MM-DD")),
                 );
                 theme::text(ui, gettext(locale, "To"), theme::regular(13.0), palette.secondary);
                 ui.add(
                     egui::TextEdit::singleline(&mut custom_end)
                         .desired_width(130.0)
-                        .hint_text("YYYY-MM-DD"),
+                        .hint_text(gettext(locale, "YYYY-MM-DD")),
                 );
             });
             ui.data_mut(|d| {
@@ -438,6 +438,15 @@ fn summary(app: &mut App, ui: &egui::Ui, range: &StatsRange) -> Summary {
     summary
 }
 
+fn plays_text(locale: crate::i18n::Locale, count: usize) -> String {
+    let text = if count == 1 {
+        "{count} play"
+    } else {
+        "{count} plays"
+    };
+    gettext(locale, text).replace("{count}", &count.to_string())
+}
+
 /// How the figures differ from the period before, or why they cannot be
 /// compared yet.
 fn comparison(
@@ -659,7 +668,7 @@ fn favourite(app: &mut App, ui: &mut egui::Ui, kind: Kind, item: &Ranked) {
         if round { Icon::User } else { Icon::Music },
         Some(app.backend.art()),
     );
-    let plays = gettext(app.locale, "{count} plays").replace("{count}", &item.plays.to_string());
+    let plays = plays_text(app.locale, item.plays);
     let title = match kind {
         Kind::Artist => gettext(app.locale, "Your top artist"),
         Kind::Song => gettext(app.locale, "Your top song"),
@@ -744,7 +753,7 @@ fn bars(
             palette.outline
         };
         ui.painter().rect_filled(bar, CornerRadius::same(4), fill);
-        let plays = gettext(locale, "{count} plays").replace("{count}", &count.to_string());
+        let plays = plays_text(locale, count);
         response.on_hover_text(format!("{} \u{2022} {plays}", day(index)));
     }
     ui.add_space(4.0);
@@ -816,7 +825,7 @@ fn ranking(app: &mut App, ui: &mut egui::Ui, kind: Kind, title: &str, rows: &[Ra
             ),
         );
         let plays =
-            gettext(app.locale, "{count} plays").replace("{count}", &item.plays.to_string());
+            plays_text(app.locale, item.plays);
         let line = if item.by.is_empty() {
             plays
         } else {

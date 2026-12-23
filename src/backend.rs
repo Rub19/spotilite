@@ -1501,13 +1501,13 @@ impl Backend {
 
     /// Construct the native dialog on the UI thread, then await and read it
     /// on the runtime. AppKit requires its window lookup on the main thread.
-    pub fn choose_playlist_cover(&self, id: String, request: u64) {
+    pub fn choose_playlist_cover(&self, id: String, request: u64, title: &str, images: &str) {
         if self.offline {
             return;
         }
         let selected = rfd::AsyncFileDialog::new()
-            .set_title("Choose playlist cover")
-            .add_filter("JPEG or PNG image", &["jpg", "jpeg", "png"])
+            .set_title(title)
+            .add_filter(images, &["jpg", "jpeg", "png"])
             .pick_file();
         self.send(Command::ChoosePlaylistCover {
             id,
@@ -1609,12 +1609,12 @@ impl Backend {
         });
     }
 
-    pub fn choose_local_files_folder(&self) {
+    pub fn choose_local_files_folder(&self, title: &str) {
         if self.offline {
             return;
         }
         let selected = rfd::AsyncFileDialog::new()
-            .set_title("Choose the local files folder")
+            .set_title(title)
             .pick_folder();
         self.send(Command::ChooseLocalFilesFolder {
             selected: Box::pin(selected),
