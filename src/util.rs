@@ -53,12 +53,31 @@ pub fn format_episode_ms(locale: Locale, ms: u32) -> String {
     }
 }
 
-pub fn format_count(count: u64) -> String {
+pub fn format_count(locale: Locale, count: u64) -> String {
+    let separator = match locale {
+        Locale::English
+        | Locale::Japanese
+        | Locale::Korean
+        | Locale::ChineseSimplified
+        | Locale::ChineseTraditional => ',',
+        Locale::French
+        | Locale::Swedish
+        | Locale::Polish
+        | Locale::Russian
+        | Locale::Ukrainian
+        | Locale::PortuguesePortugal => '\u{a0}',
+        Locale::German
+        | Locale::Spanish
+        | Locale::Dutch
+        | Locale::PortugueseBrazil
+        | Locale::Italian
+        | Locale::Turkish => '.',
+    };
     let digits = count.to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
     for (index, character) in digits.chars().enumerate() {
         if index > 0 && (digits.len() - index).is_multiple_of(3) {
-            out.push(',');
+            out.push(separator);
         }
         out.push(character);
     }
@@ -491,8 +510,9 @@ mod tests {
 
     #[test]
     fn counts_and_dates() {
-        assert_eq!(format_count(1_234_567), "1,234,567");
-        assert_eq!(format_count(12), "12");
+        assert_eq!(format_count(Locale::English, 1_234_567), "1,234,567");
+        assert_eq!(format_count(Locale::French, 1_234_567), "1\u{a0}234\u{a0}567");
+        assert_eq!(format_count(Locale::English, 12), "12");
         assert_eq!(
             format_date(Locale::English, "2024-01-05T10:00:00Z"),
             "Jan 5, 2024"

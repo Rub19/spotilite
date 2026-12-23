@@ -568,7 +568,7 @@ fn artist_byline(
                 "{count} monthly listeners",
                 u32::try_from(listeners).unwrap_or(u32::MAX),
             )
-            .replace("{count}", &util::format_count(listeners)),
+            .replace("{count}", &util::format_count(locale, listeners)),
             None,
         ));
     }
@@ -581,7 +581,7 @@ fn artist_byline(
                 "{count} followers",
                 u32::try_from(followers.total).unwrap_or(u32::MAX),
             )
-            .replace("{count}", &util::format_count(followers.total)),
+            .replace("{count}", &util::format_count(locale, followers.total)),
             None,
         ));
     }

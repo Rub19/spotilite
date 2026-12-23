@@ -18,6 +18,7 @@ Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 - **Carte de paroles** : l'aperçu se redessine plus vite.
 - **Vider les pochettes** : la fenêtre ne se fige plus pendant le nettoyage.
 - **Français** : colonnes des listes, menu près de l'horloge, préréglages de l'égaliseur, tailles et messages d'erreur sont traduits.
+- **Grands nombres** : ils s'écrivent comme dans ta langue, « 1 284 930 » en français.
 - **Lisibilité** : les textes gris du thème sombre et les couleurs du thème clair ressortent mieux.
 - **Clavier et lecteurs d'écran** : les curseurs de l'égaliseur se règlent avec les flèches, et les pochettes et tuiles ont un nom. Le repère de sélection se voit partout, et `Entrée` lance un épisode de podcast.
 
