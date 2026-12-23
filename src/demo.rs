@@ -8764,7 +8764,6 @@ mod tests {
                 "{text:?}"
             );
             for title in [
-                "Autoplay",
                 "Gapless playback",
                 "Local files",
                 "Audio cache",
@@ -8876,6 +8875,12 @@ mod tests {
             !text
                 .iter()
                 .any(|label| label == "Keep loud and quiet tracks at a similar level."),
+            "{text:?}"
+        );
+        // The app itself follows Autoplay when Soloist's list ends.
+        let text = settings_text(&ctx, &mut app, "Autoplay");
+        assert!(
+            text.iter().any(|label| label.contains("the same list starts again")),
             "{text:?}"
         );
         for title in ["Local files", "Audio cache"] {

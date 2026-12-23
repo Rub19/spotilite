@@ -2,6 +2,11 @@
 
 Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 
+## À venir
+
+### Corrigé
+- **Lecture automatique** : le réglage est maintenant visible avec Soloist, dans Paramètres → Lecture. C'est lui qui fait repartir ta liste au début quand elle se termine.
+
 ## 0.19.7 — 23 décembre 2026
 
 ### Ajouté

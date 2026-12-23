@@ -5370,3 +5370,7 @@ msgstr "Elle vient de Wikipédia. Seuls l’identifiant Spotify de l’artiste e
 #: src/ui/artist.rs
 msgid "Show the biography"
 msgstr "Afficher la biographie"
+
+#: src/ui/settings.rs
+msgid "When your music ends, the same list starts again from its first song."
+msgstr "Quand votre musique se termine, la même liste repart du premier titre."

@@ -888,7 +888,11 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
         ),
         RowText::new(
             autoplay.clone(),
-            gettext(locale, "Keep playing similar songs when your music ends."),
+            if built_in {
+                gettext(locale, "Keep playing similar songs when your music ends.")
+            } else {
+                gettext(locale, "When your music ends, the same list starts again from its first song.")
+            },
         ),
         RowText::new(
             gapless.clone(),
@@ -977,7 +981,7 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
         )
         .when(cfg!(windows)),
     ];
-    for index in [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 12, 16, 17, 18] {
+    for index in [0, 1, 2, 3, 5, 7, 8, 9, 10, 12, 16, 17, 18] {
         playback_rows[index].available &= built_in;
     }
     if tab.is_none_or(|tab| tab == Tab::Playback) && section_matches(&needle, &playback, &playback_rows) {
@@ -1097,7 +1101,8 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
             filtered_row(ui, &palette, &needle, &playback, &playback_rows[4], |ui| {
                 if widgets::switch(ui, &palette, &autoplay, &mut app.settings.autoplay).changed() {
                     changed = true;
-                    playback_dirty = true;
+                    // With Soloist the app itself starts the list again.
+                    playback_dirty |= built_in;
                 }
             });
             filtered_row(ui, &palette, &needle, &playback, &playback_rows[5], |ui| {
