@@ -101,6 +101,29 @@ fn sung_fraction(
     (position_ms.saturating_sub(start) as f32 / span).clamp(0.0, 1.0)
 }
 
+/// Whether the sung line drawn at `rect` still changes: neither filled to its
+/// end, which leaves a pause before the next line, nor scrolled out of view.
+fn still_filling(ui: &egui::Ui, rect: Rect, progress: f32) -> bool {
+    progress < 1.0 && ui.is_rect_visible(rect)
+}
+
+/// Asks for a frame when the next line starts.
+fn wake_for_next_line(ui: &egui::Ui, now: &crate::app::NowPlaying, lyrics: &crate::lyrics::Lyrics) {
+    if now.playing
+        && lyrics.synced
+        && let Some(next) = lyrics
+            .lines
+            .iter()
+            .filter_map(|line| line.at_ms)
+            .find(|at| *at > now.position_ms)
+    {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(u64::from(
+                next - now.position_ms,
+            )));
+    }
+}
+
 /// How many characters of `text` are lit `fraction` of the way through its
 /// line, paced syllable by syllable: each syllable takes the same time, so
 /// a long word lingers and spaces and punctuation pass at once. Lyrics only
@@ -639,19 +662,19 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
                         shade(rest + (0.5 - rest) * lit),
                     );
                     karaoke_fill(painter, rect.min, &galley, lit_chars, shade(rest + (1.0 - rest) * lit));
+                    if now.playing
+                        && still_filling(ui, rect, progress)
+                        && let Some(wait) = app.sung_line_wait()
+                    {
+                        // Smooth enough for the fill, light on the processor.
+                        ui.ctx().request_repaint_after(wait);
+                    }
                 } else {
                     painter.galley_with_override_text_color(
                         rect.min,
                         galley.clone(),
                         shade(rest + (1.0 - rest) * lit),
                     );
-                }
-                if is_active
-                    && now.playing
-                    && let Some(wait) = app.sung_line_wait()
-                {
-                    // Smooth enough for the fill, light on the processor.
-                    ui.ctx().request_repaint_after(wait);
                 }
                 crate::autoscroll::row(ui, &response);
                 if is_active {
@@ -704,6 +727,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
     {
         app.lyrics_following = false;
     }
+    wake_for_next_line(ui, &now, &lyrics);
     app.lyrics_line_shown = Some(active);
 }
 
@@ -1293,6 +1317,7 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
                             palette.text.gamma_multiply(fade * lit.max(0.4)),
                         );
                         if now.playing
+                            && still_filling(ui, rect, progress)
                             && let Some(wait) = app.sung_line_wait()
                         {
                             ui.ctx().request_repaint_after(wait);
@@ -1352,19 +1377,7 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
     if manual_scroll && app.lyrics_following {
         app.actions.push(Action::PauseLyricsFollow);
     }
-    if now.playing
-        && lyrics.synced
-        && let Some(next) = lyrics
-            .lines
-            .iter()
-            .filter_map(|line| line.at_ms)
-            .find(|at| *at > now.position_ms)
-    {
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(u64::from(
-                next - now.position_ms,
-            )));
-    }
+    wake_for_next_line(ui, &now, &lyrics);
 }
 
 #[cfg(test)]
@@ -1378,6 +1391,18 @@ mod tests {
         assert!(super::syllable_paced("go banana", 0.5) < 7.0);
         assert_eq!(super::syllable_paced("go banana", 1.0), 9.0);
         assert_eq!(super::syllable_paced("", 0.5), 0.0);
+    }
+
+    /// The sung line asks for frames only while they would change it.
+    #[test]
+    fn a_filled_or_hidden_line_asks_for_no_frames() {
+        egui::__run_test_ui(|ui| {
+            let seen = ui.max_rect();
+            assert!(super::still_filling(ui, seen, 0.5));
+            assert!(!super::still_filling(ui, seen, 1.0));
+            let above = seen.translate(egui::vec2(0.0, -2.0 * ui.clip_rect().height() - 9999.0));
+            assert!(!super::still_filling(ui, above, 0.5));
+        });
     }
 
     use super::{fullscreen_content_width, preferred_backdrop_art};

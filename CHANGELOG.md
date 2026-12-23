@@ -4,6 +4,9 @@ Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 
 ## À venir
 
+### Amélioré
+- **Paroles plus légères** : une ligne déjà finie, ou que tu as fait défiler hors de vue, ne fait plus redessiner la fenêtre pour rien.
+
 ### Corrigé
 - **Musique qui s'arrête** : à la fin d'une liste, Soloist revenait au premier titre et restait en pause. Si « Lecture automatique » est activée, la liste repart maintenant toute seule.
 
