@@ -4916,3 +4916,52 @@ msgstr ""
 #: src/ui/settings.rs
 msgid "Devices"
 msgstr ""
+
+#: src/app.rs
+msgid "Import a playlist"
+msgstr ""
+
+#: src/app.rs
+msgid "This file has no Spotify song links."
+msgstr ""
+
+#: src/app.rs
+#, rust-format
+msgid "Couldn't read the file: {error}"
+msgstr ""
+
+#: src/ui/dialogs.rs
+msgid "Import from a file…"
+msgstr ""
+
+#: src/ui/dialogs.rs
+msgid "An M3U8, CSV, TXT or JSON file with Spotify links, such as one exported here"
+msgstr ""
+
+#: src/ui/artist.rs
+msgid "Biography"
+msgstr ""
+
+#: src/ui/artist.rs
+msgid "Read more on Wikipedia"
+msgstr ""
+
+#: src/ui/artist.rs
+msgid "Text by Wikipedia's authors, CC BY-SA 4.0"
+msgstr ""
+
+#: src/ui/artist.rs
+msgid "Wikipedia has no article linked to this artist."
+msgstr ""
+
+#: src/ui/artist.rs
+msgid "Couldn't reach Wikipedia. Try again in a moment."
+msgstr ""
+
+#: src/ui/artist.rs
+msgid "It comes from Wikipedia. Only the artist's Spotify ID and article title are sent, to Wikidata and Wikipedia."
+msgstr ""
+
+#: src/ui/artist.rs
+msgid "Show the biography"
+msgstr ""

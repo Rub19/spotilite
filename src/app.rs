@@ -3301,6 +3301,30 @@ impl App {
                     gettext(self.locale, "Couldn't import settings: {error}")
                         .replace("{error}", &error),
                 ),
+                Event::PlaylistImported(Ok(playlist)) => {
+                    if playlist.uris.is_empty() {
+                        self.toast_error(gettext(
+                            self.locale,
+                            "This file has no Spotify song links.",
+                        ));
+                    } else {
+                        self.dialog = Some(Dialog::CreatePlaylist {
+                            name: playlist.name,
+                            public: false,
+                            add_uris: playlist.uris,
+                        });
+                    }
+                }
+                Event::PlaylistImported(Err(error)) => self.toast_error(
+                    // Translators: {error} describes a filesystem error.
+                    gettext(self.locale, "Couldn't read the file: {error}")
+                        .replace("{error}", &error),
+                ),
+                Event::Biography { artist, result } => {
+                    if let Some(page) = self.artist_pages.get_mut(&artist) {
+                        page.biography = Loadable::from_result(result);
+                    }
+                }
                 Event::ImageExported(Ok(path)) => self.toast(
                     gettext(self.locale, "Image saved to {file}").replace(
                         "{file}",
@@ -14312,6 +14336,18 @@ impl App {
                 }
                 self.load_artist_albums(&artist_id, filter);
             }
+            Action::LoadBiography(id) => {
+                if let Some(page) = self.artist_pages.get_mut(&id)
+                    && page.biography.needs_load()
+                {
+                    page.biography = Loadable::Loading;
+                    let tag = self.locale.tag();
+                    self.backend.send(Command::Biography {
+                        artist: id,
+                        language: tag.split('-').next().unwrap_or(tag),
+                    });
+                }
+            }
             Action::ToggleShowAllTop(id) => {
                 if let Some(page) = self.artist_pages.get_mut(&id) {
                     page.show_all_top = !page.show_all_top;
@@ -14742,6 +14778,10 @@ impl App {
             Action::ImportSettings => {
                 self.backend
                     .import_settings(&gettext(self.locale, "Import settings"));
+            }
+            Action::ImportPlaylist => {
+                self.backend
+                    .import_playlist(&gettext(self.locale, "Import a playlist"));
             }
             Action::ResetSettingsPrompt => {
                 self.dialog = Some(Dialog::ConfirmResetSettings);

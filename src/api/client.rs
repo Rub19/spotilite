@@ -1064,19 +1064,24 @@ impl ApiClient {
         uris: &[String],
         position: Option<u32>,
     ) -> Result<Option<String>> {
-        let mut body = json!({ "uris": uris });
-        if let Some(position) = position {
-            body["position"] = json!(position);
+        let mut snapshot = None;
+        // Spotify takes 100 at a time.
+        for (batch, uris) in uris.chunks(100).enumerate() {
+            let mut body = json!({ "uris": uris });
+            if let Some(position) = position {
+                body["position"] = json!(position + 100 * batch as u32);
+            }
+            let value = self
+                .write(
+                    Method::POST,
+                    &format!("/playlists/{id}/items"),
+                    &[],
+                    Some(&body),
+                )
+                .await?;
+            snapshot = Self::snapshot(value);
         }
-        let value = self
-            .write(
-                Method::POST,
-                &format!("/playlists/{id}/items"),
-                &[],
-                Some(&body),
-            )
-            .await?;
-        Ok(Self::snapshot(value))
+        Ok(snapshot)
     }
 
     pub async fn remove_playlist_items(

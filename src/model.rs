@@ -1038,6 +1038,8 @@ pub struct ArtistPage {
     pub related: Loadable<Vec<Artist>>,
     pub filter: DiscographyFilter,
     pub show_all_top: bool,
+    /// Read from Wikipedia on a click; `None` when it has no article.
+    pub biography: Loadable<Option<crate::biography::Biography>>,
 }
 
 /// A radio page: the songs Spotify mixed for its seed, which are the songs
@@ -1437,6 +1439,8 @@ pub enum Action {
         filter: DiscographyFilter,
     },
     ToggleShowAllTop(String),
+    /// Ask Wikipedia for the biography of the artist with this id.
+    LoadBiography(String),
     Reload(Page),
     SignIn,
     CancelSignIn,
@@ -1491,6 +1495,8 @@ pub enum Action {
     JumpToCurrentTrack(Page),
     ExportSettings,
     ImportSettings,
+    /// Start a new playlist with the Spotify songs a picked file lists.
+    ImportPlaylist,
     ResetSettingsPrompt,
     ConfirmResetSettings,
     DeleteCustomThemePrompt(String),

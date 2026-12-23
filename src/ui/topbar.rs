@@ -130,6 +130,7 @@ fn badge(
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), galley.text())
     });
+    theme::focus_ring(ui, &response);
     ui.painter().rect_filled(
         rect,
         CornerRadius::same(14),

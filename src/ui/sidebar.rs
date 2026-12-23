@@ -1208,6 +1208,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
         let rect = Rect::from_center_size(pos2(x, ends.center().y), Vec2::splat(24.0));
         let arrow = ui.interact(rect, turn_id.with(to_end), Sense::click());
         arrow.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &*label));
+        theme::focus_ring(ui, &arrow);
         let fill = if arrow.hovered() {
             palette.surface_hover
         } else {

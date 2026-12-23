@@ -404,6 +404,8 @@ fn row(
         } else {
             gettext(app.locale, "Play {song}").replace("{song}", &friend.track_name)
         };
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &hint));
+        theme::focus_ring(ui, &response);
         if response
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text(hint)

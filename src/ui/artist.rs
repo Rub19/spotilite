@@ -120,6 +120,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
                 ui.add_space(32.0);
             }
 
+            biography(app, ui, id, &page.biography);
+            ui.add_space(20.0);
+
             // Discography.
             theme::section_title(ui, &palette, &gettext(locale, "Discography"));
             ui.add_space(6.0);
@@ -363,6 +366,85 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
         }
     }
     app.artist_pages.insert(id.to_string(), page);
+}
+
+/// The artist's biography, or the button that asks for it: nothing is sent
+/// before a click.
+fn biography(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    id: &str,
+    biography: &Loadable<Option<crate::biography::Biography>>,
+) {
+    let palette = app.palette;
+    let locale = app.locale;
+    theme::section_title(ui, &palette, &gettext(locale, "Biography"));
+    ui.add_space(4.0);
+    let paragraph = |ui: &mut egui::Ui, text: &str, size, color| {
+        ui.scope(|ui| {
+            ui.set_max_width(ui.available_width().min(760.0));
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(text)
+                        .font(theme::regular(size))
+                        .color(color),
+                )
+                .wrap(),
+            );
+        });
+        ui.add_space(8.0);
+    };
+    match biography {
+        Loadable::Loaded(Some(found)) => {
+            paragraph(ui, &found.text, 14.0, palette.text);
+            ui.horizontal(|ui| {
+                for (label, url) in [
+                    (gettext(locale, "Read more on Wikipedia"), found.url.as_str()),
+                    (
+                        gettext(locale, "Text by Wikipedia's authors, CC BY-SA 4.0"),
+                        "https://creativecommons.org/licenses/by-sa/4.0/",
+                    ),
+                ] {
+                    if theme::link(ui, label, theme::regular(13.0), palette.secondary).clicked() {
+                        app.actions.push(Action::OpenUrl(url.to_owned()));
+                    }
+                    ui.add_space(12.0);
+                }
+            });
+        }
+        Loadable::Loaded(None) => {
+            theme::subtle(
+                ui,
+                &palette,
+                &gettext(locale, "Wikipedia has no article linked to this artist."),
+            );
+        }
+        Loadable::Loading => widgets::loading_row(ui, &palette, locale),
+        Loadable::NotLoaded | Loadable::Failed(_) => {
+            let note = if matches!(biography, Loadable::Failed(_)) {
+                gettext(locale, "Couldn't reach Wikipedia. Try again in a moment.")
+            } else {
+                gettext(
+                    locale,
+                    "It comes from Wikipedia. Only the artist's Spotify ID and article title are sent, to Wikidata and Wikipedia.",
+                )
+            };
+            paragraph(ui, &note, 13.0, palette.secondary);
+            ui.add_enabled_ui(app.network_reachable, |ui| {
+                if theme::soft_button(
+                    ui,
+                    &palette,
+                    None,
+                    &gettext(locale, "Show the biography"),
+                    false,
+                )
+                .clicked()
+                {
+                    app.actions.push(Action::LoadBiography(id.to_string()));
+                }
+            });
+        }
+    }
 }
 
 fn upcoming_release(

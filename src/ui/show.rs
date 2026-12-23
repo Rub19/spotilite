@@ -283,6 +283,11 @@ pub fn episode_row(
         vec2(ui.available_width(), EPISODE_ROW_HEIGHT),
         Sense::click(),
     );
+    // Rows out of view too: Tab reaches them, and then brings them in.
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, true, episode.name.as_str())
+    });
+    theme::focus_ring(ui, &response);
     if !ui.is_rect_visible(rect) {
         return;
     }
@@ -466,7 +471,8 @@ pub fn episode_row(
     fastframe_ui::Menu::new().show_context(&response, |ui| {
         widgets::item_menu(ui, app, &item, None, None)
     });
-    if response.double_clicked() {
+    let entered = response.has_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+    if response.double_clicked() || entered {
         app.actions.push(Action::PlayEpisode {
             uri: episode.uri.clone(),
             resume_ms: episode.resume_ms(),

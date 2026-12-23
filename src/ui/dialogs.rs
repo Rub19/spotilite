@@ -727,6 +727,23 @@ fn create_playlist(app: &mut App, ui: &mut egui::Ui) {
             theme::regular(13.0),
             palette.secondary,
         );
+    } else if !busy {
+        ui.add_space(10.0);
+        if theme::soft_button(
+            ui,
+            &palette,
+            Some(Icon::ListPlus),
+            &gettext(locale, "Import from a file…"),
+            false,
+        )
+        .on_hover_text(gettext(
+            locale,
+            "An M3U8, CSV, TXT or JSON file with Spotify links, such as one exported here",
+        ))
+        .clicked()
+        {
+            app.actions.push(Action::ImportPlaylist);
+        }
     }
     ui.add_space(20.0);
     let submit = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));

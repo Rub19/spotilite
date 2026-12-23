@@ -269,6 +269,7 @@ fn output_picker(app: &mut App, ui: &mut egui::Ui) {
         .map(|saved| saved_output_name(saved, listed).to_string());
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.as_ref()));
+    theme::focus_ring(ui, &response);
     if response.hovered() {
         ui.painter()
             .rect_filled(rect, CornerRadius::same(6), palette.surface_hover);
@@ -556,6 +557,7 @@ pub fn popup(app: &mut App, ctx: &egui::Context) {
                                 response.widget_info(|| {
                                     egui::WidgetInfo::labeled(egui::Role::Button, true, &name)
                                 });
+                                theme::focus_ring(ui, &response);
                                 if response.hovered() {
                                     ui.painter().rect_filled(
                                         rect,

@@ -188,6 +188,68 @@ pub fn format_playlist_export(
     }
 }
 
+/// The songs a playlist file lists, and the name for a playlist of them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImportedPlaylist {
+    pub name: String,
+    pub uris: Vec<String>,
+}
+
+/// Reads any file that names Spotify songs or episodes by URI or by link:
+/// the four kinds exported here, and other programs' tables. Songs named
+/// only by title are left out, since a guess could be the wrong one.
+pub fn read_playlist_file(path: &Path, text: &str) -> ImportedPlaylist {
+    const LINK: &str = "open.spotify.com/";
+    let mut uris: Vec<String> = Vec::new();
+    // The song just read as a URI, whose own link may come next.
+    let mut linked: Option<String> = None;
+    let mut rest = text;
+    loop {
+        let uri_at = rest.find("spotify:");
+        let link_at = rest.find(LINK);
+        let is_link = match (uri_at, link_at) {
+            (None, None) => break,
+            (uri, link) => uri.is_none_or(|uri| link.is_some_and(|link| link < uri)),
+        };
+        let (mut after, separator) = if is_link {
+            (&rest[link_at.unwrap_or(0) + LINK.len()..], '/')
+        } else {
+            (&rest[uri_at.unwrap_or(0) + "spotify:".len()..], ':')
+        };
+        rest = after;
+        // A link may name a language first: `intl-fr/track/…`.
+        if is_link
+            && after.starts_with("intl-")
+            && let Some((_, path)) = after.split_once('/')
+        {
+            after = path;
+        }
+        let Some((kind, id)) = after.split_once(separator) else {
+            continue;
+        };
+        let id: String = id.chars().take_while(char::is_ascii_alphanumeric).collect();
+        if !matches!(kind, "track" | "episode") || id.len() != 22 {
+            continue;
+        }
+        let uri = format!("spotify:{kind}:{id}");
+        if is_link && linked.take().as_ref() == Some(&uri) {
+            continue;
+        }
+        linked = (!is_link).then(|| uri.clone());
+        uris.push(uri);
+    }
+    let name = text
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("#PLAYLIST:"))
+        .map(str::to_owned)
+        .or_else(|| Some(path.file_stem()?.to_string_lossy().into_owned()))
+        .unwrap_or_default();
+    ImportedPlaylist {
+        name: name.trim().to_owned(),
+        uris,
+    }
+}
+
 fn csv_escape(value: &str) -> String {
     if value.contains([',', '"', '\n', '\r']) {
         format!("\"{}\"", value.replace('"', "\"\""))
@@ -489,6 +551,41 @@ mod tests {
         assert_eq!(spread_out(["a1", "a2"].map(song).into(), &[], 500).len(), 2);
         assert_eq!(spread_out(vec![song("a1")], &["a1"], 500), ["a1"]);
         assert!(spread_out(Vec::new(), &["a1"], 500).is_empty());
+    }
+
+    /// Every exported kind reads back as the same songs in the same order, a
+    /// song listed twice included.
+    #[test]
+    fn an_exported_playlist_reads_back() {
+        let uris = ["4uLU6hMCjMI75M1A2tKUQC", "4uLU6hMCjMI75M1A2tKUQC", "0VjIjW4GlUZAMYd2vXMi3b"]
+            .map(|id| format!("spotify:track:{id}"));
+        let rows: Vec<_> = uris
+            .iter()
+            .map(|uri| PlaylistExportRow {
+                position: 1,
+                title: "A, \"B\"".into(),
+                artists: "C".into(),
+                album: String::new(),
+                duration_ms: 1_000,
+                uri: uri.clone(),
+                url: spotify_web_url(uri),
+                added_at: String::new(),
+            })
+            .collect();
+        for (format, name) in [
+            (PlaylistExportFormat::M3u8, "Mix"),
+            (PlaylistExportFormat::Csv, "file"),
+            (PlaylistExportFormat::Json, "file"),
+            (PlaylistExportFormat::Txt, "file"),
+        ] {
+            let text = format_playlist_export("Mix", &rows, format);
+            let read = read_playlist_file(Path::new("dir/file.txt"), &text);
+            assert_eq!(read.uris, uris, "{format:?}");
+            assert_eq!(read.name, name, "{format:?}");
+        }
+        let other = "https://open.spotify.com/intl-fr/track/4uLU6hMCjMI75M1A2tKUQC?si=1 \
+                     spotify:album:4uLU6hMCjMI75M1A2tKUQC spotify:track:short Song - Artist";
+        assert_eq!(read_playlist_file(Path::new("x"), other).uris, uris[..1]);
     }
 
     #[test]

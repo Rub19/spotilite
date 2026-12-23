@@ -782,6 +782,13 @@ pub enum Command {
     },
     /// Read settings JSON from a picked file.
     ImportSettings(PickedFile),
+    /// Read the Spotify songs a picked file lists.
+    ImportPlaylist(PickedFile),
+    /// Read an artist's biography from Wikipedia, in a language such as `fr`.
+    Biography {
+        artist: String,
+        language: &'static str,
+    },
     /// Draw a PNG and write it where a file dialog says.
     ExportPng {
         selected: PickedFile,
@@ -1081,6 +1088,11 @@ pub enum Event {
     },
     SettingsExported(Result<std::path::PathBuf, String>),
     SettingsImported(Result<crate::settings::Settings, String>),
+    PlaylistImported(Result<crate::playlist_tools::ImportedPlaylist, String>),
+    Biography {
+        artist: String,
+        result: Result<Option<crate::biography::Biography>, String>,
+    },
     ImageExported(Result<std::path::PathBuf, String>),
     Soloist(crate::soloist::Update),
     AudioCacheCleared(Result<crate::storage::AudioCleared, crate::storage::ClearAudioError>),
@@ -1597,6 +1609,17 @@ impl Backend {
             .add_filter("JSON", &["json"])
             .pick_file();
         self.send(Command::ImportSettings(Box::pin(selected)));
+    }
+
+    pub fn import_playlist(&self, title: &str) {
+        if self.offline {
+            return;
+        }
+        let selected = rfd::AsyncFileDialog::new()
+            .set_title(title)
+            .add_filter("M3U8, CSV, TXT, JSON", &["m3u8", "m3u", "csv", "txt", "json"])
+            .pick_file();
+        self.send(Command::ImportPlaylist(Box::pin(selected)));
     }
 
     pub fn export_png(&self, title: &str, filename: &str, render: RenderPng) {
@@ -2615,6 +2638,38 @@ impl Worker {
                         .await;
                         let result = read.unwrap_or_else(|error| Err(error.to_string()));
                         let _ = events.send(Event::SettingsImported(result));
+                        waker.wake();
+                    });
+                }
+                Command::ImportPlaylist(selected) => {
+                    let events = self.events.clone();
+                    let waker = self.waker.clone();
+                    tokio::spawn(async move {
+                        let Some(file) = selected.await else { return };
+                        let path = file.path().to_path_buf();
+                        let result = tokio::fs::read(&path)
+                            .await
+                            .map(|bytes| {
+                                crate::playlist_tools::read_playlist_file(
+                                    &path,
+                                    &String::from_utf8_lossy(&bytes),
+                                )
+                            })
+                            .map_err(|error| error.to_string());
+                        let _ = events.send(Event::PlaylistImported(result));
+                        waker.wake();
+                    });
+                }
+                Command::Biography { artist, language } => {
+                    let http = self.http.client();
+                    let events = self.events.clone();
+                    let waker = self.waker.clone();
+                    tokio::spawn(async move {
+                        let result = match http {
+                            Ok(http) => crate::biography::fetch(&http, &artist, language).await,
+                            Err(error) => Err(error),
+                        };
+                        let _ = events.send(Event::Biography { artist, result });
                         waker.wake();
                     });
                 }

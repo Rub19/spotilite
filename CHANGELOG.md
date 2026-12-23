@@ -8,6 +8,8 @@ Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 - **Mélange espacé** : dans le menu « … » d'une playlist ou des Titres likés. Il espace les titres d'un même artiste et garde pour la fin ceux que tu viens d'écouter. L'aléatoire normal ne change pas, et ta playlist non plus.
 - **Boutons de la barre de lecture au choix** : dans Paramètres → Apparence, tu gardes ou non le mini-lecteur, l'activité d'écoute, les paroles, la file d'attente et les appareils. Ceux que tu masques restent accessibles avec `Ctrl+K`.
 - **Mode minimal** : plus de barre latérale, et seulement la lecture, le volume et le grand lecteur en bas. Tu retrouves tes réglages en le quittant.
+- **Biographie des artistes** : un bouton sur la page de l'artiste affiche le début de son article Wikipédia, avec le lien. L'article est retrouvé grâce à l'identifiant Spotify, pas au nom, donc pas de confusion entre deux artistes. Rien n'est envoyé tant que tu ne cliques pas.
+- **Importer une playlist** : dans « Créer une playlist », choisis un fichier M3U8, CSV, TXT ou JSON qui contient des liens Spotify, comme ceux que l'app exporte. Elle crée une nouvelle playlist et ne touche pas aux autres.
 - **Statistiques comparées** : la page compare la période affichée à celle d'avant et compte les artistes que tu écoutes ici pour la première fois.
 
 ### Amélioré
@@ -17,11 +19,12 @@ Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 - **Vider les pochettes** : la fenêtre ne se fige plus pendant le nettoyage.
 - **Français** : colonnes des listes, menu près de l'horloge, préréglages de l'égaliseur, tailles et messages d'erreur sont traduits.
 - **Lisibilité** : les textes gris du thème sombre et les couleurs du thème clair ressortent mieux.
-- **Clavier et lecteurs d'écran** : les curseurs de l'égaliseur se règlent avec les flèches, et les pochettes et tuiles ont un nom.
+- **Clavier et lecteurs d'écran** : les curseurs de l'égaliseur se règlent avec les flèches, et les pochettes et tuiles ont un nom. Le repère de sélection se voit partout, et `Entrée` lance un épisode de podcast.
 
 ### Corrigé
 - **Plantages** : « Titres oubliés » quand la liste raccourcit, et l'app lancée juste après le démarrage de Windows.
 - **Fin de liste** : la musique repart aussi quand Soloist annonce le titre suivant juste avant de se mettre en pause. Un podcast terminé, lui, ne repart plus.
+- **Gros ajouts** : Spotify n'accepte que 100 titres à la fois dans une playlist. Au-delà, l'app les envoie maintenant en plusieurs fois au lieu d'un seul envoi refusé.
 - **Minuteur** : il ne se perd plus pendant le chargement d'un titre.
 - **Surcouches** : une surcouche transparente (jeu, enregistrement) ne fige plus les animations.
 

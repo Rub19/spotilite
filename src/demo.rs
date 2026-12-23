@@ -1738,6 +1738,22 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                     add_uris: vec!["spotify:track:trk1".into()],
                 })
             }
+            "import" => {
+                app.dialog = Some(Dialog::CreatePlaylist {
+                    name: String::new(),
+                    public: false,
+                    add_uris: Vec::new(),
+                })
+            }
+            "biography" => {
+                if let Some(page) = app.artist_pages.get_mut("art0") {
+                    page.biography = Loadable::Loaded(Some(crate::biography::Biography {
+                        text: "An example of an introduction, long enough to take more than one line of the page whatever the width of the window it is read in.\nAnd a second paragraph.".into(),
+                        url: "https://en.wikipedia.org/wiki/Example".into(),
+                    }));
+                }
+                app.open(Page::Artist("art0".into()));
+            }
             "duplicate" => {
                 app.dialog = Some(Dialog::ConfirmPlaylistDuplicates {
                     position: None,
@@ -3710,6 +3726,44 @@ mod tests {
         assert!(rearranged(&app), "a card dropped on a visible card stayed");
         egui::DragAndDrop::clear_payload(&ctx);
         app.backend.shutdown();
+    }
+
+    /// What can be clicked is reached with Tab and read aloud, so it needs a
+    /// name.
+    #[test]
+    fn everything_clickable_has_a_name() {
+        use egui::accesskit::{Action as Act, Role};
+        let mut nameless = Vec::new();
+        for page in [
+            Page::Home,
+            Page::Search,
+            Page::LikedSongs,
+            Page::Albums,
+            Page::Artists,
+            Page::Podcasts,
+            Page::Episodes,
+            Page::Queue,
+            Page::Stats,
+            Page::Settings,
+            Page::Artist("art0".into()),
+        ] {
+            let (ctx, mut app) = accessible_app("clickable-names");
+            app.open(page.clone());
+            accessible_frame(&ctx, &mut app, vec![]);
+            let tree = accessible_frame(&ctx, &mut app, vec![]);
+            for (_, node) in &tree.nodes {
+                let named = node.label().or(node.value()).is_some_and(|name| !name.is_empty());
+                // Scroll bars and column edges are for the mouse alone.
+                let handle = matches!(node.role(), Role::ScrollBar | Role::ColumnHeader)
+                    || node.bounds().is_some_and(|bounds| bounds.width() < 8.0);
+                if node.supports_action(Act::Click) && !named && !handle {
+                    nameless.push(format!("{page:?}: {:?} {:?}", node.role(), node.bounds()));
+                }
+            }
+            assert!(tree.nodes.iter().any(|(_, node)| node.role() == Role::Button));
+            app.backend.shutdown();
+        }
+        assert!(nameless.is_empty(), "{nameless:#?}");
     }
 
     #[test]

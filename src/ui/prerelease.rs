@@ -388,6 +388,10 @@ pub(super) fn show(app: &mut App, ui: &mut egui::Ui, data: &Prerelease) {
         {
             name = gettext(locale, "Track {number}").replace("{number}", &(index + 1).to_string());
         }
+        if enabled {
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+            theme::focus_ring(ui, &response);
+        }
         let artist = track
             .as_ref()
             .map(|track| track.artist_names())

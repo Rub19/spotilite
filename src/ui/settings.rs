@@ -756,6 +756,9 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
                         )
                     })
                     .inner;
+                ui.ctx().accesskit_node_builder(response.id, |node| {
+                    node.set_label(account_rows[0].title.as_ref())
+                });
                 if ui
                     .data_mut(|data| {
                         data.remove_temp::<bool>(egui::Id::unique(PERSONAL_APP_FOCUS_ID))
@@ -1014,6 +1017,9 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
                         )
                     })
                     .inner;
+                ui.ctx().accesskit_node_builder(response.id, |node| {
+                    node.set_label(playback_rows[1].title.as_ref())
+                });
                 if response.changed() {
                     changed = true;
                     playback_dirty = true;
