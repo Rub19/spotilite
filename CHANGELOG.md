@@ -14,6 +14,7 @@ Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 - **Transitions** : les pages, la pochette et le titre passent en fondu. Si tu as désactivé les animations de Windows, tout change d'un coup.
 - **Mémoire** : l'app garde moins de playlists, de pochettes et d'historique dont elle ne se sert plus.
 - **Carte de paroles** : l'aperçu se redessine plus vite.
+- **Vider les pochettes** : la fenêtre ne se fige plus pendant le nettoyage.
 - **Français** : colonnes des listes, menu près de l'horloge, préréglages de l'égaliseur, tailles et messages d'erreur sont traduits.
 - **Lisibilité** : les textes gris du thème sombre et les couleurs du thème clair ressortent mieux.
 - **Clavier et lecteurs d'écran** : les curseurs de l'égaliseur se règlent avec les flèches, et les pochettes et tuiles ont un nom.

@@ -2250,14 +2250,17 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
         }
         section(ui, &palette, &storage, |ui| {
             filtered_row(ui, &palette, &needle, &storage, &storage_rows[0], |ui| {
-                if theme::soft_button(
-                    ui,
-                    &palette,
-                    Some(Icon::Trash),
-                    &gettext(locale, "Clear artwork"),
-                    false,
-                )
-                .clicked()
+                let label = if app.clearing_art_cache {
+                    gettext(locale, "Clearing…")
+                } else {
+                    gettext(locale, "Clear artwork")
+                };
+                if ui
+                    .add_enabled_ui(!app.clearing_art_cache, |ui| {
+                        theme::soft_button(ui, &palette, Some(Icon::Trash), &label, false)
+                    })
+                    .inner
+                    .clicked()
                 {
                     app.actions.push(Action::ClearArtCache);
                 }

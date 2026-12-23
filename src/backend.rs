@@ -836,6 +836,8 @@ pub enum Command {
     RestartEngine(EngineConfig),
     /// Remove cached audio on the disk worker, keeping the active cache's accounting.
     ClearAudioCache,
+    /// Remove cached covers on the disk worker.
+    ClearArtCache,
     /// The disk worker finished clearing cached audio.
     AudioCacheClearFinished(Result<crate::storage::AudioCleared, crate::storage::ClearAudioError>),
     /// Rebuild the HTTP client. Restart local playback only when its HTTP
@@ -1082,6 +1084,8 @@ pub enum Event {
     ImageExported(Result<std::path::PathBuf, String>),
     Soloist(crate::soloist::Update),
     AudioCacheCleared(Result<crate::storage::AudioCleared, crate::storage::ClearAudioError>),
+    /// The bytes of covers removed, or why they could not be.
+    ArtCacheCleared(Result<u64, String>),
     /// The folder picked in the local files dialog; `None` when cancelled.
     LocalFilesFolderChosen(Option<std::path::PathBuf>),
     /// The songs in `folder`, by the `spotify:local:` URIs they play for.
@@ -1488,6 +1492,7 @@ impl Backend {
                 command,
                 Command::Accent { .. }
                     | Command::ClearAudioCache
+                    | Command::ClearArtCache
                     | Command::Shutdown
                     | Command::CheckForUpdates { .. }
                     | Command::DownloadUpdate { .. }
@@ -2786,6 +2791,16 @@ impl Worker {
                     self.replace_engine();
                 }
                 Command::ClearAudioCache => self.start_audio_cache_clear(),
+                Command::ClearArtCache => {
+                    let art = self.art.clone();
+                    let events = self.events.clone();
+                    let waker = self.waker.clone();
+                    tokio::task::spawn_blocking(move || {
+                        let result = art.clear_disk_cache().map_err(|error| error.to_string());
+                        let _ = events.send(Event::ArtCacheCleared(result));
+                        waker.wake();
+                    });
+                }
                 Command::AudioCacheClearFinished(result) => {
                     self.audio_cache_clearing = false;
                     self.emit(Event::AudioCacheCleared(result));

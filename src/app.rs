@@ -429,6 +429,7 @@ pub struct App {
     pub dirs: AppDirs,
     pub(crate) storage_usage: crate::storage::Usage,
     pub(crate) clearing_audio_cache: bool,
+    pub(crate) clearing_art_cache: bool,
     pub settings: Settings,
     /// Proxy policy actually handed to network workers. Manual form edits are
     /// drafts until Apply (or Sign in), so unrelated downloads and engine
@@ -1386,6 +1387,7 @@ impl App {
             custom_themes: theme::Catalog::default(),
             storage_usage: crate::storage::Usage::default(),
             clearing_audio_cache: false,
+            clearing_art_cache: false,
             dirs,
             settings,
             applied_proxy,
@@ -3114,7 +3116,7 @@ impl App {
 
     // ---- frame ---------------------------------------------------------------
 
-    fn handle_events(&mut self) {
+    pub(crate) fn handle_events(&mut self) {
         let events = self.backend.poll();
         self.handle_backend_events(events);
     }
@@ -3124,7 +3126,12 @@ impl App {
             // Offline, as in demo mode, disk-only audio clearing, colours
             // read from cover art and local update checks still come through.
             if self.offline
-                && !matches!(&event, Event::Accent { .. } | Event::AudioCacheCleared(_))
+                && !matches!(
+                    &event,
+                    Event::Accent { .. }
+                        | Event::AudioCacheCleared(_)
+                        | Event::ArtCacheCleared(_)
+                )
                 && (self.update_source.is_github()
                     || !matches!(
                         &event,
@@ -3138,6 +3145,24 @@ impl App {
                 continue;
             }
             match event {
+                Event::ArtCacheCleared(result) => {
+                    self.clearing_art_cache = false;
+                    self.storage_usage.invalidate();
+                    // A cover saved during the clear may be gone as well.
+                    self.media_art = None;
+                    match result {
+                        Ok(bytes) => self.toast(
+                            // Translators: {size} is a size in megabytes, such as 12.5.
+                            gettext(self.locale, "Cleared {size} MB of artwork")
+                                .replace("{size}", &format!("{:.1}", bytes as f64 / 1_048_576.0)),
+                        ),
+                        Err(error) => self.toast_error(
+                            // Translators: {error} is an error message.
+                            gettext(self.locale, "Couldn't clear artwork: {error}")
+                                .replace("{error}", &error),
+                        ),
+                    }
+                }
                 Event::AudioCacheCleared(result) => {
                     self.clearing_audio_cache = false;
                     self.storage_usage.invalidate();
@@ -14992,25 +15017,14 @@ impl App {
                 }
             }
             Action::ClearArtCache => {
-                self.storage_usage.invalidate();
-                match self.backend.art().clear_disk_cache() {
-                    Ok(bytes) => {
-                        ctx.forget_all_images();
-                        // The media controls hold a path into what was just
-                        // deleted; forget it, or the next sync hands the system
-                        // a file that is no longer there.
-                        self.media_art = None;
-                        self.toast(
-                            // Translators: {size} is a size in megabytes, such as 12.5.
-                            gettext(self.locale, "Cleared {size} MB of artwork")
-                                .replace("{size}", &format!("{:.1}", bytes as f64 / 1_048_576.0)),
-                        );
-                    }
-                    Err(error) => self.toast_error(
-                        // Translators: {error} is an error message.
-                        gettext(self.locale, "Couldn't clear artwork: {error}")
-                            .replace("{error}", &error.to_string()),
-                    ),
+                if !self.clearing_art_cache {
+                    self.clearing_art_cache = true;
+                    ctx.forget_all_images();
+                    // The media controls hold a path into what is being
+                    // deleted; forget it, or the next sync hands the system
+                    // a file that is no longer there.
+                    self.media_art = None;
+                    self.backend.send(Command::ClearArtCache);
                 }
             }
             Action::SetCustomTitlebar(custom) => {

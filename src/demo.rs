@@ -4498,6 +4498,16 @@ mod tests {
         // Run the real action handler without drawing the rest of the app,
         // whose demo covers would download and refill the cache under test.
         app.apply(Action::ClearArtCache, &ctx);
+        assert!(app.clearing_art_cache);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while app.clearing_art_cache {
+            app.handle_events();
+            assert!(
+                std::time::Instant::now() < deadline,
+                "artwork clear timed out"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
         wait(
             &mut app,
             [Size::Bytes(0), Size::Bytes(27), Size::Bytes(history_size)],
