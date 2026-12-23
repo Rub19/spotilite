@@ -615,6 +615,40 @@ pub struct PlaylistEdit {
     pub settled_by: Option<u64>,
 }
 
+/// A list of songs worked out here, beside Spotify's rankings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum OwnList {
+    /// The year's favourites that the last weeks left out.
+    Forgotten,
+    /// The songs most played on this computer lately.
+    Week,
+    Month,
+}
+
+impl OwnList {
+    /// How far back the most played songs are counted.
+    pub fn days(self) -> Option<i8> {
+        match self {
+            Self::Forgotten => None,
+            Self::Week => Some(7),
+            Self::Month => Some(30),
+        }
+    }
+
+    pub fn label(self, locale: crate::i18n::Locale) -> std::borrow::Cow<'static, str> {
+        crate::i18n::gettext(locale, self.name())
+    }
+
+    /// The label before translation.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Forgotten => "Forgotten songs",
+            Self::Week => "My 7 days",
+            Self::Month => "My 30 days",
+        }
+    }
+}
+
 /// Time range for top tracks affinity rankings.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum TopPeriod {
@@ -688,9 +722,9 @@ pub struct HomeData {
     /// Whether the user has chosen a period during this session, preventing
     /// late cache restoration from overriding their selection.
     pub top_period_selected: bool,
-    /// Whether the Top Songs page lists the year's favourites that the last
-    /// weeks left out, rather than a period's ranking.
-    pub top_forgotten: bool,
+    /// The list of our own that the Top Songs page shows, rather than a
+    /// period's ranking by Spotify.
+    pub top_own: Option<OwnList>,
     /// The 20-track preview shown on Home for the active period.
     pub top_tracks: Loadable<Vec<Track>>,
     /// Cached 20-track previews for each period.
@@ -1382,8 +1416,8 @@ pub enum Action {
     ForgetSearch(String),
     SetSearchFilter(SearchFilter),
     SetTopPeriod(TopPeriod),
-    /// Lists the forgotten songs on the Top Songs page.
-    ShowForgottenSongs,
+    /// Shows one of our own lists on the Top Songs page.
+    ShowOwnList(OwnList),
     FocusSearch,
     LoadMore(Page),
     LoadWindow {

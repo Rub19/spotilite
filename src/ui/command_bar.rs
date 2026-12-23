@@ -3,13 +3,15 @@
 //! It answers from what this computer already knows, so nothing waits for
 //! Spotify; its last row hands the words to Spotify's search.
 
+use std::time::{Duration, Instant};
+
 use egui::{Key, Modifiers, Sense, pos2, vec2};
 
 use crate::api::models::pick_image;
 use crate::app::App;
 use crate::i18n::gettext;
 use crate::lyrics::plain;
-use crate::model::{Action, Dialog, Page};
+use crate::model::{Action, Dialog, OwnList, Page};
 use crate::theme::{self, Icon};
 
 use super::widgets;
@@ -18,10 +20,18 @@ use super::widgets;
 const MOST_ROWS: usize = 8;
 const ROW_HEIGHT: f32 = 48.0;
 
+type Known = Option<(String, Instant, crate::api::models::SearchResults)>;
+
+/// How long the library's matches are kept: it may still be loading.
+const KNOWN_FRESH: Duration = Duration::from_secs(1);
+
 #[derive(Default)]
 pub struct CommandBar {
     pub query: String,
     selected: usize,
+    /// What the library holds for a query: going through thousands of songs
+    /// with every frame would be felt.
+    known: Known,
 }
 
 struct Entry {
@@ -98,8 +108,19 @@ fn commands(app: &App) -> Vec<(Entry, &'static str)> {
     add(Icon::Shuffle, "Toggle shuffle", Action::ToggleShuffle);
     add(Icon::Repeat, "Cycle repeat", Action::CycleRepeat);
     add(Icon::VolumeX, "Mute or unmute", Action::ToggleMute);
-    add(Icon::Mic, "Show the lyrics", Action::ToggleLyricsPanel);
-    add(Icon::ListVideo, "Show the queue", Action::ToggleQueuePanel);
+    // Their actions are toggles, which would hide what is already shown.
+    if !app.show_lyrics_panel {
+        add(Icon::Mic, "Show the lyrics", Action::ToggleLyricsPanel);
+    } else if app.lyrics_fullscreen.is_some() {
+        add(
+            Icon::Mic,
+            "Show the lyrics",
+            Action::SetLyricsFullscreen(false),
+        );
+    }
+    if !app.show_queue_panel {
+        add(Icon::ListVideo, "Show the queue", Action::ToggleQueuePanel);
+    }
     add(
         Icon::PictureInPicture,
         "Mini player",
@@ -111,11 +132,13 @@ fn commands(app: &App) -> Vec<(Entry, &'static str)> {
         "Liked Songs",
         Action::Open(Page::LikedSongs),
     );
-    add(
-        Icon::Sparkles,
-        "Forgotten songs",
-        Action::ShowForgottenSongs,
-    );
+    for (icon, list) in [
+        (Icon::Sparkles, OwnList::Forgotten),
+        (Icon::TrendingUp, OwnList::Week),
+        (Icon::TrendingUp, OwnList::Month),
+    ] {
+        add(icon, list.name(), Action::ShowOwnList(list));
+    }
     add(Icon::TrendingUp, "Statistics", Action::Open(Page::Stats));
     add(Icon::Settings, "Settings", Action::Open(Page::Settings));
     add(Icon::Sun, "Theme Studio", Action::OpenThemeStudio);
@@ -180,7 +203,11 @@ fn rank(name: &str, query: &str) -> u8 {
     }
 }
 
-fn entries(app: &App, query: &str) -> Vec<Entry> {
+fn entries(
+    app: &App,
+    query: &str,
+    cache: &mut Known,
+) -> Vec<Entry> {
     let text = query.trim();
     let query = plain(text);
     let words: Vec<&str> = query.split_whitespace().collect();
@@ -219,7 +246,13 @@ fn entries(app: &App, query: &str) -> Vec<Entry> {
         })
         .map(|(entry, _)| entry)
         .collect();
-    let known = app.local_matches(&query);
+    if cache
+        .as_ref()
+        .is_none_or(|(asked, at, _)| *asked != query || at.elapsed() > KNOWN_FRESH)
+    {
+        *cache = Some((query.clone(), Instant::now(), app.local_matches(&query)));
+    }
+    let known = cache.as_ref().map(|(_, _, known)| known.clone()).unwrap_or_default();
     let image = |images: &[crate::api::models::Image]| pick_image(images, 64).map(str::to_string);
     for playlist in known.playlists.into_iter().flat_map(|page| page.items) {
         rows.push(Entry {
@@ -350,7 +383,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 bar.selected = 0;
             }
             ui.add_space(4.0);
-            let mut rows = entries(app, &bar.query);
+            let mut rows = entries(app, &bar.query, &mut bar.known);
             let last = rows.len().saturating_sub(1);
             if down {
                 bar.selected = if bar.selected >= last { 0 } else { bar.selected + 1 };
@@ -407,7 +440,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     }
     match chosen {
         // The large player is left before another page is opened under it.
-        Some(action @ (Action::Open(_) | Action::Search(_) | Action::ShowForgottenSongs)) => {
+        Some(action @ (Action::Open(_) | Action::Search(_) | Action::ShowOwnList(_))) => {
             if app.lyrics_fullscreen.is_some() {
                 app.actions.push(Action::SetLyricsFullscreen(false));
             }

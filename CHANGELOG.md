@@ -4,11 +4,18 @@ Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 
 ## À venir
 
+### Ajouté
+- **Mes 7 jours et Mes 30 jours** : tes 50 titres les plus écoutés sur ce PC, dans des listes qui se mettent à jour toutes seules. Elles sont dans « Vos titres préférés » et dans la barre `Ctrl+K`. Un bouton enregistre une copie comme nouvelle playlist Spotify ; cette copie, elle, ne bouge plus.
+
 ### Amélioré
 - **Paroles plus légères** : une ligne déjà finie, ou que tu as fait défiler hors de vue, ne fait plus redessiner la fenêtre pour rien.
 
 ### Corrigé
 - **Musique qui s'arrête** : à la fin d'une liste, Soloist revenait au premier titre et restait en pause. Si « Lecture automatique » est activée, la liste repart maintenant toute seule.
+- **Plantage** : passer d'un classement à « Titres oubliés », ou l'inverse, pouvait fermer l'app ou lancer le mauvais titre.
+- **Titres oubliés** : la page se remplit quand la connexion revient, et l'accueil rouvre bien ton classement.
+- **Barre `Ctrl+K`** : elle ne parcourt plus toute ta bibliothèque à chaque image, « Afficher les paroles » ne les cache plus, et un raccourci que tu as choisi garde sa touche.
+- **Raccourcis** : la liste n'affiche plus ceux de MilkDrop, qui n'existe pas dans Spotilite.
 
 ## 0.19.5 — 22 décembre 2026
 

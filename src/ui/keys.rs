@@ -15,7 +15,6 @@ pub(super) const fn platform_shortcut<'a>(ctrl: &'a str, cmd: &'a str) -> &'a st
 pub(super) const SIDEBAR_SHORTCUT: &str = platform_shortcut("Ctrl+B", "Cmd+B");
 pub(super) const QUIT_SHORTCUT: &str = platform_shortcut("Ctrl+Q", "Cmd+Q");
 pub(super) const WINAMP_SHORTCUT: &str = platform_shortcut("Ctrl+M", "Cmd+Shift+M");
-pub(super) const MILKDROP_SHORTCUT: &str = platform_shortcut("Ctrl+Shift+K", "Cmd+Shift+K");
 
 pub fn handle(app: &mut App, ctx: &egui::Context) {
     if app.recording_hotkey.is_some() {
@@ -45,7 +44,7 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
     // Never over another dialog, which may hold something half written.
     let command_bar = match app.dialog {
         Some(Dialog::CommandBar) => Some(Action::CloseDialog),
-        None if !app.mini_player => Some(Action::ShowDialog(Dialog::CommandBar)),
+        None if !app.mini_player && app.is_connected() && app.user.is_some() => Some(Action::ShowDialog(Dialog::CommandBar)),
         _ => None,
     };
     let mut actions = Vec::new();
@@ -56,6 +55,7 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
                 matches!(event, egui::Event::Key { key: Key::Q, pressed: true, modifiers, .. }
                     if modifiers.shift_only())
             });
+        let extra = input.modifiers.shift || input.modifiers.alt;
         let mut key = |modifiers: Modifiers, key: Key, action: Action| {
             if input.consume_key(modifiers, key) {
                 actions.push(action);
@@ -96,7 +96,13 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
             );
         }
         key(Modifiers::COMMAND, Key::F, Action::FocusSearch);
-        if let Some(action) = command_bar {
+        // A shortcut the user set keeps its key.
+        if let Some(action) = command_bar
+            && !extra
+            && !custom_slots
+                .iter()
+                .any(|(_, _, mods, k)| (*mods, *k) == (Modifiers::COMMAND, Key::K))
+        {
             key(Modifiers::COMMAND, Key::K, action);
         }
         key(Modifiers::COMMAND, Key::B, Action::ToggleSidebar);
@@ -409,25 +415,6 @@ pub fn shortcuts(locale: Locale) -> Vec<(Cow<'static, str>, Cow<'static, str>)> 
         ),
         (keys(WINAMP_SHORTCUT), gettext(locale, "Mini player")),
         (
-            keys(MILKDROP_SHORTCUT),
-            gettext(locale, "MilkDrop, under the mini player"),
-        ),
-        (
-            // Translators: Keep the key name F. Translate "or" and "double-click".
-            gettext(locale, "F  or  double-click"),
-            gettext(locale, "MilkDrop: fill the screen"),
-        ),
-        (keys("→  /  N"), gettext(locale, "MilkDrop: next preset")),
-        (
-            keys("←  /  P"),
-            gettext(locale, "MilkDrop: previous preset"),
-        ),
-        (keys("L"), gettext(locale, "MilkDrop: keep this preset")),
-        (
-            keys("Esc"),
-            gettext(locale, "MilkDrop: leave full screen, or close"),
-        ),
-        (
             keys(platform_shortcut("Ctrl+,", "Cmd+,")),
             gettext(locale, "Settings"),
         ),
@@ -702,16 +689,15 @@ mod tests {
     #[test]
     fn shortcut_constants_name_the_platform_modifier() {
         let expected = if cfg!(target_os = "macos") {
-            ["Cmd+B", "Cmd+Q", "Cmd+Shift+M", "Cmd+Shift+K"]
+            ["Cmd+B", "Cmd+Q", "Cmd+Shift+M"]
         } else {
-            ["Ctrl+B", "Ctrl+Q", "Ctrl+M", "Ctrl+Shift+K"]
+            ["Ctrl+B", "Ctrl+Q", "Ctrl+M"]
         };
         assert_eq!(
             [
                 SIDEBAR_SHORTCUT,
                 QUIT_SHORTCUT,
                 WINAMP_SHORTCUT,
-                MILKDROP_SHORTCUT,
             ],
             expected
         );

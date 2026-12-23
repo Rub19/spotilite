@@ -1695,7 +1695,16 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                 if let Some(songs) = app.home.top_songs_by_period[0].get_mut() {
                     songs.truncate(3);
                 }
-                app.actions.push(Action::ShowForgottenSongs);
+                app.actions
+                    .push(Action::ShowOwnList(crate::model::OwnList::Forgotten));
+            }
+            "most-played-empty" => app
+                .actions
+                .push(Action::ShowOwnList(crate::model::OwnList::Week)),
+            "most-played" => {
+                demo_plays(&app.dirs.stats_file());
+                app.actions
+                    .push(Action::ShowOwnList(crate::model::OwnList::Month));
             }
             "command-bar" => {
                 app.command_bar.query = "bonobo".into();
@@ -6695,6 +6704,42 @@ mod tests {
         let tree = accessible_frame(&ctx, &mut app, vec![]);
         accessible_node(&tree, "Home", Role::Button);
         app.backend.shutdown();
+    }
+
+    /// The lists of the Top Songs page share its table: going from a long
+    /// one to a short one looked for rows that are not there.
+    #[test]
+    fn a_shorter_list_takes_the_place_of_a_longer_one() {
+        use crate::model::OwnList;
+        let (ctx, mut app) = accessible_app("own-lists");
+        app.backend.shutdown();
+        let now = jiff::Timestamp::now();
+        let line = |days: i64, name: String| {
+            let at = now - jiff::SignedDuration::from_hours(days * 24);
+            format!("{at}\t200000\tspotify:track:{name}\tSong {name}\tA\tB\tb\t\t\n")
+        };
+        let log: String = (0..30)
+            .map(|index| line(15, format!("old{index}")))
+            .chain((0..3).map(|index| line(1, format!("new{index}"))))
+            .collect();
+        let path = app.dirs.stats_file();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, log).unwrap();
+        app.open(Page::TopSongs);
+        for (list, songs) in [(OwnList::Month, 33), (OwnList::Week, 3), (OwnList::Month, 33)] {
+            app.actions.clear();
+            app.actions.push(Action::ShowOwnList(list));
+            accessible_frame(&ctx, &mut app, vec![]);
+            let mut painted = vec![];
+            for _ in 0..3 {
+                painted = view_frame(&ctx, &mut app, vec![], crate::ui::collection::top_songs);
+            }
+            let shown = painted
+                .iter()
+                .filter(|(text, _)| text.starts_with("Song "))
+                .count();
+            assert_eq!(shown, songs, "{list:?}");
+        }
     }
 
     /// A song, artist or album in the statistics opens its page.

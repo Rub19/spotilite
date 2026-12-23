@@ -5027,3 +5027,31 @@ msgstr "Vos favoris de l’année que vous n’avez presque plus écoutés ces 4
 #: src/ui/collection.rs
 msgid "Nothing forgotten: you still play this year's favourites."
 msgstr "Rien d’oublié : vous écoutez toujours vos favoris de l’année."
+
+#: src/ui/collection.rs
+msgid "My 7 days"
+msgstr "Mes 7 jours"
+
+#: src/ui/collection.rs
+msgid "My 30 days"
+msgstr "Mes 30 jours"
+
+#: src/ui/collection.rs
+msgid "Your most played songs on this computer over the last 7 days."
+msgstr "Vos titres les plus écoutés sur cet ordinateur ces 7 derniers jours."
+
+#: src/ui/collection.rs
+msgid "Your most played songs on this computer over the last 30 days."
+msgstr "Vos titres les plus écoutés sur cet ordinateur ces 30 derniers jours."
+
+#: src/ui/collection.rs
+msgid "Nothing yet: the songs you play here will fill this list."
+msgstr "Rien pour l’instant : les titres que vous écoutez ici rempliront cette liste."
+
+#: src/ui/collection.rs
+msgid "Save a copy"
+msgstr "Enregistrer une copie"
+
+#: src/ui/collection.rs
+msgid "Creates a new Spotify playlist with these songs. The copy will not update."
+msgstr "Crée une nouvelle playlist Spotify avec ces titres. La copie ne se mettra pas à jour."

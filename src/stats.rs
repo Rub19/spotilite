@@ -62,6 +62,51 @@ impl Play {
         }
     }
 
+    /// The song as a list shows and plays it, with what the log kept of it.
+    fn track(&self) -> Track {
+        use crate::api::models::{Album, ArtistRef, Image};
+        let known = |text: &str| (!text.is_empty()).then(|| text.to_string());
+        let mut artists: Vec<_> = self
+            .credits
+            .iter()
+            .map(|(id, name)| ArtistRef {
+                id: known(id),
+                name: name.clone(),
+                uri: known(id).map(|id| format!("spotify:artist:{id}")),
+            })
+            .collect();
+        if artists.is_empty() {
+            artists.push(ArtistRef {
+                name: self.artists.clone(),
+                ..ArtistRef::default()
+            });
+        }
+        Track {
+            id: self.uri.strip_prefix("spotify:track:").map(str::to_string),
+            name: self.title.clone(),
+            uri: self.uri.clone(),
+            duration_ms: self.duration_ms,
+            is_local: self.uri.starts_with("spotify:local:"),
+            artists,
+            album: known(&self.album).map(|name| Album {
+                id: self.album_id.clone(),
+                name,
+                uri: known(&self.album_id)
+                    .map(|id| format!("spotify:album:{id}"))
+                    .unwrap_or_default(),
+                images: known(&self.image)
+                    .map(|url| Image {
+                        url,
+                        ..Image::default()
+                    })
+                    .into_iter()
+                    .collect(),
+                ..Album::default()
+            }),
+            ..Track::default()
+        }
+    }
+
     fn line(&self) -> String {
         let credits: Vec<_> = self
             .credits
@@ -415,16 +460,21 @@ pub fn summarize_range(plays: &[Play], range: &StatsRange, now: jiff::Zoned) -> 
 
 const TOP: usize = 10;
 
+/// What tells a song from another whichever release it is played from.
+fn song_key(title: &str, first_artist: &str) -> (String, String) {
+    (
+        crate::lyrics::plain(title),
+        crate::lyrics::plain(first_artist),
+    )
+}
+
 /// The songs of `year` missing from `lately`, in the same order. The same song
 /// comes under several URIs, from its single, its album and its reissues, so
 /// its name and first artist tell it too.
 pub fn forgotten<'a>(year: &[Track], lately: impl Iterator<Item = &'a Track>) -> Vec<Track> {
     let song = |track: &Track| {
         let artist = track.artists.first().map(|artist| artist.name.as_str());
-        (
-            crate::lyrics::plain(&track.name),
-            crate::lyrics::plain(artist.unwrap_or_default()),
-        )
+        song_key(&track.name, artist.unwrap_or_default())
     };
     let mut uris = std::collections::HashSet::new();
     let mut songs = std::collections::HashSet::new();
@@ -436,6 +486,46 @@ pub fn forgotten<'a>(year: &[Track], lately: impl Iterator<Item = &'a Track>) ->
         .filter(|track| !uris.contains(track.uri.as_str()) && !songs.contains(&song(track)))
         .cloned()
         .collect()
+}
+
+/// The most songs a list of the most played holds.
+const MOST_PLAYED: usize = 50;
+
+/// The songs most played over the last `days` days, today included; of two
+/// played as often, the one played last comes first.
+pub fn most_played(plays: &[Play], days: i8, now: &jiff::Zoned) -> Vec<Track> {
+    use jiff::ToSpan;
+    let today = now.date();
+    let start = today.saturating_sub((i64::from(days) - 1).days());
+    let mut songs: HashMap<(String, String), (usize, &Play)> = HashMap::new();
+    for play in plays {
+        // Podcast episodes are logged too.
+        if !play.uri.starts_with("spotify:track:") && !play.uri.starts_with("spotify:local:") {
+            continue;
+        }
+        let date = play.at.to_zoned(now.time_zone().clone()).date();
+        if date < start || date > today {
+            continue;
+        }
+        let key = if play.title.is_empty() {
+            (play.uri.clone(), String::new())
+        } else {
+            let artist = play.credits.first().map_or_else(
+                || play.artists.split(", ").next().unwrap_or_default(),
+                |(_, name)| name,
+            );
+            song_key(&play.title, artist)
+        };
+        let (count, last) = songs.entry(key).or_insert((0, play));
+        *count += 1;
+        if play.at >= last.at {
+            *last = play;
+        }
+    }
+    let mut songs: Vec<_> = songs.into_values().collect();
+    songs.sort_by(|(a, last_a), (b, last_b)| (b, last_b.at).cmp(&(a, last_a.at)));
+    songs.truncate(MOST_PLAYED);
+    songs.into_iter().map(|(_, play)| play.track()).collect()
 }
 
 /// Counts a play, keeping the id and cover of the latest one that has them.
@@ -494,6 +584,48 @@ mod tests {
             album: "Album".into(),
             ..Play::default()
         }
+    }
+
+    #[test]
+    fn the_most_played_songs_of_the_last_days_come_first() {
+        let now: jiff::Zoned = "2026-12-20T12:00:00+00:00[UTC]".parse().unwrap();
+        let plays = [
+            play("2026-12-13T23:59:00Z", "spotify:track:older", "A"),
+            play("2026-12-13T23:59:10Z", "spotify:track:older", "A"),
+            play("2026-12-14T00:00:00Z", "spotify:track:tied", "A"),
+            // The same song from its single, then from its album.
+            Play {
+                title: "TWICE".into(),
+                ..play("2026-12-15T10:00:00Z", "spotify:track:single", "A, B")
+            },
+            Play {
+                title: "Twice".into(),
+                ..play("2026-12-16T10:00:00Z", "spotify:track:twice", "A, B")
+            },
+            play("2026-12-19T10:00:00Z", "spotify:track:later", "A"),
+            play("2026-12-19T11:00:00Z", "spotify:episode:podcast", ""),
+        ];
+        let uris = |days| -> Vec<String> {
+            most_played(&plays, days, &now)
+                .into_iter()
+                .map(|track| track.uri.replace("spotify:track:", ""))
+                .collect()
+        };
+        assert_eq!(uris(7), ["twice", "later", "tied"]);
+        assert_eq!(uris(30), ["twice", "older", "later", "tied"]);
+        assert!(most_played(&[], 7, &now).is_empty());
+
+        // What the log kept is enough to show the song and open its pages.
+        let mut kept = play("2026-12-20T10:00:00Z", "spotify:track:x", "Bonobo");
+        kept.credits = vec![("artist".into(), "Bonobo".into())];
+        kept.album_id = "album".into();
+        kept.image = "cover".into();
+        let track = &most_played(&[kept], 7, &now)[0];
+        assert_eq!(track.id.as_deref(), Some("x"));
+        assert_eq!(track.artist_names(), "Bonobo");
+        assert_eq!(track.artists[0].id.as_deref(), Some("artist"));
+        assert_eq!(track.album.as_ref().unwrap().uri, "spotify:album:album");
+        assert_eq!(track.image(64), Some("cover"));
     }
 
     #[test]

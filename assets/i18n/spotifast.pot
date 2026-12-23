@@ -4622,3 +4622,31 @@ msgstr ""
 #: src/ui/collection.rs
 msgid "Nothing forgotten: you still play this year's favourites."
 msgstr ""
+
+#: src/ui/collection.rs
+msgid "My 7 days"
+msgstr ""
+
+#: src/ui/collection.rs
+msgid "My 30 days"
+msgstr ""
+
+#: src/ui/collection.rs
+msgid "Your most played songs on this computer over the last 7 days."
+msgstr ""
+
+#: src/ui/collection.rs
+msgid "Your most played songs on this computer over the last 30 days."
+msgstr ""
+
+#: src/ui/collection.rs
+msgid "Nothing yet: the songs you play here will fill this list."
+msgstr ""
+
+#: src/ui/collection.rs
+msgid "Save a copy"
+msgstr ""
+
+#: src/ui/collection.rs
+msgid "Creates a new Spotify playlist with these songs. The copy will not update."
+msgstr ""

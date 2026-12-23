@@ -10,8 +10,8 @@ use crate::api::models::{Album, Image, PlayableItem, Playlist, pick_image};
 use crate::app::App;
 use crate::i18n::{Locale, gettext, ngettext, pgettext};
 use crate::model::{
-    Action, Dialog, DragTrack, Loadable, Page, PagedList, RowContext, RowPick, SortColumn,
-    TableItem, TableRowsCache, TableSort, TopPeriod,
+    Action, Dialog, DragTrack, Loadable, OwnList, Page, PagedList, RowContext, RowPick,
+    SortColumn, TableItem, TableRowsCache, TableSort, TopPeriod,
 };
 use crate::theme::{self, Icon, Palette};
 use crate::util;
@@ -2785,40 +2785,52 @@ pub fn top_songs(app: &mut App, ui: &mut egui::Ui) {
     ui.add_space(4.0);
     theme::text(
         ui,
-        if app.home.top_forgotten {
-            gettext(
+        match app.home.top_own {
+            Some(OwnList::Forgotten) => gettext(
                 app.locale,
                 "Songs you loved over the past year and have not played much in the last 4 weeks.",
-            )
-        } else {
-            app.home.top_period.subtitle(app.locale)
+            ),
+            Some(OwnList::Week) => gettext(
+                app.locale,
+                "Your most played songs on this computer over the last 7 days.",
+            ),
+            Some(OwnList::Month) => gettext(
+                app.locale,
+                "Your most played songs on this computer over the last 30 days.",
+            ),
+            None => app.home.top_period.subtitle(app.locale),
         },
         theme::regular(13.5),
         palette.secondary,
     );
     ui.add_space(12.0);
 
+    // Spotify's rankings, then the lists worked out here.
     let labels: Vec<_> = TopPeriod::ALL
         .iter()
-        .map(|p| (*p, p.label(app.locale)))
+        .map(|period| (Ok(*period), period.label(app.locale)))
+        .chain(
+            [OwnList::Week, OwnList::Month, OwnList::Forgotten]
+                .map(|list| (Err(list), list.label(app.locale))),
+        )
         .collect();
-    let forgotten = gettext(app.locale, "Forgotten songs");
-    // `None` stands for the forgotten songs, which are no period's ranking.
-    let options: Vec<(Option<TopPeriod>, &str)> = labels
+    let options: Vec<(Result<TopPeriod, OwnList>, &str)> = labels
         .iter()
-        .map(|(period, label)| (Some(*period), label.as_ref()))
-        .chain([(None, forgotten.as_ref())])
+        .map(|(shown, label)| (*shown, label.as_ref()))
         .collect();
-    let shown = (!app.home.top_forgotten).then_some(app.home.top_period);
+    let shown = app.home.top_own.map_or(Ok(app.home.top_period), Err);
     if let Some(chosen) = widgets::chips(ui, &palette, &options, shown) {
         app.actions.push(match chosen {
-            Some(period) => Action::SetTopPeriod(period),
-            None => Action::ShowForgottenSongs,
+            Ok(period) => Action::SetTopPeriod(period),
+            Err(list) => Action::ShowOwnList(list),
         });
     }
     ui.add_space(18.0);
-    if app.home.top_forgotten {
-        forgotten_songs(app, ui);
+    if let Some(list) = app.home.top_own {
+        match list.days() {
+            Some(days) => most_played_songs(app, ui, list, days),
+            None => forgotten_songs(app, ui),
+        }
         return;
     }
 
@@ -2847,7 +2859,102 @@ pub fn top_songs(app: &mut App, ui: &mut egui::Ui) {
                 .collect();
             remember_table_items(app, Page::TopSongs, generation, generation, names, rows)
         };
-    top_songs_table(app, ui, &items);
+    top_songs_table(app, ui, &items, generation);
+}
+
+/// The songs most played on this computer over the last `days` days, counted
+/// again only when the log grows or the day changes.
+fn most_played_songs(app: &mut App, ui: &mut egui::Ui, list: OwnList, days: i8) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let path = app.dirs.stats_file();
+    let now = jiff::Zoned::now();
+    let length = std::fs::metadata(&path).map_or(0, |meta| meta.len());
+    let revision = (length << 9) | u64::from(now.date().day_of_year().unsigned_abs());
+    let generation = app.home.top_songs_generation;
+    let names = app.user_names_revision;
+    let items =
+        if let Some(items) = table_items_hit(app, &Page::TopSongs, generation, revision, names) {
+            items
+        } else {
+            let plays = crate::stats::load(&path, app.plays.plays());
+            let tracks = crate::stats::most_played(&plays, days, &now);
+            // The log does not say which songs are liked.
+            app.request_contains(tracks.iter().map(|track| track.uri.clone()).collect());
+            let rows = tracks
+                .into_iter()
+                .map(|track| (PlayableItem::Track(track), None, None))
+                .collect();
+            remember_table_items(app, Page::TopSongs, generation, revision, names, rows)
+        };
+    if items.is_empty() {
+        theme::text(
+            ui,
+            gettext(
+                locale,
+                "Nothing yet: the songs you play here will fill this list.",
+            ),
+            theme::regular(14.0),
+            palette.secondary,
+        );
+        return;
+    }
+    // One song that cannot be played would have the whole list refused.
+    let uris: Vec<String> = items
+        .iter()
+        .filter(|(item, _, _)| app.row_playable(item))
+        .map(|(item, _, _)| item.uri().to_string())
+        .collect();
+    let shuffle = app.playing_context_shuffle();
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        if !uris.is_empty()
+            && theme::pill_button(ui, &palette, &gettext(locale, "Play"), true).clicked()
+        {
+            let index = if shuffle {
+                rand::random_range(0..uris.len()) as u32
+            } else {
+                0
+            };
+            app.actions.push(Action::PlayUris {
+                uris: uris.clone(),
+                index,
+            });
+        }
+        // Spotify's playlists only take its own songs.
+        let add_uris: Vec<_> = items
+            .iter()
+            .map(|(item, _, _)| item.uri().to_string())
+            .filter(|uri| uri.starts_with("spotify:track:"))
+            .collect();
+        if !add_uris.is_empty()
+            && theme::pill_button(ui, &palette, &gettext(locale, "Save a copy"), false)
+                .on_hover_text(gettext(
+                    locale,
+                    "Creates a new Spotify playlist with these songs. The copy will not update.",
+                ))
+                .clicked()
+        {
+            app.actions
+                .push(Action::ShowDialog(Dialog::CreatePlaylist {
+                    name: format!("{} – {}", list.label(locale), now.strftime("%Y-%m-%d")),
+                    public: false,
+                    add_uris,
+                }));
+        }
+        let (color, hover, label) = if shuffle {
+            (palette.accent, palette.accent_hover, "Shuffle off")
+        } else {
+            (palette.secondary, palette.text, "Shuffle")
+        };
+        if theme::icon_button(ui, Icon::Shuffle, 20.0, color, hover, &gettext(locale, label))
+            .clicked()
+        {
+            app.actions.push(Action::SetShuffle(!shuffle));
+        }
+    });
+    ui.add_space(14.0);
+    top_songs_table(app, ui, &items, revision);
 }
 
 /// The year's favourites that the last weeks left out.
@@ -2901,16 +3008,21 @@ fn forgotten_songs(app: &mut App, ui: &mut egui::Ui) {
         });
     }
     ui.add_space(14.0);
-    top_songs_table(app, ui, &items);
+    top_songs_table(app, ui, &items, generation);
 }
 
-fn top_songs_table(app: &mut App, ui: &mut egui::Ui, items: &Arc<Vec<TableItem>>) {
+fn top_songs_table(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    items: &Arc<Vec<TableItem>>,
+    items_revision: u64,
+) {
     let uris: Arc<[String]> = items
         .iter()
         .map(|(item, _, _)| item.uri().to_string())
         .collect::<Vec<_>>()
         .into();
-    let loading = !app.home.top_forgotten && app.home.top_songs_loading;
+    let loading = app.home.top_own.is_none() && app.home.top_songs_loading;
     table(
         app,
         ui,
@@ -2929,7 +3041,9 @@ fn top_songs_table(app: &mut App, ui: &mut egui::Ui, items: &Arc<Vec<TableItem>>
             error: None,
             can_load_more: false,
             filter: "",
-            items_revision: app.home.top_songs_generation,
+            // The view is kept by page, and every list here is on the same one:
+            // the rows of a longer list would be looked for in a shorter.
+            items_revision: egui::Id::unique((app.home.top_own, items_revision)).value(),
             plays_shown_rows: false,
         },
     );

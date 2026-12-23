@@ -3997,7 +3997,10 @@ impl App {
                 }
             }
             Page::TopSongs => {
-                if self.home.top_songs.get().is_none() {
+                // A list of our own may lack a ranking the page is not on.
+                if self.home.top_own.is_some() {
+                    self.load_top_songs(false);
+                } else if self.home.top_songs.get().is_none() {
                     self.load_top_songs(true);
                 }
             }
@@ -4973,6 +4976,8 @@ impl App {
         };
         if due {
             self.sleep = None;
+            // The list that ended with this song stays stopped.
+            self.list_ended_at = None;
             if playing.is_some_and(|song| song.playing) {
                 self.actions.push(Action::TogglePlay);
             }
@@ -4991,6 +4996,11 @@ impl App {
             return;
         }
         self.list_ended_at = None;
+        // A list of one song ends on the song the timer waited for.
+        if matches!(self.sleep, Some(Sleep::AfterSong(_))) {
+            self.sleep = None;
+            return;
+        }
         if self.settings.autoplay
             && self.targets_own_soloist()
             && !self.believed_playing()
@@ -6992,12 +7002,15 @@ impl App {
 
     /// Loads the rankings the Top Songs page shows now.
     fn load_top_songs(&mut self, force: bool) {
-        if self.home.top_forgotten {
-            for period in [TopPeriod::LongTerm, TopPeriod::ShortTerm] {
-                self.load_top_songs_of(period, force);
+        match self.home.top_own {
+            Some(OwnList::Forgotten) => {
+                for period in [TopPeriod::LongTerm, TopPeriod::ShortTerm] {
+                    self.load_top_songs_of(period, force);
+                }
             }
-        } else {
-            self.load_top_songs_of(self.home.top_period, force);
+            // These come from the log on this computer.
+            Some(OwnList::Week | OwnList::Month) => {}
+            None => self.load_top_songs_of(self.home.top_period, force),
         }
     }
 
@@ -7465,6 +7478,10 @@ impl App {
     fn reload(&mut self, page: Page) {
         match &page {
             Page::Home => self.load_home(true),
+            // Home retries its own shelf, whatever list that page was left on.
+            Page::TopSongs if !matches!(self.page(), Page::TopSongs) => {
+                self.load_top_songs_of(self.home.top_period, true);
+            }
             Page::TopSongs => self.load_top_songs(true),
             Page::NewReleases => {
                 self.load_new_releases();
@@ -8774,10 +8791,17 @@ impl App {
                             .as_ref()
                             .map(|remote| remote.state.shuffle_state);
                         let received_at = Instant::now();
-                        if self.settings.autoplay
-                            && self.targets_own_soloist()
+                        if state.as_ref().is_some_and(|state| state.is_playing) {
+                            self.list_ended_at = None;
+                        } else if self.targets_own_soloist()
                             && !matches!(self.optimistic_playing, Some((false, _)))
                             && let (Some(before), Some(after)) = (&self.remote, &state)
+                            // A phone's list may be the one that ended.
+                            && [&before.state, after].into_iter().all(|state| {
+                                state.device.as_ref().is_some_and(|device| {
+                                    device.id.is_some() && device.id == self.soloist_device_id
+                                })
+                            })
                             && list_ended(before, after, received_at)
                         {
                             self.list_ended_at = Some(received_at);
@@ -14010,7 +14034,7 @@ impl App {
             }
             Action::SetSearchFilter(filter) => self.search.filter = filter,
             Action::SetTopPeriod(period) => {
-                if std::mem::take(&mut self.home.top_forgotten) {
+                if self.home.top_own.take().is_some() {
                     self.table_rows.remove(&Page::TopSongs);
                     if matches!(self.page(), Page::TopSongs) && self.network_reachable {
                         self.load_top_songs(false);
@@ -14018,8 +14042,8 @@ impl App {
                 }
                 self.set_top_period(period);
             }
-            Action::ShowForgottenSongs => {
-                self.home.top_forgotten = true;
+            Action::ShowOwnList(list) => {
+                self.home.top_own = Some(list);
                 self.table_rows.remove(&Page::TopSongs);
                 if matches!(self.page(), Page::TopSongs) {
                     if self.network_reachable {
@@ -16627,9 +16651,11 @@ fn list_ended(before: &RemoteSnapshot, after: &PlaybackState, now: Instant) -> b
     let Some(item) = &before.state.item else {
         return false;
     };
-    let heard = u64::from(before.state.progress_ms.unwrap_or(0))
-        + now.duration_since(before.received_at).as_millis() as u64;
-    before.state.is_playing
+    let since = now.duration_since(before.received_at);
+    let heard = u64::from(before.state.progress_ms.unwrap_or(0)) + since.as_millis() as u64;
+    // After a longer silence, anything may have paused it.
+    since < REMOTE_FRESH
+        && before.state.is_playing
         && !after.is_playing
         && after.progress_ms.unwrap_or(0) < 1_000
         && item.duration_ms() > 0
@@ -19663,7 +19689,7 @@ mod tests {
         let mut app = connected_listener();
         let ctx = egui::Context::default();
         app.backend.take_top_tracks_requests();
-        app.actions.push(Action::ShowForgottenSongs);
+        app.actions.push(Action::ShowOwnList(OwnList::Forgotten));
         app.apply_actions(&ctx);
         assert_eq!(app.page(), &Page::TopSongs);
         let mut asked: Vec<_> = app
@@ -19695,7 +19721,16 @@ mod tests {
         app.actions
             .push(Action::SetTopPeriod(app.home.top_period));
         app.apply_actions(&ctx);
-        assert!(!app.home.top_forgotten, "even the period chosen before");
+        assert!(app.home.top_own.is_none(), "even the period chosen before");
+
+        app.backend.take_top_tracks_requests();
+        app.actions.push(Action::ShowOwnList(OwnList::Week));
+        app.apply_actions(&ctx);
+        assert_eq!(app.home.top_own, Some(OwnList::Week));
+        assert!(
+            app.backend.take_top_tracks_requests().is_empty(),
+            "the most played songs ask Spotify nothing"
+        );
     }
 
     #[test]
@@ -25642,22 +25677,36 @@ mod tests {
     /// starts it again. A pause by hand, or Autoplay off, stays paused.
     #[test]
     fn a_list_that_ends_on_soloist_starts_again() {
-        // (progress before, progress after, autoplay, paused by hand, resumes)
-        for (index, (before, after, autoplay, by_hand, resumes)) in [
-            (219_000, 0, true, false, true),
-            (219_000, 0, false, false, false),
-            (219_000, 219_500, true, false, false),
-            (100_000, 0, true, false, false),
-            (219_000, 0, true, true, false),
+        let (own, phone) = (true, false);
+        let after_song = |uri: &str| Some(Sleep::AfterSong(uri.into()));
+        // (progress before, progress after, autoplay, paused by hand,
+        // on this Soloist, sleep timer, resumes)
+        for (index, (before, after, autoplay, by_hand, here, sleep, resumes)) in [
+            (219_000, 0, true, false, own, None, true),
+            (219_000, 0, false, false, own, None, false),
+            (219_000, 219_500, true, false, own, None, false),
+            (100_000, 0, true, false, own, None, false),
+            (219_000, 0, true, true, own, None, false),
+            (219_000, 0, true, false, phone, None, false),
+            (219_000, 0, true, false, own, after_song("spotify:track:end"), false),
+            (219_000, 0, false, false, own, after_song("spotify:track:end"), false),
+            (219_000, 0, false, false, own, after_song("spotify:track:last"), false),
+            (219_000, 0, true, false, own, after_song("spotify:track:last"), false),
         ]
         .into_iter()
         .enumerate()
         {
             let (_ctx, mut app) = listening_on_soloist(&format!("soloist-list-ends-{index}"));
             app.settings.autoplay = autoplay;
+            app.sleep = sleep;
+            let id = if here {
+                app.soloist_device_id.clone()
+            } else {
+                Some("phone".into())
+            };
             let state = |progress, playing| PlaybackState {
                 device: Some(Device {
-                    id: app.soloist_device_id.clone(),
+                    id: id.clone(),
                     is_active: true,
                     ..Default::default()
                 }),
@@ -25684,7 +25733,9 @@ mod tests {
             });
             app.continue_ended_list(Instant::now());
             assert!(app.backend.take_remote_play_requests().is_empty());
+            app.check_sleep(Instant::now());
             app.continue_ended_list(Instant::now() + LIST_ENDED_WAIT);
+            assert!(app.sleep.is_none(), "case {index}: the timer is done");
             assert_eq!(
                 app.backend.take_remote_play_requests().len(),
                 usize::from(resumes),

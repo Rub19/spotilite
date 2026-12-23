@@ -887,9 +887,17 @@ fn track_list(
         && tracks.len() > limit
         && theme::link(ui, label, theme::semibold(14.0), palette.secondary).clicked()
     {
-        app.actions.push(Action::Open(Page::TopSongs));
+        open_top_songs(app);
     }
     ui.add_space(16.0);
+}
+
+/// Opens the ranking Home shows, whichever list the page was left on.
+fn open_top_songs(app: &mut App) {
+    if app.home.top_own.is_some() {
+        app.actions.push(Action::SetTopPeriod(app.home.top_period));
+    }
+    app.actions.push(Action::Open(Page::TopSongs));
 }
 
 fn top_tracks(app: &mut App, ui: &mut egui::Ui) {
@@ -899,7 +907,7 @@ fn top_tracks(app: &mut App, ui: &mut egui::Ui) {
     let tracks = app.home.top_tracks.clone();
 
     if theme::link(ui, &*title, theme::bold(17.0), palette.text).clicked() {
-        app.actions.push(Action::Open(Page::TopSongs));
+        open_top_songs(app);
     }
     ui.add_space(4.0);
 
@@ -965,7 +973,7 @@ fn top_tracks(app: &mut App, ui: &mut egui::Ui) {
     if tracks.len() > 10
         && theme::link(ui, &*more, theme::semibold(14.0), palette.secondary).clicked()
     {
-        app.actions.push(Action::Open(Page::TopSongs));
+        open_top_songs(app);
     }
     ui.add_space(16.0);
 }

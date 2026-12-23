@@ -649,6 +649,11 @@ pub(crate) fn run() -> eframe::Result<()> {
     // Between headless ticks the shell sleeps until the next pass the app
     // asked for, a wake, or a menu item chosen; its sleep serves AppKit's
     // loop on macOS, so the menu-bar item answers meanwhile.
+    // Before any window: a hidden start already has playlists to list.
+    #[cfg(windows)]
+    if desktop_surfaces {
+        spotifast::jump_list::enable();
+    }
     let shell = fastframe_shell::Shell::new(app, &waker).start_hidden(start_hidden);
     shell.run(|lease| {
         #[cfg(windows)]
@@ -752,7 +757,6 @@ pub(crate) fn run() -> eframe::Result<()> {
                 {
                     spotifast::window::covered::watch(window.hwnd.get());
                     if thumbbar_enabled {
-                        spotifast::jump_list::enable();
                         let wake = creator_waker.clone();
                         // The shell and toolbar share this window's thread
                         // and lifetime; the toolbar is detached on shell
