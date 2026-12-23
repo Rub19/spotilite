@@ -79,6 +79,41 @@ pub struct HomeSettings {
     pub recommendations: HomeShelfSettings,
 }
 
+/// Which optional buttons the player bar shows. The transport, the volume and
+/// the large player's button always stay, and so does the "More" menu: the
+/// A-B loop has no other way in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PlayerBarButtons {
+    pub mini_player: bool,
+    pub friends: bool,
+    pub lyrics: bool,
+    pub queue: bool,
+    pub devices: bool,
+}
+
+impl PlayerBarButtons {
+    pub const NONE: Self = Self {
+        mini_player: false,
+        friends: false,
+        lyrics: false,
+        queue: false,
+        devices: false,
+    };
+}
+
+impl Default for PlayerBarButtons {
+    fn default() -> Self {
+        Self {
+            mini_player: true,
+            friends: true,
+            lyrics: true,
+            queue: true,
+            devices: true,
+        }
+    }
+}
+
 /// What moves behind the player bar's controls.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -320,6 +355,11 @@ pub struct Settings {
     pub accent_from_art: bool,
     /// A spectrum or waveform of the playing song behind the player bar.
     pub player_bar_vis: PlayerBarVis,
+    /// The optional buttons chosen for the player bar.
+    pub player_bar_buttons: PlayerBarButtons,
+    /// Draw neither the sidebar nor the player bar's optional buttons. Their
+    /// own settings stay as they are, so leaving it gives them back.
+    pub minimal_mode: bool,
     /// How many frames a second the player bar's visualizer and the mini
     /// player's analyser draw; 0 is uncapped. MilkDrop has its own.
     pub visualizer_fps: u32,
@@ -487,6 +527,8 @@ impl Default for Settings {
             home: HomeSettings::default(),
             accent_from_art: true,
             player_bar_vis: PlayerBarVis::Off,
+            player_bar_buttons: PlayerBarButtons::default(),
+            minimal_mode: false,
             visualizer_fps: 60,
             volume: (u16::MAX as u32 * 70 / 100) as u16,
             sidebar_visible: true,
@@ -551,6 +593,20 @@ fn default_true() -> bool {
 }
 
 impl Settings {
+    /// Whether the sidebar is drawn: chosen, and not hidden by minimal mode.
+    pub fn sidebar_shown(&self) -> bool {
+        self.sidebar_visible && !self.minimal_mode
+    }
+
+    /// The player bar's optional buttons to draw now.
+    pub fn shown_player_bar_buttons(&self) -> PlayerBarButtons {
+        if self.minimal_mode {
+            PlayerBarButtons::NONE
+        } else {
+            self.player_bar_buttons
+        }
+    }
+
     /// The local files folder, when one is set.
     pub fn local_files_folder(&self) -> Option<std::path::PathBuf> {
         self.local_files_folder
@@ -1348,6 +1404,33 @@ mod tests {
         let json = serde_json::to_string(&settings).unwrap();
         let restored: Settings = serde_json::from_str(&json).unwrap();
         assert_eq!(restored, settings);
+    }
+
+    /// Older files show every button; minimal mode hides them and the
+    /// sidebar without forgetting the choice, even across an export.
+    #[test]
+    fn minimal_mode_gives_back_the_chosen_buttons_and_sidebar() {
+        use super::PlayerBarButtons;
+        let old: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.shown_player_bar_buttons(), PlayerBarButtons::default());
+        assert!(old.sidebar_shown());
+
+        let mut settings: Settings =
+            serde_json::from_str(r#"{"player_bar_buttons":{"lyrics":false}}"#).unwrap();
+        let chosen = PlayerBarButtons {
+            lyrics: false,
+            ..Default::default()
+        };
+        assert_eq!(settings.shown_player_bar_buttons(), chosen);
+        settings.minimal_mode = true;
+        assert_eq!(settings.shown_player_bar_buttons(), PlayerBarButtons::NONE);
+        assert!(!settings.sidebar_shown());
+
+        let mut settings = Settings::import_json(&settings.export_json().unwrap()).unwrap();
+        assert!(settings.minimal_mode);
+        settings.minimal_mode = false;
+        assert_eq!(settings.shown_player_bar_buttons(), chosen);
+        assert!(settings.sidebar_shown());
     }
 
     #[test]

@@ -354,6 +354,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             &gettext(locale, "Unique tracks"),
         );
     });
+    if let Some(earlier) = &summary.earlier {
+        ui.add_space(12.0);
+        comparison(ui, &palette, locale, &summary, earlier);
+    }
     ui.add_space(20.0);
 
     let title = if summary.bar_months {
@@ -425,9 +429,68 @@ fn summary(app: &App, ui: &egui::Ui, range: &StatsRange) -> Summary {
     }
     let now = jiff::Zoned::now();
     let plays = crate::stats::load(&path, app.plays.plays());
-    let summary = crate::stats::summarize_range(&plays, range, now);
+    let earlier = crate::stats::earlier(&plays, range, &now);
+    let summary = Summary {
+        earlier,
+        ..crate::stats::summarize_range(&plays, range, now)
+    };
     ui.data_mut(|data| data.insert_temp(id, (range.clone(), length(), summary.clone())));
     summary
+}
+
+/// How the figures differ from the period before, or why they cannot be
+/// compared yet.
+fn comparison(
+    ui: &mut egui::Ui,
+    palette: &Palette,
+    locale: crate::i18n::Locale,
+    summary: &Summary,
+    earlier: &crate::stats::Earlier,
+) {
+    let date = |day: jiff::civil::Date| crate::util::format_date(locale, &day.to_string());
+    let text = if let Some(since) = earlier.since {
+        // Translators: {date} is the day of the first song kept on this computer.
+        gettext(
+            locale,
+            "The history on this computer begins on {date}, too late to compare with the period before.",
+        )
+        .replace("{date}", &date(since))
+    } else {
+        let sign = |more: bool| if more { "+" } else { "\u{2212}" };
+        let plays = format!(
+            "{}{}",
+            sign(summary.plays >= earlier.plays),
+            summary.plays.abs_diff(earlier.plays)
+        );
+        let time = format!(
+            "{}{}",
+            sign(summary.listened_ms >= earlier.listened_ms),
+            crate::util::format_total_ms(
+                locale,
+                summary.listened_ms.abs_diff(earlier.listened_ms)
+            )
+        );
+        // Translators: {plays} and {time} are differences with their sign, such as +12 and −1 hr 5 min.
+        let change = gettext(
+            locale,
+            "Compared with {start} – {end}: {plays} plays, {time} of listening.",
+        )
+        .replace("{start}", &date(earlier.start))
+        .replace("{end}", &date(earlier.end))
+        .replace("{plays}", &plays)
+        .replace("{time}", &time);
+        let artists = gettext(locale, "Artists played here for the first time: {count}")
+            .replace("{count}", &earlier.new_artists.to_string());
+        format!("{change}\n{artists}")
+    };
+    ui.add(
+        egui::Label::new(
+            egui::RichText::new(text)
+                .font(theme::regular(13.5))
+                .color(palette.secondary),
+        )
+        .wrap(),
+    );
 }
 
 /// A big number over its label.

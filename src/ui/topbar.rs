@@ -204,7 +204,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         app.show_lyrics_panel,
         width,
     );
-    if !app.settings.sidebar_visible {
+    if !app.settings.sidebar_shown() {
         window_controls.topbar_top = window_controls
             .topbar_top
             .max(super::linux_left_controls_inset(ui.ctx()));
@@ -236,7 +236,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         |ui| {
             ui.add_space(super::widgets::PAGE_PADDING);
             ui.spacing_mut().item_spacing.x = ITEM_SPACING;
-            if !app.settings.sidebar_visible {
+            if !app.settings.sidebar_shown() {
                 if nav_button(
                     ui,
                     &palette,
@@ -253,7 +253,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 }
                 ui.add_space(2.0);
             }
-            if !app.settings.sidebar_visible
+            if !app.settings.sidebar_shown()
                 && nav_button(ui, &palette, Icon::House, true, &gettext(locale, "Home")).clicked()
             {
                 app.actions.push(Action::Open(Page::Home));

@@ -5055,3 +5055,35 @@ msgstr "Enregistrer une copie"
 #: src/ui/collection.rs
 msgid "Creates a new Spotify playlist with these songs. The copy will not update."
 msgstr "Crée une nouvelle playlist Spotify avec ces titres. La copie ne se mettra pas à jour."
+
+#: src/ui/settings.rs
+msgid "Player bar buttons"
+msgstr "Boutons de la barre de lecture"
+
+#: src/ui/settings.rs
+msgid "Choose the buttons beside the volume. The ones you hide stay available with Ctrl+K."
+msgstr "Choisissez les boutons à côté du volume. Ceux que vous masquez restent accessibles avec Ctrl+K."
+
+#: src/ui/settings.rs
+msgid "Minimal mode"
+msgstr "Mode minimal"
+
+#: src/ui/settings.rs
+msgid "Hide the sidebar and keep only playback, volume and the large player in the player bar. Turning it off brings everything back."
+msgstr "Masque la barre latérale et ne garde que la lecture, le volume et le grand lecteur dans la barre de lecture. Vous retrouvez tout en le désactivant."
+
+#: src/ui/command_bar.rs
+msgid "Leave minimal mode"
+msgstr "Quitter le mode minimal"
+
+#: src/ui/stats.rs
+msgid "The history on this computer begins on {date}, too late to compare with the period before."
+msgstr "L’historique de cet ordinateur commence le {date}, trop tard pour comparer avec la période précédente."
+
+#: src/ui/stats.rs
+msgid "Compared with {start} – {end}: {plays} plays, {time} of listening."
+msgstr "Par rapport à la période {start} – {end} : {plays} écoutes, {time} d’écoute."
+
+#: src/ui/stats.rs
+msgid "Artists played here for the first time: {count}"
+msgstr "Artistes que vous écoutez ici pour la première fois : {count}"

@@ -1428,6 +1428,8 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
     let custom_titlebar = gettext(locale, "Custom title bar");
     let show_custom_titlebar = cfg!(target_os = "linux") || app.windows_controls_visible();
     let player_bar_vis = gettext(locale, "Player bar visualizer");
+    let player_bar_buttons = gettext(locale, "Player bar buttons");
+    let minimal_mode = gettext(locale, "Minimal mode");
     // Follow system's own light and dark palettes. Omarchy's palette already
     // follows the desktop, so they are offered only without it.
     let show_pair = app.settings.custom_theme.is_none()
@@ -1539,6 +1541,20 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
         ),
         pair_row(fastframe_theme::Base::Light),
         pair_row(fastframe_theme::Base::Dark),
+        RowText::new(
+            minimal_mode.clone(),
+            gettext(
+                locale,
+                "Hide the sidebar and keep only playback, volume and the large player in the player bar. Turning it off brings everything back.",
+            ),
+        ),
+        RowText::new(
+            player_bar_buttons.clone(),
+            gettext(
+                locale,
+                "Choose the buttons beside the volume. The ones you hide stay available with Ctrl+K.",
+            ),
+        ),
     ];
     for index in [8, 9] {
         appearance_rows[index].available &= visualizers;
@@ -1705,6 +1721,87 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
                     }
                 },
             );
+            filtered_row(
+                ui,
+                &palette,
+                &needle,
+                &appearance,
+                &appearance_rows[12],
+                |ui| {
+                    if widgets::switch(
+                        ui,
+                        &palette,
+                        &minimal_mode,
+                        &mut app.settings.minimal_mode,
+                    )
+                    .changed()
+                    {
+                        changed = true;
+                    }
+                },
+            );
+            {
+                // In the bar's own order.
+                let mut buttons = app.settings.player_bar_buttons;
+                let mut choices = [
+                    (&mut buttons.mini_player, gettext(locale, "Mini player")),
+                    (&mut buttons.friends, gettext(locale, "Listening activity")),
+                    (&mut buttons.lyrics, gettext(locale, "Lyrics")),
+                    (&mut buttons.queue, gettext(locale, "Queue")),
+                    (&mut buttons.devices, gettext(locale, "Connect to a device")),
+                ];
+                let choice_gap = 6.0;
+                let choices_width = choices
+                    .iter()
+                    .map(|(_, label)| theme::soft_button_width(ui, label))
+                    .sum::<f32>()
+                    + choice_gap * (choices.len() - 1) as f32;
+                let toggle = |ui: &mut egui::Ui, shown: &mut bool, label: &str| {
+                    let button = theme::soft_button(ui, &palette, None, label, *shown);
+                    if button.clicked() {
+                        *shown = !*shown;
+                    }
+                    let checked = *shown;
+                    button.widget_info(|| {
+                        egui::WidgetInfo::selected(
+                            egui::Role::CheckBox,
+                            ui.is_enabled(),
+                            checked,
+                            format!("{player_bar_buttons}: {label}"),
+                        )
+                    });
+                };
+                filtered_row_sized(
+                    ui,
+                    &palette,
+                    &needle,
+                    &appearance,
+                    &appearance_rows[13],
+                    choices_width,
+                    |ui| {
+                        if ui.available_width() >= choices_width {
+                            // Laid right to left, so the last choice goes first.
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = choice_gap;
+                                for (shown, label) in choices.iter_mut().rev() {
+                                    toggle(ui, shown, label);
+                                }
+                            });
+                        } else {
+                            ui.with_layout(Layout::top_down(Align::Max), |ui| {
+                                ui.spacing_mut().item_spacing.y = choice_gap;
+                                for (shown, label) in &mut choices {
+                                    toggle(ui, shown, label);
+                                }
+                            });
+                        }
+                    },
+                );
+                if buttons != app.settings.player_bar_buttons {
+                    app.settings.player_bar_buttons = buttons;
+                    changed = true;
+                }
+            }
             {
                 use crate::settings::PlayerBarVis;
                 let choices = [

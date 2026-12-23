@@ -142,6 +142,19 @@ fn commands(app: &App) -> Vec<(Entry, &'static str)> {
     add(Icon::TrendingUp, "Statistics", Action::Open(Page::Stats));
     add(Icon::Settings, "Settings", Action::Open(Page::Settings));
     add(Icon::Sun, "Theme Studio", Action::OpenThemeStudio);
+    if !app.show_friends_panel {
+        add(Icon::Users, "Listening activity", Action::ToggleFriendsPanel);
+    }
+    add(Icon::Speaker, "Connect to a device", Action::PlayOnAnotherDevice);
+    add(
+        Icon::PanelLeft,
+        if app.settings.minimal_mode {
+            "Leave minimal mode"
+        } else {
+            "Minimal mode"
+        },
+        Action::ToggleMinimalMode,
+    );
     add(
         Icon::Info,
         "Keyboard shortcuts",

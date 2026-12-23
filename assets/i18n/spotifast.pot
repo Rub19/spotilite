@@ -4650,3 +4650,35 @@ msgstr ""
 #: src/ui/collection.rs
 msgid "Creates a new Spotify playlist with these songs. The copy will not update."
 msgstr ""
+
+#: src/ui/settings.rs
+msgid "Player bar buttons"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Choose the buttons beside the volume. The ones you hide stay available with Ctrl+K."
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Minimal mode"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Hide the sidebar and keep only playback, volume and the large player in the player bar. Turning it off brings everything back."
+msgstr ""
+
+#: src/ui/command_bar.rs
+msgid "Leave minimal mode"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "The history on this computer begins on {date}, too late to compare with the period before."
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "Compared with {start} – {end}: {plays} plays, {time} of listening."
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "Artists played here for the first time: {count}"
+msgstr ""

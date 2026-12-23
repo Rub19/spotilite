@@ -62,6 +62,19 @@ impl Play {
         }
     }
 
+    /// Each artist's id, empty when unknown, and name.
+    // Lines without credits only have the names, joined.
+    fn names(&self) -> Vec<(&str, &str)> {
+        if self.credits.is_empty() {
+            self.artists.split(", ").map(|name| ("", name)).collect()
+        } else {
+            self.credits
+                .iter()
+                .map(|(id, name)| (id.as_str(), name.as_str()))
+                .collect()
+        }
+    }
+
     /// The song as a list shows and plays it, with what the log kept of it.
     fn track(&self) -> Track {
         use crate::api::models::{Album, ArtistRef, Image};
@@ -282,6 +295,84 @@ pub struct Summary {
     pub bars: Vec<usize>,
     /// The first bar's day.
     pub start: jiff::civil::Date,
+    /// The same stretch of time just before, when the page asks for it.
+    pub earlier: Option<Earlier>,
+}
+
+/// The period before the one shown, to tell how habits change.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Earlier {
+    pub start: jiff::civil::Date,
+    pub end: jiff::civil::Date,
+    /// The day the log began, when it missed the start of this earlier
+    /// period: its counts are then too low to compare with.
+    pub since: Option<jiff::civil::Date>,
+    pub plays: usize,
+    pub listened_ms: u64,
+    /// Artists of the period shown that the log has nowhere before it.
+    pub new_artists: usize,
+}
+
+/// The period before `range`; none when it has no plays. A month or year
+/// still running is compared with the same days of the one before.
+pub fn earlier(plays: &[Play], range: &StatsRange, now: &jiff::Zoned) -> Option<Earlier> {
+    use jiff::ToSpan;
+    let today = now.date();
+    let (start, last, span) = match *range {
+        StatsRange::AllTime => return None,
+        StatsRange::FourWeeks => (today.saturating_sub(27.days()), today, 28.days()),
+        StatsRange::Year => (
+            today.first_of_month().saturating_sub(11.months()),
+            today.last_of_month(),
+            12.months(),
+        ),
+        StatsRange::Month { year, month } => {
+            let start = jiff::civil::Date::new(i16::try_from(year).ok()?, month, 1).ok()?;
+            (start, start.last_of_month(), 1.month())
+        }
+        StatsRange::CalendarYear(year) => {
+            let start = jiff::civil::Date::new(i16::try_from(year).ok()?, 1, 1).ok()?;
+            (start, start.last_of_year(), 12.months())
+        }
+        StatsRange::Custom { start, end } => {
+            let (start, end) = (start.min(end), start.max(end));
+            let days = i64::from((end - start).get_days()) + 1;
+            (start, end, days.days())
+        }
+    };
+    let mut earlier = Earlier {
+        start: start.saturating_sub(span),
+        end: if last <= today {
+            start.saturating_sub(1.day())
+        } else {
+            today.saturating_sub(span)
+        },
+        ..Earlier::default()
+    };
+    let mut began = today;
+    let mut before = std::collections::HashSet::new();
+    let mut shown = std::collections::HashSet::new();
+    for play in plays {
+        let date = play.at.to_zoned(now.time_zone().clone()).date();
+        began = began.min(date);
+        if date > last {
+            continue;
+        }
+        let names = play.names().into_iter().map(|(_, name)| name);
+        let names = names.filter(|name| !name.is_empty());
+        if date >= start {
+            shown.extend(names);
+        } else {
+            before.extend(names);
+        }
+        if date >= earlier.start && date <= earlier.end {
+            earlier.plays += 1;
+            earlier.listened_ms += u64::from(play.duration_ms);
+        }
+    }
+    earlier.since = (began > earlier.start).then_some(began);
+    earlier.new_artists = shown.difference(&before).count();
+    (earlier.plays > 0).then_some(earlier)
 }
 
 /// Lists distinct `(year, month)` and `year` buckets present in `plays` (descending),
@@ -391,17 +482,8 @@ pub fn summarize_range(plays: &[Play], range: &StatsRange, now: jiff::Zoned) -> 
             ..Ranked::default()
         });
         count(song, &play.album_id, &play.image);
-        // Lines without credits only have the names, joined.
         // ponytail: two artists of the same name count as one.
-        let names: Vec<(&str, &str)> = if play.credits.is_empty() {
-            play.artists.split(", ").map(|name| ("", name)).collect()
-        } else {
-            play.credits
-                .iter()
-                .map(|(id, name)| (id.as_str(), name.as_str()))
-                .collect()
-        };
-        for (id, name) in names.into_iter().filter(|(_, name)| !name.is_empty()) {
+        for (id, name) in play.names().into_iter().filter(|(_, name)| !name.is_empty()) {
             let artist = artists.entry(name).or_insert_with(|| Ranked {
                 name: name.to_string(),
                 ..Ranked::default()
@@ -626,6 +708,43 @@ mod tests {
         assert_eq!(track.artists[0].id.as_deref(), Some("artist"));
         assert_eq!(track.album.as_ref().unwrap().uri, "spotify:album:album");
         assert_eq!(track.image(64), Some("cover"));
+    }
+
+    #[test]
+    fn a_period_is_compared_with_the_same_days_before_it() {
+        let now: jiff::Zoned = "2026-12-20T12:00:00+00:00[UTC]".parse().unwrap();
+        let plays = [
+            play("2026-09-01T10:00:00Z", "a", "Old"),
+            play("2026-11-01T10:00:00Z", "a", "Queen"),
+            play("2026-11-22T10:00:00Z", "b", "Wham!"),
+            play("2026-12-01T10:00:00Z", "c", "Queen, New"),
+            play("2026-12-02T10:00:00Z", "d", "Old"),
+        ];
+        let weeks = earlier(&plays, &StatsRange::FourWeeks, &now).unwrap();
+        assert_eq!(weeks.start, jiff::civil::date(2026, 10, 26));
+        assert_eq!(weeks.end, jiff::civil::date(2026, 11, 22));
+        assert_eq!((weeks.plays, weeks.listened_ms), (2, 360_000));
+        assert_eq!((weeks.new_artists, weeks.since), (1, None));
+
+        // December has run for twenty days: so many of November count.
+        let december = StatsRange::Month {
+            year: 2026,
+            month: 12,
+        };
+        let month = earlier(&plays, &december, &now).unwrap();
+        assert_eq!(month.end, jiff::civil::date(2026, 11, 20));
+        assert_eq!(month.plays, 1);
+        let november = StatsRange::Month {
+            year: 2026,
+            month: 11,
+        };
+        assert_eq!(earlier(&plays, &november, &now), None, "nothing in October");
+
+        // A log begun halfway through says so; one begun after has nothing.
+        let late = earlier(&plays[1..], &StatsRange::FourWeeks, &now).unwrap();
+        assert_eq!(late.since, Some(jiff::civil::date(2026, 11, 1)));
+        assert_eq!(earlier(&plays[3..], &StatsRange::FourWeeks, &now), None);
+        assert_eq!(earlier(&plays, &StatsRange::AllTime, &now), None);
     }
 
     #[test]

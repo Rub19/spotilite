@@ -7,6 +7,7 @@ use crate::app::{App, NowPlaying};
 use crate::i18n::gettext;
 use crate::model::{Action, DragTrack, Page};
 use crate::player::RepeatMode;
+use crate::settings::PlayerBarButtons;
 use crate::theme::{self, Icon};
 use crate::util;
 
@@ -461,7 +462,7 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
         pos2(cover_rect.right() - 10.0, cover_rect.top() + 10.0),
         Vec2::splat(18.0),
     );
-    let offer_expand = art_available && !app.settings.art_expanded && app.settings.sidebar_visible;
+    let offer_expand = art_available && !app.settings.art_expanded && app.settings.sidebar_shown();
     let over_expand = offer_expand && ui.rect_contains_pointer(expand_rect);
     // The album stays one click away on the title.
     if cover_response.clicked() && !over_expand {
@@ -964,14 +965,21 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
     );
 }
 
+/// One of the bar's buttons with the gap beside it, in points.
+const EXTRA_BUTTON_WIDTH: f32 = 18.0 + theme::ICON_BUTTON_PAD + 6.0;
 /// What the right of the bar always holds, in points: the volume slider and
-/// its button, the devices, queue and lyrics buttons, and the gaps.
-const EXTRAS_WIDTH: f32 = 92.0 + 4.0 * (18.0 + theme::ICON_BUTTON_PAD) + 4.0 * 6.0 + 4.0;
+/// its button, and the gaps.
+const EXTRAS_WIDTH: f32 = 92.0 + EXTRA_BUTTON_WIDTH + 4.0;
 
 /// Whether the full screen button has room beside the rest, keeping clear of
-/// the transport, with `room` points to the right of it.
-fn full_screen_button_fits(room: f32) -> bool {
-    room >= EXTRAS_WIDTH + 18.0 + theme::ICON_BUTTON_PAD + 6.0 + TRANSPORT_GAP
+/// the transport, with `room` points to the right of it. The devices, queue
+/// and lyrics buttons come before it when they are among `buttons`.
+fn full_screen_button_fits(room: f32, buttons: PlayerBarButtons) -> bool {
+    let before = [buttons.devices, buttons.queue, buttons.lyrics]
+        .into_iter()
+        .filter(|shown| *shown)
+        .count();
+    room >= EXTRAS_WIDTH + (before + 1) as f32 * EXTRA_BUTTON_WIDTH + TRANSPORT_GAP
 }
 
 /// The sleep timer's state, or its name while it is off.
@@ -1150,7 +1158,8 @@ fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_
     // The bar's last control, right of the volume, like Spotify's. It gives
     // way before anything else, once Listening activity has; **F** stays.
     let room = ui.max_rect().right() - transport_right;
-    if full_screen_button_fits(room) {
+    let buttons = app.settings.shown_player_bar_buttons();
+    if full_screen_button_fits(room, buttons) {
         let inside = app.lyrics_fullscreen.is_some();
         let (icon, tip) = if inside {
             (Icon::Shrink, gettext(app.locale, "Leave full screen (Esc)"))
@@ -1224,7 +1233,7 @@ fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_
         .filter(|_| remote)
         .and_then(|now| now.device_kind.as_deref())
         .map_or(Icon::Speaker, super::devices::device_icon);
-    let devices = theme::icon_button(
+    let devices = buttons.devices.then(|| theme::icon_button(
         ui,
         icon,
         18.0,
@@ -1235,18 +1244,23 @@ fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_
         },
         palette.text,
         &gettext(app.locale, "Connect to a device"),
+    ));
+    // Without its button, the popup opens from the bar's right end.
+    let anchor = devices.as_ref().map_or_else(
+        || Rect::from_min_size(ui.max_rect().right_top(), Vec2::ZERO),
+        |button| button.rect,
     );
     ui.ctx().data_mut(|data| {
         data.insert_temp(
             egui::Id::unique(super::devices::BUTTON_RECT_ID),
-            devices.rect,
+            anchor,
         )
     });
-    if devices.clicked() {
+    if devices.is_some_and(|button| button.clicked()) {
         app.actions.push(Action::ToggleDevicesPopup);
     }
     let queue_open = app.show_queue_panel || matches!(app.page(), Page::Queue);
-    let queue_button = theme::icon_button(
+    let queue_button = buttons.queue.then(|| theme::icon_button(
         ui,
         Icon::ListVideo,
         18.0,
@@ -1257,13 +1271,16 @@ fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_
         },
         palette.text,
         &gettext(app.locale, "Queue"),
-    );
-    if queue_button.clicked() {
+    ));
+    if queue_button.as_ref().is_some_and(|button| button.clicked()) {
         app.actions.push(Action::ToggleQueuePanel);
     }
     // A dragged song dropped on the queue button queues it, same as the
     // "Add to queue" menu item.
-    if let Some(track) = queue_button.dnd_release_payload::<DragTrack>() {
+    if let Some(track) = queue_button
+        .as_ref()
+        .and_then(|button| button.dnd_release_payload::<DragTrack>())
+    {
         app.actions.push(Action::QueueMany {
             songs: track
                 .items
@@ -1272,7 +1289,7 @@ fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_
                 .collect(),
         });
     }
-    if theme::icon_button(
+    if buttons.lyrics && theme::icon_button(
         ui,
         Icon::Mic,
         18.0,
@@ -1292,6 +1309,7 @@ fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_
     // so it never crowds the transport.
     let left = ui.min_rect().left() - ui.spacing().item_spacing.x - (18.0 + theme::ICON_BUTTON_PAD);
     if left - transport_right >= TRANSPORT_GAP
+        && buttons.friends
         && theme::icon_button(
             ui,
             Icon::Users,
@@ -1310,11 +1328,12 @@ fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_
     }
     // These go first in a narrow window, before Listening activity.
     let left = ui.min_rect().left() - ui.spacing().item_spacing.x - (18.0 + theme::ICON_BUTTON_PAD);
-    if left - transport_right >= TRANSPORT_GAP {
+    if left - transport_right >= TRANSPORT_GAP && !app.settings.minimal_mode {
         more_button(app, ui, now);
     }
     let left = ui.min_rect().left() - ui.spacing().item_spacing.x - (18.0 + theme::ICON_BUTTON_PAD);
     if left - transport_right >= TRANSPORT_GAP
+        && buttons.mini_player
         && app.lyrics_fullscreen.is_none()
         && theme::icon_button(
             ui,
@@ -1517,7 +1536,10 @@ mod player_bar_tint_tests {
     /// A window too narrow for it loses the button, not the volume.
     #[test]
     fn the_full_screen_button_goes_when_the_bar_is_tight() {
-        assert!(full_screen_button_fits(320.0));
-        assert!(!full_screen_button_fits(200.0));
+        let all = PlayerBarButtons::default();
+        assert!(full_screen_button_fits(320.0, all));
+        assert!(!full_screen_button_fits(200.0, all));
+        // The buttons left out make room for it.
+        assert!(full_screen_button_fits(200.0, PlayerBarButtons::NONE));
     }
 }

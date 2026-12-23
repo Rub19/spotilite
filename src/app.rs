@@ -14144,7 +14144,13 @@ impl App {
                 self.history_index = 0;
             }
             Action::ToggleSidebar => {
-                self.settings.sidebar_visible = !self.settings.sidebar_visible;
+                // Asking for the sidebar in minimal mode leaves that mode.
+                self.settings.sidebar_visible = !self.settings.sidebar_shown();
+                self.settings.minimal_mode = false;
+                self.settings_dirty = true;
+            }
+            Action::ToggleMinimalMode => {
+                self.settings.minimal_mode = !self.settings.minimal_mode;
                 self.settings_dirty = true;
             }
             Action::ToggleQueuePanel => {

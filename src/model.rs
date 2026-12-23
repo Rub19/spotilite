@@ -1450,6 +1450,8 @@ pub enum Action {
     /// audio. Unlike [`Action::ToggleDevicesPopup`] it never closes it.
     PlayOnAnotherDevice,
     ToggleSidebar,
+    /// Hide the sidebar and the player bar's optional buttons, or give them back.
+    ToggleMinimalMode,
     ToggleQueuePanel,
     ToggleLyricsPanel,
     /// Show or hide what friends are listening to, in the right panel.
