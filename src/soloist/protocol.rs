@@ -461,6 +461,7 @@ fn playback(state: &Value, mut device: Device, delay_ms: u32) -> Result<Playback
         device: Some(device),
         item: item(&state["item"]),
         is_playing: active && state["status"] == "playing",
+        buffering: active && state["status"] == "buffering",
         progress_ms: Some(heard.min(u32::MAX as u64) as u32),
         context: context["uri"]
             .as_str()

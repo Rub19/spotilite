@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use egui::Color32;
@@ -785,6 +786,10 @@ pub struct App {
     /// When Soloist was seen stopping at the end of its list, until
     /// `continue_ended_list` starts it again.
     list_ended_at: Option<Instant>,
+    /// The statistics log as last read, with its length then.
+    logged_plays: Option<(u64, Arc<Vec<crate::stats::Play>>)>,
+    /// When Soloist was last seen starting a song because one had ended.
+    next_song_at: Option<Instant>,
     /// The theme being made, shown on the whole app in place of the saved one.
     pub studio: Option<crate::studio::Studio>,
     /// What is typed in the Ctrl+K bar, while it is open.
@@ -1457,7 +1462,7 @@ impl App {
             soloist_setup_optional: false,
             local: LocalState::default(),
             remote: None,
-            remote_polled_at: Instant::now() - REMOTE_POLL_UNSEEN,
+            remote_polled_at: ago(REMOTE_POLL_UNSEEN),
             remote_poll_pending: false,
             remote_end_polled_at: None,
             remote_command_at: None,
@@ -1583,6 +1588,8 @@ impl App {
             lyrics_following: true,
             sleep: None,
             list_ended_at: None,
+            logged_plays: None,
+            next_song_at: None,
             studio: None,
             command_bar: Default::default(),
             lyrics_card: None,
@@ -1797,6 +1804,26 @@ impl App {
         self.wants_show = false;
         // Showing it again is coming back to it.
         self.window_focused = false;
+        // Their textures went with the window, and the rows are made again.
+        self.lyrics_backdrop = Default::default();
+        self.softened_covers = Default::default();
+        self.table_rows.clear();
+        self.logged_plays = None;
+    }
+
+    /// The plays in the statistics log, read again only when it grows. Only
+    /// the pages that count them keep them in memory.
+    pub fn logged_plays(&mut self) -> Arc<Vec<crate::stats::Play>> {
+        let path = self.dirs.stats_file();
+        let length = || std::fs::metadata(&path).map_or(0, |meta| meta.len());
+        if let Some((read, plays)) = &self.logged_plays
+            && *read == length()
+        {
+            return Arc::clone(plays);
+        }
+        let plays = Arc::new(crate::stats::load(&path, self.plays.plays()));
+        self.logged_plays = Some((length(), Arc::clone(&plays)));
+        plays
     }
 
     /// Whether closing the window keeps the app in the tray rather than
@@ -4975,9 +5002,14 @@ impl App {
             Sleep::AfterSong(uri) => playing.as_ref().is_some_and(|song| &song.uri != uri),
         };
         if due {
+            // The next song may still be loading: pause it once it plays.
+            if self.list_ended_at.is_some() && !playing.as_ref().is_some_and(|song| song.playing) {
+                return;
+            }
             self.sleep = None;
             // The list that ended with this song stays stopped.
             self.list_ended_at = None;
+            self.next_song_at = None;
             if playing.is_some_and(|song| song.playing) {
                 self.actions.push(Action::TogglePlay);
             }
@@ -4997,7 +5029,11 @@ impl App {
         }
         self.list_ended_at = None;
         // A list of one song ends on the song the timer waited for.
-        if matches!(self.sleep, Some(Sleep::AfterSong(_))) {
+        if match &self.sleep {
+            Some(Sleep::AfterSong(_)) => true,
+            Some(Sleep::At(at)) => now >= *at,
+            None => false,
+        } {
             self.sleep = None;
             return;
         }
@@ -5005,6 +5041,8 @@ impl App {
             && self.targets_own_soloist()
             && !self.believed_playing()
             && !matches!(self.optimistic_playing, Some((false, _)))
+            // A podcast episode heard to its end is over.
+            && !self.now_playing().is_some_and(|now| now.is_episode)
         {
             log::info!("the list ended; starting it again");
             self.remote(RemoteAction::Play, self.soloist_device_id.clone());
@@ -8793,7 +8831,8 @@ impl App {
                         let received_at = Instant::now();
                         if state.as_ref().is_some_and(|state| state.is_playing) {
                             self.list_ended_at = None;
-                        } else if self.targets_own_soloist()
+                        }
+                        if self.targets_own_soloist()
                             && !matches!(self.optimistic_playing, Some((false, _)))
                             && let (Some(before), Some(after)) = (&self.remote, &state)
                             // A phone's list may be the one that ended.
@@ -8802,9 +8841,26 @@ impl App {
                                     device.id.is_some() && device.id == self.soloist_device_id
                                 })
                             })
-                            && list_ended(before, after, received_at)
                         {
-                            self.list_ended_at = Some(received_at);
+                            let ended = list_ended(before, after, self.next_song_at, received_at);
+                            if (before.state.is_playing || before.state.buffering)
+                                && !after.is_playing
+                                && !after.buffering
+                            {
+                                log::info!(
+                                    "Soloist paused without being asked here: at {:?} of {:?} ms {} ms ago, now at {:?} ms; song changed: {}; end of the list: {ended}",
+                                    before.state.progress_ms,
+                                    before.state.item.as_ref().map(PlayableItem::duration_ms),
+                                    received_at.duration_since(before.received_at).as_millis(),
+                                    after.progress_ms,
+                                    !same_song(&before.state, after),
+                                );
+                            }
+                            if ended {
+                                self.list_ended_at = Some(received_at);
+                            } else if next_song_began(before, after, received_at) {
+                                self.next_song_at = Some(received_at);
+                            }
                         }
                         self.remote = state.map(|state| RemoteSnapshot { state, received_at });
                         if let (Some(previous), Some(current)) = (
@@ -10508,7 +10564,7 @@ impl App {
     /// counts back from the longest one, so a window hidden meanwhile does
     /// not put a follow-up poll off.
     fn poll_remote_soon(&mut self) {
-        self.remote_polled_at = Instant::now() - REMOTE_POLL_UNSEEN + Duration::from_millis(700);
+        self.remote_polled_at = ago(REMOTE_POLL_UNSEEN - Duration::from_millis(700));
     }
 
     // ---- navigation ------------------------------------------------------------
@@ -10734,13 +10790,16 @@ impl App {
     /// protect a page from the cap. Track metadata is an LRU of 800.
     /// Table-row copies of dropped playlist and album pages go with them.
     fn evict_stale_pages(&mut self) {
-        const MAX_PLAYLIST_PAGES: usize = 12;
+        const MAX_PLAYLIST_PAGES: usize = 6;
         const MAX_ALBUM_PAGES: usize = 16;
         const MAX_ARTIST_PAGES: usize = 10;
         const MAX_SHOW_PAGES: usize = 8;
         const MAX_RADIO_PAGES: usize = 6;
         const MAX_TRACK_CACHE: usize = 800;
 
+        if !matches!(self.page(), Page::Stats | Page::TopSongs) {
+            self.logged_plays = None;
+        }
         let mut protected_playlists = HashSet::new();
         for (id, page) in &self.playlist_pages {
             if page.pending_writes > 0 || page.optimistic_snapshot.is_some() {
@@ -16648,12 +16707,50 @@ fn autoplay_seed(
     near_end.then(|| track.uri.clone())
 }
 
+/// `time` ago, or now when the computer started since: Windows counts from
+/// there, and going back past it would end the app.
+fn ago(time: Duration) -> Instant {
+    let now = Instant::now();
+    now.checked_sub(time).unwrap_or(now)
+}
+
 /// How long a list that ended stays paused before it starts again.
 const LIST_ENDED_WAIT: Duration = Duration::from_millis(1_200);
 
+/// How long a song that began by itself may be seen playing before Soloist
+/// pauses on it because its list is over.
+const NEXT_SONG_WAIT: Duration = Duration::from_secs(3);
+
+fn same_song(one: &PlaybackState, other: &PlaybackState) -> bool {
+    one.item.as_ref().map(PlayableItem::uri) == other.item.as_ref().map(PlayableItem::uri)
+}
+
 /// Whether a device that played a song to its end now waits, paused, at the
-/// start of one: its list is over. A pause by hand keeps its position.
-fn list_ended(before: &RemoteSnapshot, after: &PlaybackState, now: Instant) -> bool {
+/// start of one: its list is over. A pause by hand keeps its position. The
+/// next song may have been seen playing for an instant, at `next_song_at`.
+fn list_ended(
+    before: &RemoteSnapshot,
+    after: &PlaybackState,
+    next_song_at: Option<Instant>,
+    now: Instant,
+) -> bool {
+    before.state.is_playing
+        && !after.is_playing
+        && after.progress_ms.unwrap_or(0) < 1_000
+        && (song_over(before, now)
+            || next_song_at.is_some_and(|at| now.duration_since(at) < NEXT_SONG_WAIT))
+}
+
+/// Whether a song that was ending gave way to the start of another.
+fn next_song_began(before: &RemoteSnapshot, after: &PlaybackState, now: Instant) -> bool {
+    after.is_playing
+        && Duration::from_millis(after.progress_ms.unwrap_or(0).into()) < NEXT_SONG_WAIT
+        && !same_song(&before.state, after)
+        && song_over(before, now)
+}
+
+/// Whether the song last seen playing should have reached its end by `now`.
+fn song_over(before: &RemoteSnapshot, now: Instant) -> bool {
     let Some(item) = &before.state.item else {
         return false;
     };
@@ -16662,8 +16759,6 @@ fn list_ended(before: &RemoteSnapshot, after: &PlaybackState, now: Instant) -> b
     // After a longer silence, anything may have paused it.
     since < REMOTE_FRESH
         && before.state.is_playing
-        && !after.is_playing
-        && after.progress_ms.unwrap_or(0) < 1_000
         && item.duration_ms() > 0
         && heard + 3_000 >= u64::from(item.duration_ms())
 }
@@ -25680,24 +25775,34 @@ mod tests {
     }
 
     /// Soloist pauses on the first song when its list is over, and Autoplay
-    /// starts it again. A pause by hand, or Autoplay off, stays paused.
+    /// starts it again. A pause by hand, or Autoplay off, stays paused. A
+    /// poll may see that first song playing just before the pause.
     #[test]
     fn a_list_that_ends_on_soloist_starts_again() {
         let (own, phone) = (true, false);
         let after_song = |uri: &str| Some(Sleep::AfterSong(uri.into()));
-        // (progress before, progress after, autoplay, paused by hand,
-        // on this Soloist, sleep timer, resumes)
-        for (index, (before, after, autoplay, by_hand, here, sleep, resumes)) in [
-            (219_000, 0, true, false, own, None, true),
-            (219_000, 0, false, false, own, None, false),
-            (219_000, 219_500, true, false, own, None, false),
-            (100_000, 0, true, false, own, None, false),
-            (219_000, 0, true, true, own, None, false),
-            (219_000, 0, true, false, phone, None, false),
-            (219_000, 0, true, false, own, after_song("spotify:track:end"), false),
-            (219_000, 0, false, false, own, after_song("spotify:track:end"), false),
-            (219_000, 0, false, false, own, after_song("spotify:track:last"), false),
-            (219_000, 0, true, false, own, after_song("spotify:track:last"), false),
+        // (progress before, seconds since the first song was seen playing,
+        // progress after, autoplay, paused by hand, on this Soloist, sleep
+        // timer, resumes)
+        for (index, (before, seen, after, autoplay, by_hand, here, sleep, resumes)) in [
+            (219_000, None, 0, true, false, own, None, true),
+            (219_000, None, 0, false, false, own, None, false),
+            (219_000, None, 219_500, true, false, own, None, false),
+            (100_000, None, 0, true, false, own, None, false),
+            (219_000, None, 0, true, true, own, None, false),
+            (219_000, None, 0, true, false, phone, None, false),
+            (219_000, None, 0, true, false, own, after_song("spotify:track:end"), false),
+            (219_000, None, 0, false, false, own, after_song("spotify:track:end"), false),
+            (219_000, None, 0, false, false, own, after_song("spotify:track:last"), false),
+            (219_000, None, 0, true, false, own, after_song("spotify:track:last"), false),
+            (219_000, Some(0), 0, true, false, own, None, true),
+            (219_000, Some(0), 0, false, false, own, None, false),
+            (219_000, Some(0), 1_500, true, false, own, None, false),
+            (219_000, Some(4), 0, true, false, own, None, false),
+            (100_000, Some(0), 0, true, false, own, None, false),
+            (219_000, Some(0), 0, true, true, own, None, false),
+            (219_000, Some(0), 0, true, false, phone, None, false),
+            (219_000, Some(0), 0, true, false, own, after_song("spotify:track:end"), false),
         ]
         .into_iter()
         .enumerate()
@@ -25710,14 +25815,14 @@ mod tests {
             } else {
                 Some("phone".into())
             };
-            let state = |progress, playing| PlaybackState {
+            let state = |uri: &str, progress, playing| PlaybackState {
                 device: Some(Device {
                     id: id.clone(),
                     is_active: true,
                     ..Default::default()
                 }),
                 item: Some(PlayableItem::Track(Track {
-                    uri: "spotify:track:end".into(),
+                    uri: uri.into(),
                     duration_ms: 220_000,
                     ..Default::default()
                 })),
@@ -25725,17 +25830,29 @@ mod tests {
                 is_playing: playing,
                 ..Default::default()
             };
-            let (playing, ended) = (state(before, true), state(after, false));
             app.remote = Some(RemoteSnapshot {
-                state: playing,
+                state: state("spotify:track:end", before, true),
                 received_at: Instant::now(),
             });
             app.optimistic_playing = by_hand.then(|| (false, Instant::now()));
             app.backend.take_remote_play_requests();
+            let mut last = "spotify:track:end";
+            if let Some(seconds) = seen {
+                last = "spotify:track:first";
+                let seq = app.remote_poll_seq;
+                app.handle_api(ApiResponse::PlaybackState {
+                    seq,
+                    result: Ok(Some(state(last, 200, true))),
+                });
+                app.next_song_at = app
+                    .next_song_at
+                    .map(|at| at - Duration::from_secs(seconds));
+                app.check_sleep(Instant::now());
+            }
             let seq = app.remote_poll_seq;
             app.handle_api(ApiResponse::PlaybackState {
                 seq,
-                result: Ok(Some(ended)),
+                result: Ok(Some(state(last, after, false))),
             });
             app.continue_ended_list(Instant::now());
             assert!(app.backend.take_remote_play_requests().is_empty());
@@ -30027,20 +30144,20 @@ mod tests {
     fn going_back_refreshes_page_recency() {
         let mut app = headless_app();
         let ctx = egui::Context::default();
-        for i in 0..12 {
+        for i in 0..6 {
             seed_playlist(&mut app, &format!("pl{i}"));
         }
-        for _ in 0..11 {
+        for _ in 0..5 {
             app.apply(Action::Back, &ctx);
         }
         assert_eq!(app.page(), &Page::Playlist("pl0".into()));
-        seed_playlist(&mut app, "pl12");
+        seed_playlist(&mut app, "pl6");
         assert!(
             app.playlist_pages.contains_key("pl0"),
             "a playlist revisited through Back must not be the oldest"
         );
         assert!(
-            !app.playlist_pages.contains_key("pl11"),
+            !app.playlist_pages.contains_key("pl5"),
             "the page left behind by history is the one that goes"
         );
     }
@@ -30864,7 +30981,7 @@ mod tests {
     #[test]
     fn evict_stale_pages_drops_table_row_copies() {
         let mut app = headless_app();
-        for i in 0..12 {
+        for i in 0..6 {
             seed_playlist(&mut app, &format!("pl{i}"));
         }
         crate::ui::collection::cached_table_items(

@@ -628,6 +628,9 @@ pub struct TableCache {
     pub sort: Option<TableSort>,
     pub needle: String,
     pub items_revision: u64,
+    /// A list made again shorter under the same revision must not be looked
+    /// up by the rows of the longer one.
+    pub items_len: usize,
     pub user_names_revision: u64,
     /// Which scan of the local files folder decided the playable rows.
     pub local_files: usize,
@@ -756,6 +759,7 @@ pub fn prepare_table_view(
             && c.plays_shown_rows == plays_shown_rows
             && c.needle == needle
             && c.items_revision == items_revision
+            && c.items_len == items.len()
             && c.user_names_revision == app.user_names_revision
             && c.local_files == local_files_scan(app)
             && c.plays_order == order
@@ -783,6 +787,7 @@ pub fn prepare_table_view(
             sort,
             needle: needle.to_string(),
             items_revision,
+            items_len: items.len(),
             user_names_revision: app.user_names_revision,
             local_files: local_files_scan(app),
             plays_order: order,
@@ -2654,12 +2659,14 @@ fn hidden_rows(
     items: &Arc<Vec<TableItem>>,
     items_revision: u64,
 ) -> Arc<Vec<TableItem>> {
-    type Marked = (usize, u64, u64, Arc<Vec<TableItem>>);
-    let key = egui::Id::unique("hidden-rows").with(id);
+    // One playlist's at a time: a copy of the rows is large.
+    type Marked = (String, usize, u64, u64, Arc<Vec<TableItem>>);
+    let key = egui::Id::unique("hidden-rows");
     let source = Arc::as_ptr(items) as usize;
     let revision = app.hidden_songs_revision;
-    if let Some((cached_source, cached_items_revision, cached_revision, rows)) =
+    if let Some((cached_id, cached_source, cached_items_revision, cached_revision, rows)) =
         ui.data(|d| d.get_temp::<Marked>(key))
+        && cached_id == id
         && cached_source == source
         && cached_items_revision == items_revision
         && cached_revision == revision
@@ -2684,7 +2691,10 @@ fn hidden_rows(
             .collect(),
     );
     ui.data_mut(|d| {
-        d.insert_temp::<Marked>(key, (source, items_revision, revision, Arc::clone(&rows)));
+        d.insert_temp::<Marked>(
+            key,
+            (id.to_string(), source, items_revision, revision, Arc::clone(&rows)),
+        );
     });
     rows
 }
@@ -2877,7 +2887,7 @@ fn most_played_songs(app: &mut App, ui: &mut egui::Ui, list: OwnList, days: i8) 
         if let Some(items) = table_items_hit(app, &Page::TopSongs, generation, revision, names) {
             items
         } else {
-            let plays = crate::stats::load(&path, app.plays.plays());
+            let plays = app.logged_plays();
             let tracks = crate::stats::most_played(&plays, days, &now);
             // The log does not say which songs are liked.
             app.request_contains(tracks.iter().map(|track| track.uri.clone()).collect());
@@ -3044,7 +3054,8 @@ fn top_songs_table(
             // The view is kept by page, and every list here is on the same one:
             // the rows of a longer list would be looked for in a shorter.
             items_revision: egui::Id::unique((app.home.top_own, items_revision)).value(),
-            plays_shown_rows: false,
+            // The log may hold songs that cannot be played now.
+            plays_shown_rows: app.home.top_own.is_some(),
         },
     );
 }
@@ -5127,6 +5138,7 @@ mod tests {
             sort,
             needle: "desp".to_string(),
             items_revision: 5,
+            items_len: 3,
             user_names_revision: 2,
             local_files: 0,
             plays_order: 0,

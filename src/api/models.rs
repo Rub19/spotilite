@@ -784,6 +784,9 @@ pub struct PlaybackState {
     pub item: Option<PlayableItem>,
     #[serde(default)]
     pub currently_playing_type: Option<String>,
+    /// Soloist is loading the song. The Web API does not say so.
+    #[serde(skip)]
+    pub buffering: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]

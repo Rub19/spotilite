@@ -31,6 +31,9 @@ use crate::http::Http;
 const HELD_BYTES: usize = 64 * 1024 * 1024;
 const MAX_ART_BYTES: usize = 8 * 1024 * 1024;
 
+/// How long a cover's encoded bytes wait in memory to be painted.
+const UNPAINTED: Duration = Duration::from_secs(30);
+
 /// How long another copy of the same artwork goes on being painted without
 /// a copy of a cover before that copy is let go: a panel being resized leaves
 /// a copy behind at each step. It is measured from the artwork's latest
@@ -100,7 +103,7 @@ pub fn forget_decoded(ctx: &egui::Context, url: &str) {
 /// What this loader answers for: artwork fetched over the network, and the
 /// cover embedded in a local file. egui offers it every URI, and any other
 /// belongs to another loader.
-fn is_art(uri: &str) -> bool {
+pub(crate) fn is_art(uri: &str) -> bool {
     uri.starts_with("https://")
         || uri.starts_with("http://")
         || uri.starts_with(crate::local_tags::ART_SCHEME)
@@ -223,7 +226,7 @@ impl ArtLoader {
             ctx.forget_image(&uri);
         }
         let letting_go: Vec<String> = {
-            let entries = self.inner.entries.lock().unwrap_or_else(|p| p.into_inner());
+            let mut entries = self.inner.entries.lock().unwrap_or_else(|p| p.into_inner());
             let textures = self
                 .inner
                 .textures
@@ -231,7 +234,7 @@ impl ArtLoader {
                 .unwrap_or_else(|p| p.into_inner());
             let mut failed: Vec<String> = Vec::new();
             let mut held: Vec<(String, Instant, usize)> = Vec::new();
-            for (url, entry) in entries.iter() {
+            for (url, entry) in entries.iter_mut() {
                 let scaled: usize = textures
                     .get(url)
                     .map_or(0, |copies| copies.values().map(|copy| copy.bytes).sum());
@@ -239,10 +242,15 @@ impl ArtLoader {
                     // Forget failures so a later request can retry.
                     Entry::Failed(_) => failed.push(url.clone()),
                     Entry::Ready {
+                        bytes,
                         last_used,
                         retained,
-                        ..
                     } => {
+                        // Fetched ahead and never painted: the disk has them.
+                        if bytes.is_some() && last_used.elapsed() > UNPAINTED {
+                            *bytes = None;
+                            *retained = 0;
+                        }
                         held.push((url.clone(), *last_used, *retained + scaled));
                     }
                     Entry::Pending => {}
@@ -887,10 +895,15 @@ const LYRICS_BLUR: f32 = 9.0;
 /// Softening happens at the same bounded size as the backdrop, so this is
 /// weaker than the backdrop's radius: the thumbnail already carries little
 /// detail, and a heavier blur smears it into flat colour.
-const COVER_BLUR: f32 = 1.5;
+const COVER_BLUR: f32 = 0.75;
 
 /// Softened covers held at once, for library artwork seen recently.
 const HELD_COVERS: usize = 64;
+
+/// The longer side of a blurred lyrics backdrop, and of a softened cover:
+/// half as large with half the blur gives the same picture.
+const BACKDROP_SIDE: u32 = 256;
+const SOFTENED_SIDE: u32 = 128;
 
 #[derive(Default)]
 pub struct LyricsBackdrop {
@@ -943,7 +956,7 @@ impl LyricsBackdrop {
                 let result = match inner.fetch(&url).await {
                     Ok(bytes) => inner
                         .runtime
-                        .spawn_blocking(move || blurred_background(&bytes, LYRICS_BLUR))
+                        .spawn_blocking(move || blurred_background(&bytes, BACKDROP_SIDE, LYRICS_BLUR))
                         .await
                         .map_err(|error| error.to_string()),
                     Err(error) => Err(error),
@@ -1100,7 +1113,7 @@ impl SoftenedCovers {
             let result = match inner.fetch(&ready_uri).await {
                 Ok(bytes) => inner
                     .runtime
-                    .spawn_blocking(move || blurred_background(&bytes, COVER_BLUR))
+                    .spawn_blocking(move || blurred_background(&bytes, SOFTENED_SIDE, COVER_BLUR))
                     .await
                     .map_err(|error| error.to_string()),
                 Err(error) => Err(error),
@@ -1112,12 +1125,12 @@ impl SoftenedCovers {
     }
 }
 
-fn blurred_background(bytes: &[u8], sigma: f32) -> Option<egui::ColorImage> {
-    Some(blurred_image(decode(bytes).ok()?, sigma))
+fn blurred_background(bytes: &[u8], side: u32, sigma: f32) -> Option<egui::ColorImage> {
+    Some(blurred_image(decode(bytes).ok()?, side, sigma))
 }
 
-fn blurred_image(image: image::DynamicImage, sigma: f32) -> egui::ColorImage {
-    let image = image.thumbnail(256, 256).blur(sigma).to_rgba8();
+fn blurred_image(image: image::DynamicImage, side: u32, sigma: f32) -> egui::ColorImage {
+    let image = image.thumbnail(side, side).blur(sigma).to_rgba8();
     egui::ColorImage::from_rgba_unmultiplied(
         [image.width() as usize, image.height() as usize],
         image.as_raw(),
@@ -1789,7 +1802,7 @@ mod tests {
         let image = image::RgbImage::from_pixel(8193, 1, image::Rgb([20, 30, 40]));
         let mut bytes = std::io::Cursor::new(Vec::new());
         image.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
-        assert!(blurred_background(bytes.get_ref(), LYRICS_BLUR).is_none());
+        assert!(blurred_background(bytes.get_ref(), BACKDROP_SIDE, LYRICS_BLUR).is_none());
     }
 
     fn softened_test_image() -> egui::ColorImage {
@@ -1857,7 +1870,7 @@ mod tests {
                         "softening must not restart the byte loader"
                     );
                     if let Some(texture) = texture {
-                        assert_eq!(texture.resolution(), [256, 256]);
+                        assert_eq!(texture.resolution(), [128, 128]);
                         break;
                     }
                     tokio::time::sleep(Duration::from_millis(1)).await;
@@ -1967,7 +1980,7 @@ mod tests {
         });
         let mut bytes = std::io::Cursor::new(Vec::new());
         image.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
-        let background = blurred_background(bytes.get_ref(), LYRICS_BLUR).expect("valid artwork");
+        let background = blurred_background(bytes.get_ref(), BACKDROP_SIDE, LYRICS_BLUR).expect("valid artwork");
         assert_eq!(background.resolution(), [256, 128]);
         let center = background.pixels()[64 * 256 + 128];
         assert!(
@@ -1978,7 +1991,7 @@ mod tests {
             background.pixels()[0].r() > 240,
             "the cover's colors remain recognizable"
         );
-        assert!(blurred_background(b"broken artwork", LYRICS_BLUR).is_none());
+        assert!(blurred_background(b"broken artwork", BACKDROP_SIDE, LYRICS_BLUR).is_none());
     }
 
     /// The media controls ask for a file rather than a URL, and have to be

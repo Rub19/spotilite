@@ -230,7 +230,7 @@ pub mod covered {
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GW_HWNDPREV, GWL_EXSTYLE, GetWindow, GetWindowLongW, IsIconic, IsWindowVisible,
-        WS_EX_LAYERED, WS_EX_TRANSPARENT,
+        WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
     };
 
     static MAIN: AtomicIsize = AtomicIsize::new(0);
@@ -315,17 +315,32 @@ pub mod covered {
         result == 0 && cloaked != 0
     }
 
-    /// Whether the window paints its whole frame: overlays are layered or
-    /// let clicks through, and a shaped window has a region.
+    /// Whether a window of this extended style may be a see-through overlay.
+    /// Windows does not tell what DWM or DirectComposition lets through, but
+    /// an overlay stays on top or off the taskbar. WS_EX_NOREDIRECTIONBITMAP
+    /// says nothing: Chromium, Electron and Store apps all have it.
+    ///
+    /// ponytail: a full-screen game that is topmost is not seen as covering,
+    /// nor an ordinary window kept on top; it then draws as before.
+    pub(super) fn may_be_overlay(style: u32) -> bool {
+        style
+            & (WS_EX_LAYERED
+                | WS_EX_TRANSPARENT
+                | WS_EX_TOPMOST
+                | WS_EX_TOOLWINDOW
+                | WS_EX_NOACTIVATE)
+            != 0
+    }
+
+    /// Whether the window paints its whole frame, as far as can be told: a
+    /// shaped window has a region.
     fn opaque(window: HWND) -> bool {
         let mut rect = RECT::default();
         // SAFETY: these only read the state of a window, which may be gone.
         unsafe {
             IsWindowVisible(window) != 0
                 && IsIconic(window) == 0
-                && GetWindowLongW(window, GWL_EXSTYLE) as u32
-                    & (WS_EX_LAYERED | WS_EX_TRANSPARENT)
-                    == 0
+                && !may_be_overlay(GetWindowLongW(window, GWL_EXSTYLE) as u32)
                 && GetWindowRgnBox(window, &raw mut rect) == 0
         }
     }
@@ -394,6 +409,16 @@ mod tests {
         assert!(!covered::contains(&rect(0, 0, 899, 1080), &own));
         assert!(!covered::contains(&rect(1920, 0, 3840, 1080), &own));
         assert!(!covered::now(), "no window is watched here");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_window_kept_on_top_may_be_seen_through() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            WS_EX_APPWINDOW, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOPMOST,
+        };
+        assert!(!covered::may_be_overlay(WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP));
+        assert!(covered::may_be_overlay(WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST));
     }
 
     #[cfg(windows)]

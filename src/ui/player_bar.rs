@@ -509,6 +509,14 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
     );
     text_ui.set_clip_rect(info_rect.intersect(ui.clip_rect()));
     text_ui.spacing_mut().item_spacing.y = 2.0;
+    super::widgets::playing_words(
+        &mut text_ui,
+        "player-bar",
+        [
+            (&now.title, theme::medium(14.0), palette.text),
+            (&now.subtitle, theme::regular(12.0), palette.secondary),
+        ],
+    );
     let title_response = theme::link(&mut text_ui, &now.title, theme::medium(14.0), palette.text)
         .interact(drag_sense);
     if title_response.clicked() {

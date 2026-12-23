@@ -85,6 +85,38 @@ pub fn seconds(ctx: &egui::Context, seconds: f32) -> f32 {
     if reduced(ctx) { 0.0 } else { seconds }
 }
 
+/// How far an animation of `length` seconds begun at the input time
+/// `started` has come, from 0 to 1. Asks for the next frame until it is over,
+/// and is over at once when less motion is asked for.
+pub fn progress(ctx: &egui::Context, started: f64, length: f32) -> f32 {
+    let length = f64::from(seconds(ctx, length));
+    let elapsed = ctx.input(|input| input.time) - started;
+    if elapsed >= length {
+        return 1.0;
+    }
+    ctx.request_repaint();
+    (elapsed / length).max(0.0) as f32
+}
+
+/// How far the change to `what` in the place `id` has come, from 0 to 1,
+/// over `length` seconds. The first thing a place shows is not a change.
+pub fn change(ctx: &egui::Context, id: egui::Id, what: &str, length: f32) -> f32 {
+    let what = egui::Id::unique(("motion-change", what));
+    let started = match ctx.data(|data| data.get_temp::<(egui::Id, f64)>(id)) {
+        Some((shown, started)) if shown == what => started,
+        last => {
+            let started = if last.is_some() {
+                ctx.input(|input| input.time)
+            } else {
+                f64::NEG_INFINITY
+            };
+            ctx.data_mut(|data| data.insert_temp(id, (what, started)));
+            started
+        }
+    };
+    progress(ctx, started, length)
+}
+
 /// A scroll to a place over `seconds`, or at once when less motion is asked
 /// for.
 pub fn scroll(ctx: &egui::Context, seconds: f32) -> egui::style::ScrollAnimation {
@@ -185,6 +217,38 @@ mod tests {
             ctx.global_style().scroll_animation,
             egui::style::ScrollAnimation::default()
         );
+    }
+
+    /// Only a change moves: not the first thing shown, not the same thing
+    /// again. It ends, asks for no frame after that, and is over at once
+    /// with less motion.
+    #[test]
+    fn a_change_moves_once_and_then_rests() {
+        let ctx = egui::Context::default();
+        let frame = |time: f64, what: &str| {
+            let mut come = f32::NAN;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    time: Some(time),
+                    ..Default::default()
+                },
+                |ui| come = change(ui.ctx(), egui::Id::unique("place"), what, 0.2),
+            );
+            output.textures_delta.clear();
+            let delay = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+            (come, delay)
+        };
+        assert_eq!(frame(1.0, "home").0, 1.0, "the first page is just there");
+        assert_eq!(frame(2.0, "album").0, 0.0);
+        let (come, delay) = frame(2.1, "album");
+        assert!(come > 0.4 && come < 0.6, "{come}");
+        assert_eq!(delay, Duration::ZERO);
+        for time in [2.3, 2.4, 2.5] {
+            assert_eq!(frame(time, "album").0, 1.0);
+        }
+        assert!(frame(2.6, "album").1 > Duration::from_millis(100), "at rest");
+        apply(&ctx, true);
+        assert_eq!(frame(3.0, "home").0, 1.0);
     }
 
     /// The views' own animations read the same preference: none with less

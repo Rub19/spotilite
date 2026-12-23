@@ -83,7 +83,13 @@ pub(super) fn paint_cover_with_thumbnail(
         return;
     }
     let corner = CornerRadius::same(radius.min(127.0) as u8);
-    let at = |url| CoverAt { url, rect, corner };
+    let tint = Color32::WHITE;
+    let at = |url| CoverAt {
+        url,
+        rect,
+        corner,
+        tint,
+    };
     // A copy at this size, or while it is made, the nearest copy of the
     // same artwork already on the GPU.
     let loaded = sources.requested.is_some_and(|url| {
@@ -98,6 +104,7 @@ pub(super) fn paint_cover_with_thumbnail(
                 rect,
                 corner,
                 sources.align_thumbnail,
+                tint,
             );
             true
         })
@@ -121,12 +128,14 @@ pub(super) fn paint_cover_with_thumbnail(
     }
 }
 
-/// A cover to paint: its artwork, where it goes, and its corners.
+/// A cover to paint: its artwork, where it goes, its corners, and the tint
+/// that lets it show through.
 #[derive(Clone, Copy)]
 struct CoverAt<'a> {
     url: &'a str,
     rect: Rect,
     corner: CornerRadius,
+    tint: Color32,
 }
 
 /// Paints `cover`'s artwork only if it needs no wait on the network: a
@@ -167,7 +176,7 @@ fn paint_nearest_copy(ui: &Ui, cover: CoverAt<'_>, art: Option<&crate::images::A
     art.touch(cover.url);
     let [width, height] = [texture.size.x, texture.size.y].map(|side| side.round() as usize);
     art.note_texture(cover.url, &uri, width, height);
-    paint_cover_texture(ui, texture, cover.rect, cover.corner, false);
+    paint_cover_texture(ui, texture, cover.rect, cover.corner, false, cover.tint);
     true
 }
 
@@ -176,12 +185,94 @@ fn paint_nearest_copy(ui: &Ui, cover: CoverAt<'_>, art: Option<&crate::images::A
 /// that one which cannot be had, or a song after a gap, shows the placeholder.
 const PLAYING_COVER_HOLD: f64 = 2.0;
 
-/// The playing song's cover last shown whole in one place, and the input
-/// time it was last the one asked for there.
+/// How long the playing song's cover and words take to give way to the next
+/// song's, and how much of the new words shows from the first frame.
+const SONG_FADE_SECONDS: f32 = 0.22;
+const WORDS_FAINTEST: f32 = 0.05;
+
+/// The playing song's cover last shown whole in one place, the input time it
+/// was last the one asked for there, and, only while it fades out over this
+/// one, the last song's with the time that began. The words shown there are
+/// followed the same way, as their text.
 #[derive(Clone)]
 struct ShownCover {
     url: std::sync::Arc<str>,
     seen: f64,
+    leaving: Option<(std::sync::Arc<str>, f64)>,
+}
+
+/// Remembers `url` as what the place `id` shows now, and answers what it
+/// took the place of with how much of that still shows, until it is gone.
+fn take_over(
+    ctx: &egui::Context,
+    id: egui::Id,
+    shown: Option<ShownCover>,
+    url: &str,
+    now: f64,
+) -> Option<(std::sync::Arc<str>, f32)> {
+    let last = stand_in(shown.as_ref(), Some(url), now);
+    let (url, leaving): (std::sync::Arc<str>, _) = match (last, shown) {
+        (Some(last), _) => (std::sync::Arc::from(url), Some((last, now))),
+        (None, Some(shown)) if *shown.url == *url => (shown.url, shown.leaving),
+        _ => (std::sync::Arc::from(url), None),
+    };
+    let left = leaving.as_ref().map_or(0.0, |(_, since)| {
+        1.0 - crate::motion::progress(ctx, *since, SONG_FADE_SECONDS)
+    });
+    let leaving = leaving.filter(|_| left > 0.0);
+    let fading = leaving.as_ref().map(|(last, _)| (last.clone(), left));
+    ctx.data_mut(|data| {
+        data.insert_temp(
+            id,
+            ShownCover {
+                url,
+                seen: now,
+                leaving,
+            },
+        )
+    });
+    fading
+}
+
+/// Crosses the playing song's title and the line under it over to a new
+/// song's. Call it with those lines right before adding them to `ui`: the
+/// last song's are painted fading out where they were, as paint only, and
+/// what `ui` draws from then on fades in. `key` tells apart the places that
+/// show them.
+pub(super) fn playing_words(ui: &mut Ui, key: &str, lines: [(&str, egui::FontId, Color32); 2]) {
+    let id = egui::Id::unique(("playing-words", key));
+    let now = ui.input(|input| input.time);
+    let shown = ui.ctx().data(|data| data.get_temp::<ShownCover>(id));
+    let words = format!("{}\n{}", lines[0].0, lines[1].0);
+    let Some((last, left)) = take_over(ui.ctx(), id, shown, &words, now) else {
+        return;
+    };
+    let mut painter = ui.painter().clone();
+    painter.multiply_opacity(left);
+    let room = ui.available_rect_before_wrap();
+    let centred = ui.layout().horizontal_align() == Align::Center;
+    let mut top = room.top();
+    for (text, (_, font, color)) in last.split('\n').zip(lines) {
+        let galley = crate::bidi::layout(
+            &painter,
+            text,
+            font,
+            color,
+            room.width(),
+            1,
+            Some(crate::bidi::ELLIPSIS),
+        );
+        let size = galley.size();
+        let left = if centred {
+            room.center().x - size.x / 2.0
+        } else {
+            room.left()
+        };
+        let line = Rect::from_min_size(pos2(left, top), size);
+        painter.galley(crate::bidi::galley_pos(line, &galley), galley, color);
+        top += size.y + ui.spacing().item_spacing.y;
+    }
+    ui.multiply_opacity((1.0 - left).max(WORDS_FAINTEST));
 }
 
 /// The cover that stands in for `url`'s while it loads: the last one shown,
@@ -198,8 +289,8 @@ fn stand_in(
 
 /// Paints the playing song's cover. A new song's cover still being made
 /// keeps the last song's in its place for a moment, so a change of song
-/// does not pass through the placeholder. `key` tells apart the places that
-/// show it.
+/// does not pass through the placeholder, and then fades out over the new
+/// one. `key` tells apart the places that show it.
 pub fn playing_cover(
     ui: &Ui,
     palette: &Palette,
@@ -229,30 +320,38 @@ pub fn playing_cover(
     // Remembered while its own cover has a copy, from the frame it shows.
     if let Some(url) = url
         && art.has_copy(url)
+        && let Some((last, left)) = take_over(ui.ctx(), id, shown, url, now)
+        && ui.is_rect_visible(rect)
     {
-        let url = match shown {
-            Some(shown) if *shown.url == *url => shown.url,
-            _ => std::sync::Arc::from(url),
+        let last = CoverAt {
+            url: &last,
+            rect,
+            corner: CornerRadius::same(radius.min(127.0) as u8),
+            tint: Color32::WHITE.gamma_multiply(left),
         };
-        ui.ctx()
-            .data_mut(|data| data.insert_temp(id, ShownCover { url, seen: now }));
+        paint_nearest_copy(ui, last, Some(art));
     }
 }
 
 /// Paints `cover`'s artwork from a copy scaled on the CPU to the pixels it
 /// covers, so the GPU holds no more than the screen shows and fine detail
-/// survives. Artwork that is not fetched over the network is drawn as it is.
+/// survives. Pictures that are no artwork are drawn as they are.
 fn paint_cover_url(
     ui: &Ui,
     cover: CoverAt<'_>,
     art: Option<&crate::images::ArtLoader>,
     shift_thumbnail: bool,
 ) -> bool {
-    let CoverAt { url, rect, corner } = cover;
+    let CoverAt {
+        url,
+        rect,
+        corner,
+        tint,
+    } = cover;
     if let Some(art) = art {
         art.touch(url);
     }
-    let scaled = (url.starts_with("https://") || url.starts_with("http://"))
+    let scaled = crate::images::is_art(url)
         .then(|| crate::images::scaled_uri(url, cover_copy_pixels(ui, rect)));
     let uri = scaled.as_deref().unwrap_or(url);
     let image = egui::Image::new(uri)
@@ -280,7 +379,7 @@ fn paint_cover_url(
         // as soon as egui holds the texture.
         None => crate::images::forget_decoded(ui.ctx(), uri),
     }
-    paint_cover_texture(ui, texture, rect, corner, shift_thumbnail);
+    paint_cover_texture(ui, texture, rect, corner, shift_thumbnail, tint);
     true
 }
 
@@ -290,6 +389,7 @@ fn paint_cover_texture(
     rect: Rect,
     corner: CornerRadius,
     shift_thumbnail: bool,
+    tint: Color32,
 ) {
     let image_aspect = texture.size.x / texture.size.y;
     let rect_aspect = rect.width() / rect.height();
@@ -310,6 +410,7 @@ fn paint_cover_texture(
     }
     egui::Image::new(texture)
         .uv(uv)
+        .tint(tint)
         .corner_radius(corner)
         .paint_at(ui, rect);
 }
@@ -3863,6 +3964,36 @@ pub fn proxy_scope_note(
 mod playing_cover_tests {
     use super::*;
 
+    /// A new song's cover or words take over from the last one's over a
+    /// moment, after which nothing of the last one is kept.
+    #[test]
+    fn the_last_song_fades_out_once_and_is_forgotten() {
+        let ctx = egui::Context::default();
+        let id = egui::Id::unique("place");
+        let kept = || ctx.data(|data| data.get_temp::<ShownCover>(id));
+        let frame = |time: f64, what: &str| {
+            let mut fading = None;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    time: Some(time),
+                    ..Default::default()
+                },
+                |ui| fading = take_over(ui.ctx(), id, kept(), what, time),
+            );
+            output.textures_delta.clear();
+            fading
+        };
+        assert_eq!(frame(1.0, "a"), None, "nothing came before");
+        assert_eq!(frame(1.1, "b"), Some(("a".into(), 1.0)));
+        let (last, left) = frame(1.2, "b").expect("still fading");
+        assert_eq!(&*last, "a");
+        assert!(left > 0.0 && left < 1.0, "{left}");
+        assert_eq!(frame(1.4, "b"), None);
+        assert!(kept().unwrap().leaving.is_none());
+        crate::motion::apply(&ctx, true);
+        assert_eq!(frame(1.5, "c"), None, "at once with less motion");
+    }
+
     /// The last song's cover stands in for the next one's only right after
     /// the change: not for a song without art, not after a gap, and not for
     /// good when the new cover cannot be had.
@@ -3871,6 +4002,7 @@ mod playing_cover_tests {
         let shown = ShownCover {
             url: std::sync::Arc::from("https://i.scdn.co/image/a"),
             seen: 10.0,
+            leaving: None,
         };
         let next = Some("https://i.scdn.co/image/c");
         assert_eq!(

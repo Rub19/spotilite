@@ -26,7 +26,17 @@ pub struct LyricsPoster {
     pub lines: Vec<String>,
     /// The cover's dark tint, which white text is readable on.
     pub tint: egui::Color32,
+    /// From `cover_at`, for the scale the card is drawn at.
     pub cover: Option<image::RgbaImage>,
+}
+
+/// The cover at the size `draw` shows it at `scale`. Resized once, not each
+/// time the card is drawn.
+pub fn cover_at(cover: &image::DynamicImage, scale: f32) -> image::RgbaImage {
+    let side = (COVER * scale).round() as u32;
+    cover
+        .resize_to_fill(side, side, image::imageops::FilterType::Triangle)
+        .to_rgba8()
 }
 
 /// Draws the card at `scale` times its full size.
@@ -93,13 +103,9 @@ pub fn draw(poster: &LyricsPoster, scale: f32) -> Result<Pixmap, String> {
     }
 
     if let Some(cover) = &poster.cover {
-        let side = (COVER * scale).round() as u32;
-        let cover = image::DynamicImage::ImageRgba8(cover.clone())
-            .resize_to_fill(side, side, image::imageops::FilterType::Triangle)
-            .to_rgba8();
         blit_rounded_rgba(
             &mut pixmap,
-            &cover,
+            cover,
             (MARGIN * scale) as i32,
             (96.0 * scale) as i32,
             18.0 * scale,
@@ -114,6 +120,7 @@ pub fn render_png(poster: &LyricsPoster) -> Result<Vec<u8>, String> {
 
 const ROW_HEIGHT: f32 = 1.2;
 const LINE_GAP: f32 = 0.42;
+const SIZE_STEP: f32 = 3.0;
 
 fn block_height(size: f32, rows: &[Vec<String>]) -> f32 {
     let count: usize = rows.iter().map(Vec::len).sum();
@@ -122,42 +129,58 @@ fn block_height(size: f32, rows: &[Vec<String>]) -> f32 {
 
 /// The largest text that holds every line, and the lines wrapped at it.
 fn fitted(font: &FontRef<'_>, lines: &[String]) -> (f32, Vec<Vec<String>>) {
+    let wrapped = |size: f32| -> Vec<Vec<String>> {
+        lines.iter().map(|line| wrap(font, line, size)).collect()
+    };
+    let mut sizes = Vec::new();
     let mut size = LARGEST;
-    loop {
-        let rows: Vec<Vec<String>> = lines.iter().map(|line| wrap(font, line, size)).collect();
-        if size <= SMALLEST || block_height(size, &rows) <= LYRICS_BOTTOM - LYRICS_TOP {
-            return (size, rows);
-        }
-        size -= 3.0;
+    while size > SMALLEST {
+        sizes.push(size);
+        size -= SIZE_STEP;
     }
+    // Smaller text never takes more rows, so a few sizes tell.
+    let first = sizes.partition_point(|&size| {
+        block_height(size, &wrapped(size)) > LYRICS_BOTTOM - LYRICS_TOP
+    });
+    let size = sizes.get(first).copied().unwrap_or(SMALLEST);
+    (size, wrapped(size))
 }
 
 /// Breaks at spaces, and inside a word only when it is wider than the card,
 /// as in the scripts written without spaces.
 fn wrap(font: &FontRef<'_>, line: &str, size: f32) -> Vec<String> {
     let room = WIDTH as f32 - MARGIN * 2.0;
-    let wide = |text: &str| text_width(font, text, size, WEIGHT) > room;
+    // Text is drawn without kerning, so widths add up.
+    let measure = |text: &str| text_width(font, text, size, WEIGHT);
+    let space = measure(" ");
     let mut rows = vec![String::new()];
+    // The width of the last row.
+    let mut used = 0.0;
     for word in line.split_whitespace() {
         let row = rows.last_mut().expect("starts with a row");
-        let longer = if row.is_empty() {
-            word.to_string()
-        } else {
-            format!("{row} {word}")
-        };
-        if !wide(&longer) {
-            *row = longer;
+        let gap = if row.is_empty() { 0.0 } else { space };
+        let width = measure(word);
+        if used + gap + width <= room {
+            if !row.is_empty() {
+                row.push(' ');
+            }
+            row.push_str(word);
+            used += gap + width;
             continue;
         }
         if !row.is_empty() {
             rows.push(String::new());
         }
+        used = 0.0;
         for ch in word.chars() {
+            let width = measure(ch.encode_utf8(&mut [0; 4]));
             let row = rows.last_mut().expect("starts with a row");
-            row.push(ch);
-            if wide(row) && row.chars().count() > 1 {
-                row.pop();
+            if used + width > room && !row.is_empty() {
                 rows.push(ch.to_string());
+                used = width;
+            } else {
+                row.push(ch);
+                used += width;
             }
         }
     }
@@ -194,6 +217,13 @@ mod tests {
             let lines = vec![line.to_string(); 8];
             let (size, rows) = fitted(&font, &lines);
             assert!(block_height(size, &rows) <= LYRICS_BOTTOM - LYRICS_TOP, "{size}");
+            // No larger size fits.
+            let mut larger = size + SIZE_STEP;
+            while larger <= LARGEST {
+                let rows: Vec<_> = lines.iter().map(|line| wrap(&font, line, larger)).collect();
+                assert!(block_height(larger, &rows) > LYRICS_BOTTOM - LYRICS_TOP, "{larger}");
+                larger += SIZE_STEP;
+            }
             let kept: String = rows[0].concat().replace(' ', "");
             assert_eq!(kept, line.replace(' ', ""));
             for row in rows.iter().flatten() {

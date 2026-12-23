@@ -949,6 +949,14 @@ fn big_cover(app: &mut App, ui: &mut egui::Ui, column: Rect, align: Align) {
             .layout(Layout::top_down(align)),
     );
     text.spacing_mut().item_spacing.y = 4.0;
+    widgets::playing_words(
+        &mut text,
+        "fullscreen-lyrics",
+        [
+            (&now.title, theme::semibold(22.0), Color32::WHITE),
+            (&now.subtitle, theme::regular(14.0), Color32::from_gray(225)),
+        ],
+    );
     text.add(
         egui::Label::new(
             egui::RichText::new(&now.title)
@@ -1116,6 +1124,14 @@ fn track_heading(app: &mut App, ui: &mut egui::Ui) {
                 4.0,
             );
             ui.vertical(|ui| {
+                widgets::playing_words(
+                    ui,
+                    "lyrics-heading",
+                    [
+                        (&now.title, theme::semibold(22.0), Color32::WHITE),
+                        (&now.subtitle, theme::regular(13.0), Color32::from_gray(235)),
+                    ],
+                );
                 ui.add(
                     egui::Label::new(
                         egui::RichText::new(&now.title)

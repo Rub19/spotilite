@@ -6,12 +6,15 @@ use egui::{Align, Layout, Sense, vec2};
 
 use crate::app::App;
 use crate::i18n::gettext;
-use crate::lyrics_poster::{HEIGHT, LyricsPoster, WIDTH, draw, render_png};
+use crate::lyrics_poster::{HEIGHT, LyricsPoster, WIDTH, cover_at, draw, render_png};
 use crate::model::{Action, Dialog, Loadable};
 use crate::theme::{self, Icon};
 
 /// More lines than this would be too small to read in a chat.
 const MOST_LINES: usize = 8;
+
+/// The scale of the card shown in the dialog.
+const PREVIEW: f32 = 0.6;
 
 /// The song the card was opened for, which may end while it is open.
 pub struct Draft {
@@ -21,7 +24,8 @@ pub struct Draft {
     picked: Vec<bool>,
     tint: egui::Color32,
     cover_url: Option<String>,
-    cover: Option<image::RgbaImage>,
+    /// The cover for the preview, and for the full card.
+    cover: Option<[image::RgbaImage; 2]>,
     /// The drawn card, until the choice changes.
     preview: Option<egui::TextureHandle>,
     /// The first chosen line is brought into view once.
@@ -29,7 +33,8 @@ pub struct Draft {
 }
 
 impl Draft {
-    fn poster(&self) -> LyricsPoster {
+    /// The card, with the cover for the preview or for the full size.
+    fn poster(&self, scale: f32) -> LyricsPoster {
         LyricsPoster {
             title: self.title.clone(),
             artist: self.artist.clone(),
@@ -41,7 +46,10 @@ impl Draft {
                 .map(|(line, _)| line.clone())
                 .collect(),
             tint: self.tint,
-            cover: self.cover.clone(),
+            cover: self
+                .cover
+                .as_ref()
+                .map(|[small, full]| if scale < 1.0 { small } else { full }.clone()),
         }
     }
 
@@ -142,14 +150,14 @@ fn load_cover(app: &App, ctx: &egui::Context, draft: &mut Draft) {
     draft.cover = std::fs::read(path)
         .ok()
         .and_then(|bytes| image::load_from_memory(&bytes).ok())
-        .map(|image| image.to_rgba8());
+        .map(|image| [PREVIEW, 1.0].map(|scale| cover_at(&image, scale)));
     // One that cannot be read is not tried again.
     draft.cover_url = None;
     draft.preview = None;
 }
 
-fn picture(poster: &LyricsPoster, scale: f32) -> Option<egui::ColorImage> {
-    let pixmap = draw(poster, scale).ok()?;
+fn picture(draft: &Draft, scale: f32) -> Option<egui::ColorImage> {
+    let pixmap = draw(&draft.poster(scale), scale).ok()?;
     let size = [pixmap.width() as usize, pixmap.height() as usize];
     Some(egui::ColorImage::from_rgba_premultiplied(size, pixmap.data()))
 }
@@ -163,7 +171,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     let palette = app.palette;
     let locale = app.locale;
     if draft.preview.is_none()
-        && let Some(image) = picture(&draft.poster(), 0.6)
+        && let Some(image) = picture(&draft, PREVIEW)
     {
         draft.preview = Some(ctx.load_texture("lyrics-card", image, egui::TextureOptions::LINEAR));
     }
@@ -229,12 +237,12 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     if let Some(surface) = &response.response {
         app.dialog_rect = Some(surface.rect);
     }
-    if copy && let Some(image) = picture(&draft.poster(), 1.0) {
+    if copy && let Some(image) = picture(&draft, 1.0) {
         ctx.copy_image(image);
         app.toast(gettext(locale, "Image copied"));
     }
     if save {
-        let poster = draft.poster();
+        let poster = draft.poster(1.0);
         let name = crate::playlist_tools::sanitize_export_filename(&draft.title);
         app.backend.export_png(
             &gettext(locale, "Save the lyrics card"),
@@ -321,7 +329,7 @@ mod tests {
         for index in 0..12 {
             draft.toggle(index);
         }
-        assert_eq!(draft.poster().lines.len(), MOST_LINES);
+        assert_eq!(draft.poster(1.0).lines.len(), MOST_LINES);
         for index in 0..12 {
             draft.toggle(index);
         }

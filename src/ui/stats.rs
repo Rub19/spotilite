@@ -396,7 +396,7 @@ fn month_name(locale: crate::i18n::Locale, year: i32, month: i8) -> String {
 
 /// The months and years with plays, newest first, read again only when the
 /// log grows.
-fn calendar(app: &App, ui: &egui::Ui, now: &jiff::Zoned) -> (Vec<(i32, i8)>, Vec<i32>) {
+fn calendar(app: &mut App, ui: &egui::Ui, now: &jiff::Zoned) -> (Vec<(i32, i8)>, Vec<i32>) {
     let path = app.dirs.stats_file();
     let key = (std::fs::metadata(&path).map_or(0, |meta| meta.len()), now.date());
     let id = egui::Id::unique("stats-calendar");
@@ -407,7 +407,7 @@ fn calendar(app: &App, ui: &egui::Ui, now: &jiff::Zoned) -> (Vec<(i32, i8)>, Vec
         return found;
     }
     let found = crate::stats::available_months_and_years(
-        &crate::stats::load(&path, app.plays.plays()),
+        &app.logged_plays(),
         now,
     );
     ui.data_mut(|data| data.insert_temp::<Kept>(id, (key, found.clone())));
@@ -416,7 +416,7 @@ fn calendar(app: &App, ui: &egui::Ui, now: &jiff::Zoned) -> (Vec<(i32, i8)>, Vec
 
 /// The summary for `range`, worked out again only when the log grows or
 /// the range changes, and kept with the page rather than the app.
-fn summary(app: &App, ui: &egui::Ui, range: &StatsRange) -> Summary {
+fn summary(app: &mut App, ui: &egui::Ui, range: &StatsRange) -> Summary {
     let path = app.dirs.stats_file();
     let length = || std::fs::metadata(&path).map_or(0, |meta| meta.len());
     let id = egui::Id::unique("stats-summary");
@@ -428,7 +428,7 @@ fn summary(app: &App, ui: &egui::Ui, range: &StatsRange) -> Summary {
         return summary;
     }
     let now = jiff::Zoned::now();
-    let plays = crate::stats::load(&path, app.plays.plays());
+    let plays = app.logged_plays();
     let earlier = crate::stats::earlier(&plays, range, &now);
     let summary = Summary {
         earlier,

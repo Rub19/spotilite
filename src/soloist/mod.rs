@@ -744,7 +744,10 @@ async fn process(player: Player<'_>, mut stopped: watch::Receiver<bool>) -> Resu
         let mut cancel_download = None;
         let mut checked = build.checked;
         let mut tick = tokio::time::interval(Duration::from_secs(30));
-        let mut changed = Instant::now() - Duration::from_secs(10);
+        // Windows counts from its start, which may be moments ago.
+        let mut changed = Instant::now()
+            .checked_sub(Duration::from_secs(10))
+            .unwrap_or_else(Instant::now);
         let mut changes = tokio::time::interval(Duration::from_millis(400));
         changes.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut pending_change = false;

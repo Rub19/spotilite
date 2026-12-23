@@ -310,6 +310,12 @@ fn page_tint(app: &mut App) -> Option<Color32> {
     }
 }
 
+/// How long a page just opened takes to come in, how far below its place it
+/// starts, and how much of it shows from the first frame.
+const PAGE_ARRIVAL_SECONDS: f32 = 0.16;
+const PAGE_RISE: f32 = 8.0;
+const PAGE_FAINTEST: f32 = 0.15;
+
 fn central(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let tint = page_tint(app);
@@ -355,6 +361,15 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
                 }
             }
             let page_key = page.encode();
+            let arrived = crate::motion::change(
+                ui.ctx(),
+                Id::unique("page-arrival"),
+                &page_key,
+                PAGE_ARRIVAL_SECONDS,
+            );
+            // The page itself is placed lower, not only its paint, so a click
+            // meanwhile lands on what is seen under the pointer.
+            ui.add_space(PAGE_RISE * (1.0 - egui::emath::easing::cubic_out(arrived)));
             let mut area = egui::ScrollArea::vertical().auto_shrink([false, false]);
             if let Some((_, offset)) = app.restore_scroll.take().filter(|(at, _)| *at == page_key) {
                 area = area.vertical_scroll_offset(offset);
@@ -365,6 +380,7 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
                 area,
                 egui::Vec2b::new(false, true),
                 |ui| {
+                    ui.multiply_opacity(arrived.max(PAGE_FAINTEST));
                     Frame::new()
                         .inner_margin(Margin {
                             left: widgets::PAGE_PADDING as i8,
