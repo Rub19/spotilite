@@ -2,7 +2,7 @@
 
 Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 
-## À venir
+## 0.19.7 — 23 décembre 2026
 
 ### Ajouté
 - **Mélange espacé** : dans le menu « … » d'une playlist ou des Titres likés. Il espace les titres d'un même artiste et garde pour la fin ceux que tu viens d'écouter. L'aléatoire normal ne change pas, et ta playlist non plus.
