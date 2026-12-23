@@ -2,7 +2,7 @@
 
 Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 
-## À venir
+## 0.19.6 — 23 décembre 2026
 
 ### Ajouté
 - **Mes 7 jours et Mes 30 jours** : tes 50 titres les plus écoutés sur ce PC, dans des listes qui se mettent à jour toutes seules. Elles sont dans « Vos titres préférés » et dans la barre `Ctrl+K`. Un bouton enregistre une copie comme nouvelle playlist Spotify ; cette copie, elle, ne bouge plus.
