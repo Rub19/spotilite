@@ -2,6 +2,11 @@
 
 Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 
+## À venir
+
+### Amélioré
+- **Journal** : l'app y note la mémoire utilisée toutes les 20 minutes et l'étape en cause quand la fenêtre se bloque un instant. Ces mesures restent sur ton PC.
+
 ## 0.19.8 — 23 décembre 2026
 
 ### Corrigé

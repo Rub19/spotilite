@@ -53,6 +53,64 @@ pub fn format_episode_ms(locale: Locale, ms: u32) -> String {
     }
 }
 
+/// Names in the log the part of a window update that froze it: the stall
+/// warning gives only the whole update's length.
+pub struct Steps(std::time::Instant);
+
+impl Steps {
+    const SLOW: std::time::Duration = std::time::Duration::from_millis(100);
+
+    pub fn start() -> Self {
+        Self(std::time::Instant::now())
+    }
+
+    /// Ends a step, and logs it when it was slow.
+    pub fn done(&mut self, name: impl FnOnce() -> String) {
+        let took = self.0.elapsed();
+        if took >= Self::SLOW {
+            log::info!("slow step: {} took {} ms", name(), took.as_millis());
+        }
+        self.0 = std::time::Instant::now();
+    }
+}
+
+/// Logs how much memory the app holds, from a thread of its own.
+pub fn log_memory() {
+    std::thread::spawn(|| {
+        if let Some((used, committed, minutes)) = memory() {
+            log::info!("memory: {used} MB in use, {committed} MB committed, after {minutes} min");
+        }
+    });
+}
+
+/// The megabytes this process uses and has committed, and its age in minutes.
+fn memory() -> Option<(u64, u64, u64)> {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+    let pid = sysinfo::get_current_pid().ok()?;
+    let mut system = System::new();
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[pid]),
+        true,
+        ProcessRefreshKind::nothing().with_memory(),
+    );
+    let process = system.process(pid)?;
+    let megabytes = |bytes: u64| bytes / 1_048_576;
+    // On Windows sysinfo's virtual memory is what the app committed.
+    Some((
+        megabytes(process.memory()),
+        megabytes(process.virtual_memory()),
+        process.run_time() / 60,
+    ))
+}
+
+#[cfg(test)]
+#[test]
+fn the_memory_log_has_real_figures() {
+    let (used, committed, minutes) = memory().expect("this process is readable");
+    println!("{used} MB in use, {committed} MB committed, {minutes} min");
+    assert!(used > 0 && committed > 0 && minutes < 24 * 60);
+}
+
 pub fn format_count(locale: Locale, count: u64) -> String {
     let separator = match locale {
         Locale::English

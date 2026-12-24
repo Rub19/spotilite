@@ -788,6 +788,8 @@ pub struct App {
     /// When Soloist was seen stopping at the end of its list, until
     /// `continue_ended_list` starts it again.
     list_ended_at: Option<Instant>,
+    /// When the memory in use was last written to the log.
+    memory_logged_at: Instant,
     /// The statistics log as last read, with its length then.
     logged_plays: Option<(u64, Arc<Vec<crate::stats::Play>>)>,
     /// When Soloist was last seen starting a song because one had ended.
@@ -1603,6 +1605,7 @@ impl App {
             sleep: None,
             list_ended_at: None,
             logged_plays: None,
+            memory_logged_at: Instant::now(),
             next_song_at: None,
             studio: None,
             command_bar: Default::default(),
@@ -5278,6 +5281,10 @@ impl App {
 
     fn tick(&mut self, ctx: &egui::Context) {
         let tick_now = Instant::now();
+        if tick_now.duration_since(self.memory_logged_at) >= MEMORY_LOG_GAP {
+            self.memory_logged_at = tick_now;
+            util::log_memory();
+        }
         self.check_sleep(tick_now);
         self.continue_ended_list(tick_now);
         self.check_ab_loop(tick_now);
@@ -15588,12 +15595,14 @@ impl App {
 impl App {
     /// Runs background work with or without a main window.
     pub fn background_frame(&mut self, ctx: &egui::Context) {
+        let mut steps = util::Steps::start();
         if self.autoscroll.cancel_if_unfocused(ctx) {
             self.scrolling.stop();
         }
         self.handle_control_commands();
         self.quit_when_asked(crate::terminate::requested());
         self.handle_events();
+        steps.done(|| "events".into());
         self.open_pending_link();
         self.handle_media_commands();
         self.handle_global_hotkeys();
@@ -15609,10 +15618,15 @@ impl App {
         self.handle_dock_menu();
         #[cfg(target_os = "macos")]
         self.handle_notch_commands();
+        steps.done(|| "commands".into());
         self.tick(ctx);
+        steps.done(|| "tick".into());
         self.note_listening();
+        steps.done(|| "listening log".into());
         self.apply_actions(ctx);
+        steps.done(|| "actions".into());
         self.sync_media_controls(ctx);
+        steps.done(|| "media controls".into());
         self.sync_window_title(ctx);
         self.remember_geometry(ctx);
         #[cfg(windows)]
@@ -15623,6 +15637,7 @@ impl App {
         self.sync_dock_icon(ctx);
         let close_requested = ctx.input(|input| input.viewport().close_requested());
         self.note_close_request(close_requested, self.hides_to_tray());
+        steps.done(|| "window".into());
         self.schedule_next_pass(ctx);
     }
 
@@ -16953,6 +16968,10 @@ fn ago(time: Duration) -> Instant {
     let now = Instant::now();
     now.checked_sub(time).unwrap_or(now)
 }
+
+/// How often the memory in use goes to the log, so a long session shows
+/// whether it grows.
+const MEMORY_LOG_GAP: Duration = Duration::from_secs(20 * 60);
 
 /// How long a list that ended stays paused before it starts again.
 const LIST_ENDED_WAIT: Duration = Duration::from_millis(1_200);

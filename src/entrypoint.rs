@@ -1158,7 +1158,13 @@ impl Shell {
 
     fn draw(&mut self, ui: &mut egui::Ui) {
         let app = &mut *self.app;
+        let mut steps = spotifast::util::Steps::start();
         app.frame_ui(ui);
+        steps.done(|| {
+            // The kind of page alone, without what it shows.
+            let page = format!("{:?}", app.page());
+            format!("drawing {}", page.split('(').next().unwrap_or_default())
+        });
         if let Some(receipt) = app.update_receipt.take() {
             std::thread::spawn(move || {
                 if let Err(error) = receipt.acknowledge() {
