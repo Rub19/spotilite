@@ -2,7 +2,7 @@
 
 Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 
-## 0.20.1 — à venir
+## 0.20.1 — 27 décembre 2026
 
 ### Amélioré
 - **Rond de chargement** : redessiné, il tourne au rythme de ton écran au lieu de sauter 10 fois par seconde. Il ne se fige plus quand tu cliques sur une autre fenêtre.
