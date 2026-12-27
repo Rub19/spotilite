@@ -231,9 +231,23 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
             key(Modifiers::NONE, Key::Slash, Action::FocusSearch);
             // As in a video player: 3 goes to 30% of the song.
             if let Some(length) = length {
+                // A French keyboard types "'" and "-" with its 4 and 6 keys.
+                for event in &mut input.events {
+                    if let egui::Event::Key {
+                        key: key @ (Key::Quote | Key::Minus),
+                        physical_key: Some(physical),
+                        ..
+                    } = event
+                        && DIGITS.contains(physical)
+                    {
+                        *key = *physical;
+                    }
+                }
                 for (tenth, digit) in DIGITS.into_iter().enumerate() {
-                    let target = u64::from(length) * tenth as u64 / 10;
-                    key(Modifiers::NONE, digit, Action::Seek(target as u32));
+                    if input.consume_key(Modifiers::NONE, digit) {
+                        let target = u64::from(length) * tenth as u64 / 10;
+                        actions.push(Action::Seek(target as u32));
+                    }
                 }
             }
         }

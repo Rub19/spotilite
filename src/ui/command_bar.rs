@@ -380,7 +380,8 @@ fn eq_presets(app: &App, words: &[&str]) -> Vec<Entry> {
         .map(|(name, _, run)| {
             Entry::command(Icon::AudioLines, format!("{equalizer} : {name}"), run)
         })
-        .take(MOST_ROWS)
+        // "eq" alone may also be the start of a playlist's name.
+        .take(if rest.is_empty() { 3 } else { MOST_ROWS })
         .collect()
 }
 

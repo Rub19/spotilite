@@ -4123,6 +4123,22 @@ mod tests {
         accessible_frame(&ctx, &mut app, vec![]);
         let position = app.now_playing().unwrap().position_ms;
         assert!(position.abs_diff(length / 2) < 5_000, "{position} of {length}");
+        // The 4 key of a French keyboard, which types "'".
+        accessible_frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::Quote,
+                physical_key: Some(egui::Key::Num4),
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        accessible_frame(&ctx, &mut app, vec![]);
+        let position = app.now_playing().unwrap().position_ms;
+        assert!(position.abs_diff(length * 2 / 5) < 5_000, "{position} of {length}");
+        accessible_frame(&ctx, &mut app, press(egui::Key::Num5));
         accessible_frame(&ctx, &mut app, press(egui::Key::Slash));
         for _ in 0..3 {
             accessible_frame(&ctx, &mut app, vec![]);

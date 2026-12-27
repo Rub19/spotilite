@@ -15,7 +15,7 @@ Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
   - Elle copie aussi le lien ou le nom du titre en cours, ouvre sa radio, son artiste ou son album, change de thème et enregistre la file d'attente comme playlist.
 - **Son mono** : le même son dans les deux oreilles, avec `Ctrl+K` (lecteur intégré).
 - **Minuteur** : pause après 3, 5 ou 10 titres, et « 10 minutes de plus » quand il tourne.
-- **Touches 0 à 9** : elles vont de 0 % à 90 % du titre.
+- **Touches 0 à 9** : elles vont de 0 % à 90 % du titre, y compris sur un clavier français.
 - **Temps restant** : un clic sur la durée du titre l'affiche, dans la barre de lecture et le mini-lecteur.
 - **Barre de progression** : le temps visé s'affiche sous la souris.
 - **Mini-lecteur** : la molette règle le volume.
@@ -23,6 +23,7 @@ Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 - **Statistiques** : écoutes selon l'heure et le jour de la semaine, record de jours d'affilée, moyenne par jour actif et export de tout l'historique en CSV.
 
 ### Amélioré
+- **Statistiques en fenêtre étroite** : les chiffres passent à la ligne au lieu de pousser la page hors de l'écran.
 - **Processeur** : les raccourcis, le minuteur, la boucle A-B et la page Statistiques ne refont plus de travail à chaque image quand rien n'a changé.
 
 ## 0.19.9 — 24 décembre 2026

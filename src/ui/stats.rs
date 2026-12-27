@@ -291,19 +291,18 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             }));
         }
         ui.add_space(8.0);
-        if theme::soft_button(
-            ui,
-            &palette,
-            Some(Icon::ExternalLink),
-            &gettext(locale, "Export as CSV…"),
-            false,
-        )
-        .on_hover_text(gettext(
-            locale,
-            "Every song played here, with its date, for a spreadsheet.",
-        ))
-        .clicked()
-        {
+        let export = gettext(locale, "Export as CSV…");
+        // Beside the page's title only the icon fits in a narrow window.
+        let button = if ui.max_rect().width() < 620.0 {
+            theme::icon_button(ui, Icon::ExternalLink, 18.0, palette.secondary, palette.text, &export)
+        } else {
+            theme::soft_button(ui, &palette, Some(Icon::ExternalLink), &export, false)
+                .on_hover_text(gettext(
+                    locale,
+                    "Every song played here, with its date, for a spreadsheet.",
+                ))
+        };
+        if button.clicked() {
             app.actions.push(Action::ExportPlays);
         }
     });
@@ -345,7 +344,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         format!("{minutes} min")
     };
     ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 36.0;
+        ui.spacing_mut().item_spacing = vec2(36.0, 14.0);
         figure(ui, &palette, &time, &gettext(locale, "Listened"));
         figure(
             ui,
@@ -588,11 +587,23 @@ fn comparison(
 
 /// A big number over its label.
 fn figure(ui: &mut egui::Ui, palette: &Palette, value: &str, label: &str) {
-    ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing.y = 2.0;
-        theme::text(ui, value, theme::bold(28.0), palette.text);
-        theme::text(ui, label, theme::regular(13.0), palette.secondary);
+    // One block, which a full row sends to the next: a nested layout would
+    // widen the page instead.
+    let painter = ui.painter();
+    let value_text = painter.layout_no_wrap(value.to_string(), theme::bold(28.0), palette.text);
+    let label_text =
+        painter.layout_no_wrap(label.to_string(), theme::regular(13.0), palette.secondary);
+    let size = vec2(
+        value_text.size().x.max(label_text.size().x),
+        value_text.size().y + 2.0 + label_text.size().y,
+    );
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{value} {label}"))
     });
+    let below = rect.left_top() + vec2(0.0, value_text.size().y + 2.0);
+    ui.painter().galley(rect.min, value_text, palette.text);
+    ui.painter().galley(below, label_text, palette.secondary);
 }
 
 /// The page a click opens: the artist, the album, or the song's album.
