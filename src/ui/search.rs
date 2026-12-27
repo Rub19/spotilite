@@ -505,6 +505,7 @@ fn songs(app: &mut App, ui: &mut egui::Ui, results: &SearchResults, limit: usize
                 show_added_by: false,
                 show_plays: false,
                 compact: limit != usize::MAX,
+                featured: false,
                 thin: false,
                 shift: 0.0,
                 picked: false,

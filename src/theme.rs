@@ -1087,7 +1087,8 @@ pub fn visualiser_frame(ctx: &egui::Context, rate: Option<u32>) {
         return;
     }
     let interval = 1.0 / f64::from(rate);
-    let id = egui::Id::unique("visualiser-frame-due");
+    // A beat for each rate, so a slow visualiser does not hold a fast one.
+    let id = egui::Id::unique(("visualiser-frame-due", rate));
     let now = ctx.input(|input| input.time);
     let pass = ctx.cumulative_pass_nr();
     let (mut due, seen) = ctx
@@ -1125,29 +1126,67 @@ fn next_beat(due: f64, now: f64, interval: f64) -> f64 {
     }
 }
 
-/// An animated busy indicator: the look's spinner, which steps ten times a
-/// second (`motion::STEPPED_FPS`, fastframe-ui's default for every
-/// indicator without a value). It holds still in a background window and
-/// under reduced motion, and asks for no frames there. It is `size` points
-/// square, as callers lay out its room (fastframe-ui's own sides come in
-/// only four sizes, 12, 14, 16 and 24 points), in the control size nearest
-/// below it.
+/// An animated busy indicator, `size` points square: an arc that turns and
+/// breathes over a faint ring, at the display's own rate since it is only
+/// there for a moment. It holds still under reduced motion.
 pub fn spinner(ui: &mut egui::Ui, size: f32, color: Color32) -> Response {
-    let step = if size < 13.0 {
-        fastframe_ui::Size::XSmall
-    } else if size < 15.0 {
-        fastframe_ui::Size::Small
-    } else if size < 20.0 {
-        fastframe_ui::Size::Medium
-    } else {
-        fastframe_ui::Size::Large
-    };
-    ui.add(
-        fastframe_ui::Progress::new()
-            .color(color)
-            .size(step)
-            .width(size),
-    )
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::new(egui::Role::ProgressIndicator));
+    if ui.is_rect_visible(rect) {
+        const POINTS: usize = 32;
+        let time = crate::motion::looping(ui.ctx(), 0).unwrap_or(0.0);
+        let turn = |seconds: f64| (time / seconds).fract() as f32 * std::f32::consts::TAU;
+        let width = (size * 0.13).max(1.5);
+        let radius = (size - width) / 2.0;
+        let sweep = 2.6 + 1.5 * turn(1.7).sin();
+        let start = turn(0.9) - sweep / 2.0;
+        let at = |angle: f32| rect.center() + Vec2::angled(angle) * radius;
+        let painter = ui.painter();
+        painter.circle_stroke(
+            rect.center(),
+            radius,
+            egui::Stroke::new(width, color.gamma_multiply(0.18)),
+        );
+        let arc = (0..=POINTS)
+            .map(|point| at(start + sweep * point as f32 / POINTS as f32))
+            .collect();
+        painter.line(arc, egui::Stroke::new(width, color));
+        for end in [start, start + sweep] {
+            painter.circle_filled(at(end), width / 2.0, color);
+        }
+    }
+    response
+}
+
+/// The bars that dance beside the song playing, `size` points square in the
+/// middle of `rect`. They keep time with nothing: only a sign that it plays.
+pub fn playing_bars(ui: &egui::Ui, rect: egui::Rect, size: f32, color: Color32) {
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    // Each bar's two speeds, in radians a second, and its height held still.
+    const BARS: [(f64, f64, f32); 4] = [
+        (5.1, 8.3, 0.55),
+        (6.7, 3.9, 1.0),
+        (4.3, 9.1, 0.4),
+        (7.3, 5.3, 0.75),
+    ];
+    let time = crate::motion::looping(ui.ctx(), 30);
+    let area = egui::Rect::from_center_size(rect.center(), Vec2::splat(size));
+    let step = size / BARS.len() as f32;
+    let width = step * 0.62;
+    for (bar, (slow, fast, still)) in BARS.into_iter().enumerate() {
+        let level = time.map_or(still, |time| {
+            let wave = (time * slow + bar as f64).sin() * 0.6 + (time * fast).sin() * 0.4;
+            0.6 + 0.38 * wave as f32
+        });
+        let x = area.left() + step * (bar as f32 + 0.5);
+        let bar = egui::Rect::from_min_max(
+            egui::pos2(x - width / 2.0, area.bottom() - size * level),
+            egui::pos2(x + width / 2.0, area.bottom()),
+        );
+        ui.painter().rect_filled(bar, width / 2.0, color);
+    }
 }
 
 /// Truncated single-line text in a given font and colour.
@@ -1740,13 +1779,21 @@ pub(crate) mod tests {
         frames
     }
 
-    /// Both spinners, the bare one and the one in a circle, step ten times
-    /// a second, fastframe-ui's default for an indicator without a value
-    /// now that Spotilite keeps no spinner style of its own, and draw no
-    /// more frames than that; in a background window they hold still and
-    /// ask for none once drawn.
+    /// Both spinners move with the display, half as often out of focus, and
+    /// not at all unseen or with less motion; the playing bars take at most
+    /// thirty frames a second.
     #[test]
-    fn the_spinners_step_at_ten_frames_a_second() {
+    fn what_goes_on_moving_keeps_to_its_rate() {
+        use crate::power::Budget;
+        fn frames(budget: Budget, reduced: bool, add: fn(&mut egui::Ui)) -> u32 {
+            frames_in_two_seconds(true, |ui| {
+                crate::motion::set_budget(ui.ctx(), budget);
+                if reduced {
+                    crate::motion::apply(ui.ctx(), true);
+                }
+                add(ui);
+            })
+        }
         let spinners: [fn(&mut egui::Ui); 2] = [
             |ui| {
                 spinner(ui, 16.0, Color32::WHITE);
@@ -1756,34 +1803,17 @@ pub(crate) mod tests {
             },
         ];
         for add in spinners {
-            let frames = frames_in_two_seconds(true, add);
-            assert!((19..=23).contains(&frames), "{frames} frames in 2 s");
-            let frames = frames_in_two_seconds(false, add);
-            assert!(frames <= 3, "{frames} frames in 2 s in the background");
-
-            // Once settled, the indicator is what asks for the next frame,
-            // a tenth of a second on from the last step.
-            let ctx = egui::Context::default();
-            crate::look::apply(&ctx, &Palette::dark());
-            let mut frame = fastframe_ui::motion::RequestedFrame::default();
-            for time in [1.0, 1.02, 1.04, 1.06] {
-                let input = egui::RawInput {
-                    time: Some(time),
-                    focused: true,
-                    ..Default::default()
-                };
-                let mut output = ctx.run_ui(input, add);
-                frame = fastframe_ui::motion::requested_frame(&ctx, &output);
-                output.textures_delta.clear();
-            }
-            let next = frame.indicator.expect("the spinner asked for a frame");
-            assert!(
-                next.abs_diff(std::time::Duration::from_millis(40))
-                    < std::time::Duration::from_millis(1),
-                "{next:?}"
-            );
-            assert_eq!(frame.delay, frame.indicator);
+            assert!(frames(Budget::Normal, false, add) > 250);
+            let unfocused = frames(Budget::Saver, false, add);
+            assert!((58..=64).contains(&unfocused), "{unfocused}");
+            assert!(frames(Budget::Background, false, add) <= 3);
+            assert!(frames(Budget::Normal, true, add) <= 3);
         }
+        let bars: fn(&mut egui::Ui) =
+            |ui| playing_bars(ui, ui.max_rect(), 16.0, Color32::WHITE);
+        let moving = frames(Budget::Normal, false, bars);
+        assert!((58..=64).contains(&moving), "{moving}");
+        assert!(frames(Budget::Background, false, bars) <= 3);
     }
 
     /// A visualiser nobody can see asks for no frames at all.

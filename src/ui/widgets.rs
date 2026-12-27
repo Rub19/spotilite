@@ -111,13 +111,39 @@ pub(super) fn paint_cover_with_thumbnail(
         || sources
             .thumbnail
             .is_some_and(|url| paint_cover_url(ui, at(url), art, sources.align_thumbnail));
+    let fill = if palette.dark {
+        palette.surface_hover
+    } else {
+        palette.surface_active
+    };
+    // A cover that was waited for here comes in over its placeholder; one
+    // that was already there is simply drawn.
+    if let Some(url) = sources.requested {
+        let waited = egui::Id::unique(("cover-waited", url));
+        let since = ui.ctx().data(|data| data.get_temp::<f64>(waited));
+        if !loaded {
+            if since.is_none_or(|since| since != f64::INFINITY) {
+                ui.ctx()
+                    .data_mut(|data| data.insert_temp(waited, f64::INFINITY));
+            }
+        } else if let Some(since) = since {
+            let since = if since == f64::INFINITY {
+                crate::motion::clock(ui.ctx())
+            } else {
+                since
+            };
+            let come = crate::motion::progress(ui.ctx(), since, COVER_FADE_SECONDS);
+            if come < 1.0 {
+                ui.painter()
+                    .rect_filled(rect, corner, fill.gamma_multiply(1.0 - come));
+                ui.ctx().data_mut(|data| data.insert_temp(waited, since));
+            } else {
+                ui.ctx().data_mut(|data| data.remove::<f64>(waited));
+            }
+        }
+    }
     if !loaded {
         let painter = ui.painter();
-        let fill = if palette.dark {
-            palette.surface_hover
-        } else {
-            palette.surface_active
-        };
         if radius >= rect.width() / 2.0 - 0.5 {
             painter.circle_filled(rect.center(), rect.width() / 2.0, fill);
         } else {
@@ -127,6 +153,9 @@ pub(super) fn paint_cover_with_thumbnail(
         theme::paint_icon(ui, fallback, rect, icon_size, palette.dim);
     }
 }
+
+/// How long a cover takes to come in over its placeholder.
+const COVER_FADE_SECONDS: f32 = 0.18;
 
 /// A cover to paint: its artwork, where it goes, its corners, and the tint
 /// that lets it show through.
@@ -212,7 +241,10 @@ fn take_over(
 ) -> Option<(std::sync::Arc<str>, f32)> {
     let last = stand_in(shown.as_ref(), Some(url), now);
     let (url, leaving): (std::sync::Arc<str>, _) = match (last, shown) {
-        (Some(last), _) => (std::sync::Arc::from(url), Some((last, now))),
+        (Some(last), _) => (
+            std::sync::Arc::from(url),
+            Some((last, crate::motion::clock(ctx))),
+        ),
         (None, Some(shown)) if *shown.url == *url => (shown.url, shown.leaving),
         _ => (std::sync::Arc::from(url), None),
     };
@@ -1619,6 +1651,9 @@ pub struct TrackRow<'a> {
     /// popular songs once the counts arrived.
     pub show_plays: bool,
     pub compact: bool,
+    /// The song playing, on its card at the top of the queue: taller, with
+    /// a larger cover that carries the play control.
+    pub featured: bool,
     /// One line for the name and the artists in a shorter row without the
     /// cover: the compact track list. `compact` stays the queue's narrow row.
     pub thin: bool,
@@ -1698,9 +1733,15 @@ fn columns(width: f32, row: &TrackRow<'_>) -> Columns {
     let wide = width > 760.0;
     let medium = width > 560.0;
     Columns {
-        number: if row.compact { 0.0 } else { 44.0 },
+        number: if row.compact || row.featured { 0.0 } else { 44.0 },
         cover: if row.show_cover {
-            if row.compact { 44.0 } else { 52.0 }
+            if row.featured {
+                FEATURED_COVER_SIZE + 12.0
+            } else if row.compact {
+                44.0
+            } else {
+                52.0
+            }
         } else {
             0.0
         },
@@ -1824,7 +1865,9 @@ fn track_row_contents(
     ids: &mut ScopeIds,
 ) -> (egui::Response, Option<RowPick>) {
     let palette = app.palette;
-    let row_height = if row.thin {
+    let row_height = if row.featured {
+        FEATURED_COVER_SIZE + 8.0
+    } else if row.thin {
         theme::THIN_ROW_HEIGHT
     } else if row.compact {
         theme::COMPACT_ROW_HEIGHT
@@ -2140,7 +2183,7 @@ pub(crate) fn number_cell(
         };
         theme::paint_icon(ui, icon, cell, 14.0, palette.text);
     } else if look.playing {
-        theme::paint_icon(ui, Icon::AudioLines, cell, 16.0, palette.accent);
+        theme::playing_bars(ui, cell, 14.0, palette.accent);
     } else {
         let color = if look.is_current {
             palette.accent
@@ -2163,6 +2206,8 @@ pub(crate) fn number_cell(
 /// uses it, and what plays shows there.
 /// A song row's cover, in points.
 pub(crate) const COVER_SIZE: f32 = 40.0;
+/// The playing song's, on its card in the queue.
+const FEATURED_COVER_SIZE: f32 = 56.0;
 
 pub(crate) fn cover_cell(
     ui: &mut Ui,
@@ -2174,7 +2219,13 @@ pub(crate) fn cover_cell(
     spinner: Option<egui::Id>,
 ) {
     let palette = app.palette;
-    let size = if row.compact { 36.0 } else { COVER_SIZE };
+    let size = if row.featured {
+        FEATURED_COVER_SIZE
+    } else if row.compact {
+        36.0
+    } else {
+        COVER_SIZE
+    };
     let cover_rect = Rect::from_center_size(
         pos2(cell.left() + size / 2.0 + 2.0, cell.center().y),
         Vec2::splat(size),
@@ -2214,8 +2265,14 @@ pub(crate) fn cover_cell(
             };
             theme::paint_icon(ui, icon, cover_rect, 16.0, Color32::WHITE);
         } else if look.playing {
-            scrim(110);
-            theme::paint_icon(ui, Icon::AudioLines, cover_rect, 16.0, palette.accent);
+            scrim(150);
+            // A light theme's accent is too dark for the scrim.
+            let color = if palette.dark {
+                palette.accent
+            } else {
+                Color32::WHITE
+            };
+            theme::playing_bars(ui, cover_rect, size * 0.38, color);
         }
     }
 }
@@ -3144,11 +3201,15 @@ pub fn grid(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui)) {
 }
 
 /// The colour of a skeleton's shapes: the surface a loaded row or card
-/// draws on, so the page keeps its look while it loads.
-fn skeleton_fill(palette: &Palette) -> egui::Color32 {
+/// draws on, so the page keeps its look while it loads. It breathes slowly,
+/// which tells waiting from stuck.
+fn skeleton_fill(ui: &Ui, palette: &Palette) -> egui::Color32 {
+    let breath = crate::motion::looping(ui.ctx(), 30).map_or(1.0, |time| {
+        0.75 + 0.25 * (time * std::f64::consts::TAU / 1.6).cos() as f32
+    });
     palette
         .surface_hover
-        .gamma_multiply(if palette.dark { 0.9 } else { 1.0 })
+        .gamma_multiply(breath * if palette.dark { 0.9 } else { 1.0 })
 }
 
 /// How wide a skeleton's text bar is, as a share of its room: varied by
@@ -3159,10 +3220,9 @@ fn skeleton_share(index: usize, line: usize) -> f32 {
 }
 
 /// Placeholder rows shaped like the songs a page is loading, in place of a
-/// spinner (#674): a cover and two lines each. They are drawn once and do
-/// not move, so loading asks for no frames. Screen readers hear Loading….
+/// spinner (#674): a cover and two lines each. Screen readers hear Loading….
 pub fn skeleton_rows(ui: &mut Ui, palette: &Palette, locale: Locale, count: usize) {
-    let fill = skeleton_fill(palette);
+    let fill = skeleton_fill(ui, palette);
     let (rect, response) = ui.allocate_exact_size(
         vec2(ui.available_width(), theme::ROW_HEIGHT * count as f32),
         Sense::hover(),
@@ -3196,7 +3256,7 @@ pub fn skeleton_rows(ui: &mut Ui, palette: &Palette, locale: Locale, count: usiz
 }
 
 /// Placeholder cards for a shelf that is loading, the size of the cards it
-/// will show, round for artists. Like [`skeleton_rows`], they do not move.
+/// will show, round for artists.
 pub fn skeleton_cards(ui: &mut Ui, palette: &Palette, locale: Locale, count: usize, round: bool) {
     const PAD: f32 = 12.0;
     let height = PAD + CARD_ART + 10.0 + 14.0 + 6.0 + 10.0 + PAD;
@@ -3233,7 +3293,7 @@ fn skeleton_cards_sized(
     round: bool,
     height: f32,
 ) {
-    let fill = skeleton_fill(palette);
+    let fill = skeleton_fill(ui, palette);
     const PAD: f32 = 12.0;
     for index in 0..count {
         let (rect, response) = ui.allocate_exact_size(vec2(CARD_WIDTH, height), Sense::hover());
@@ -3988,6 +4048,10 @@ mod playing_cover_tests {
         let (last, left) = frame(1.2, "b").expect("still fading");
         assert_eq!(&*last, "a");
         assert!(left > 0.0 && left < 1.0, "{left}");
+        // A frame moves it on 50 ms at most, however late it comes.
+        for time in [1.25, 1.3, 1.35] {
+            frame(time, "b");
+        }
         assert_eq!(frame(1.4, "b"), None);
         assert!(kept().unwrap().leaving.is_none());
         crate::motion::apply(&ctx, true);
@@ -4826,6 +4890,7 @@ mod tests {
                                     show_added_by: false,
                                     show_plays: false,
                                     compact: false,
+                                    featured: false,
                                     thin: false,
                                     shift: 0.0,
                                     picked,

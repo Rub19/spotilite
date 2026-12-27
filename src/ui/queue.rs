@@ -410,29 +410,63 @@ fn contents(app: &mut App, ui: &mut egui::Ui, compact: bool) {
         );
         ui.add_space(4.0);
         let context = RowContext::Uris(Arc::from([current.uri().to_string()]));
-        widgets::track_row(
-            ui,
-            app,
-            TrackRow {
-                index: 0,
-                number: Some(1),
-                item: current,
-                context: &context,
-                show_cover: true,
-                show_album: !compact,
-                added_at: None,
-                added_by: None,
-                show_added_by: false,
-                show_plays: false,
-                compact,
-                thin: false,
-                shift: 0.0,
-                picked: false,
-                picked_songs: &[],
-                picked_positions: &[],
-                position: None,
-            },
-        );
+        // The song playing sits on a card in its cover's colour, with how far
+        // it has come along the bottom.
+        let fill = app.now_playing_tint().map_or(palette.surface, |tint| {
+            super::blend(palette.surface, tint, 0.08)
+        });
+        let fill = super::player_bar::eased(ui.ctx(), "queue-card", fill);
+        let card = egui::Frame::new()
+            .fill(fill)
+            .corner_radius(10)
+            .inner_margin(egui::Margin {
+                left: 0,
+                right: 4,
+                top: 4,
+                bottom: 10,
+            })
+            .show(ui, |ui| {
+                widgets::track_row(
+                    ui,
+                    app,
+                    TrackRow {
+                        index: 0,
+                        number: Some(1),
+                        item: current,
+                        context: &context,
+                        show_cover: true,
+                        show_album: !compact,
+                        added_at: None,
+                        added_by: None,
+                        show_added_by: false,
+                        show_plays: false,
+                        compact,
+                        featured: true,
+                        thin: false,
+                        shift: 0.0,
+                        picked: false,
+                        picked_songs: &[],
+                        picked_positions: &[],
+                        position: None,
+                    },
+                );
+            })
+            .response
+            .rect;
+        if let Some(now) = now.as_ref().filter(|now| now.duration_ms > 0) {
+            let come = (now.position_ms as f32 / now.duration_ms as f32).clamp(0.0, 1.0);
+            let line = egui::Rect::from_min_max(
+                egui::pos2(card.left() + 10.0, card.bottom() - 9.0),
+                egui::pos2(card.right() - 10.0, card.bottom() - 6.0),
+            );
+            let painter = ui.painter();
+            painter.rect_filled(line, 1.5, palette.text.gamma_multiply(0.14));
+            let done = egui::Rect::from_min_size(
+                line.min,
+                egui::vec2(line.width() * come, line.height()),
+            );
+            painter.rect_filled(done, 1.5, palette.accent);
+        }
         ui.add_space(SECTION_GAP);
     }
     if queue_is_empty(app) {
@@ -686,6 +720,7 @@ fn recents_contents(app: &mut App, ui: &mut egui::Ui) {
                 show_added_by: false,
                 show_plays: false,
                 compact: true,
+                featured: false,
                 thin: false,
                 shift: 0.0,
                 picked: false,
@@ -751,6 +786,7 @@ fn queue_row(app: &mut App, ui: &mut egui::Ui, index: usize, compact: bool, shif
             show_added_by: false,
             show_plays: false,
             compact,
+            featured: false,
             thin: false,
             shift,
             picked: false,

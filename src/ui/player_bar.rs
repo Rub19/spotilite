@@ -373,6 +373,11 @@ fn waveform(
 /// the colour returns to the panel colour.
 fn eased_fill(ctx: &egui::Context, panel: Color32, tint: Option<Color32>) -> Color32 {
     let target = tint.map_or(panel, |tint| super::blend(panel, tint, TINT_STRENGTH));
+    eased(ctx, "player-bar-tint", target)
+}
+
+/// `target` for the fill at `place`, reached from the colour it had.
+pub(super) fn eased(ctx: &egui::Context, place: &'static str, target: Color32) -> Color32 {
     // Color32 stores premultiplied RGB, so interpolate unmultiplied channels.
     let [r, g, b, _] = target.to_srgba_unmultiplied();
     // A new pass after sign-out gets new ids without clearing other animations.
@@ -382,7 +387,7 @@ fn eased_fill(ctx: &egui::Context, panel: Color32, tint: Option<Color32>) -> Col
     });
     let channel = |axis: &'static str, value: u8| {
         ctx.animate_value_with_time(
-            egui::Id::unique(("player-bar-tint", session, axis)),
+            egui::Id::unique((place, session, axis)),
             f32::from(value),
             crate::motion::seconds(ctx, TINT_FADE_SECONDS),
         )

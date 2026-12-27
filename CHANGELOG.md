@@ -2,6 +2,21 @@
 
 Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 
+## 0.20.1 — à venir
+
+### Amélioré
+- **Rond de chargement** : redessiné, il tourne au rythme de ton écran au lieu de sauter 10 fois par seconde. Il ne se fige plus quand tu cliques sur une autre fenêtre.
+- **File d'attente** : « En cours de lecture » devient une carte à la couleur de la pochette, avec une pochette plus grande et l'avancée du titre.
+- **Petites barres du titre en cours** : elles bougent pendant la lecture, dans la file d'attente et dans les listes.
+- **Pochettes** : elles arrivent en fondu au lieu d'apparaître d'un coup.
+- **Pages en chargement** : les formes grises respirent doucement, pour voir que ça travaille.
+
+### Corrigé
+- Une page lente à s'ouvrir ne saute plus son animation d'arrivée.
+- Le visualiseur garde son rythme quand une autre animation plus lente est à l'écran.
+
+Le mode éco fige toutes ces animations.
+
 ## 0.20.0 — 27 décembre 2026
 
 ### Ajouté

@@ -12,6 +12,10 @@ const RECHECK: Duration = Duration::from_secs(1);
 /// egui's easing time for hover, expansion and similar state changes.
 pub const ANIMATION_TIME: f32 = 0.12;
 
+/// The most one frame moves an animation on: a page that is slow to draw
+/// first would otherwise use up its own entrance before it is seen.
+const LONGEST_STEP: f64 = 0.05;
+
 /// The system's preference, asked at most once a second.
 #[derive(Default)]
 pub struct Motion {
@@ -94,12 +98,52 @@ pub fn seconds(ctx: &egui::Context, seconds: f32) -> f32 {
     if reduced(ctx) { 0.0 } else { seconds }
 }
 
-/// How far an animation of `length` seconds begun at the input time
+/// The time animations run on: the input time, less what slow frames and
+/// pauses between frames took beyond [`LONGEST_STEP`].
+pub fn clock(ctx: &egui::Context) -> f64 {
+    let now = ctx.input(|input| input.time);
+    ctx.data_mut(|data| {
+        let (last, clock) =
+            data.get_temp_mut_or_insert_with(egui::Id::unique("motion-clock"), || (now, now));
+        *clock += (now - *last).clamp(0.0, LONGEST_STEP);
+        *last = now;
+        *clock
+    })
+}
+
+/// Keeps how much the window may draw, for [`looping`].
+pub fn set_budget(ctx: &egui::Context, budget: crate::power::Budget) {
+    ctx.data_mut(|data| data.insert_temp(egui::Id::unique("motion-budget"), budget));
+}
+
+/// The time for a movement that goes on until something else ends it, such
+/// as a spinner, asking for its next frame at `fps` (0 is the display's own
+/// rate; out of focus half of it, or 30). `None`, holding still, when less
+/// motion is asked for; no frames while nobody can see the window.
+pub fn looping(ctx: &egui::Context, fps: u32) -> Option<f64> {
+    if reduced(ctx) {
+        return None;
+    }
+    let budget = ctx
+        .data(|data| data.get_temp(egui::Id::unique("motion-budget")))
+        .unwrap_or(crate::power::Budget::Normal);
+    // Each frame is news to a screen reader: as fastframe-ui, ten at most.
+    let fps = if fastframe_ui::motion::screen_reader_attached(ctx) {
+        10
+    } else {
+        fps
+    };
+    let rate = crate::power::visualiser_fps(budget, Default::default(), fps);
+    crate::theme::visualiser_frame(ctx, rate);
+    Some(ctx.input(|input| input.time))
+}
+
+/// How far an animation of `length` seconds begun at the [`clock`]'s time
 /// `started` has come, from 0 to 1. Asks for the next frame until it is over,
 /// and is over at once when less motion is asked for.
 pub fn progress(ctx: &egui::Context, started: f64, length: f32) -> f32 {
     let length = f64::from(seconds(ctx, length));
-    let elapsed = ctx.input(|input| input.time) - started;
+    let elapsed = clock(ctx) - started;
     if elapsed >= length {
         return 1.0;
     }
@@ -115,7 +159,7 @@ pub fn change(ctx: &egui::Context, id: egui::Id, what: &str, length: f32) -> f32
         Some((shown, started)) if shown == what => started,
         last => {
             let started = if last.is_some() {
-                ctx.input(|input| input.time)
+                clock(ctx)
             } else {
                 f64::NEG_INFINITY
             };
@@ -261,13 +305,17 @@ mod tests {
         };
         assert_eq!(frame(1.0, "home").0, 1.0, "the first page is just there");
         assert_eq!(frame(2.0, "album").0, 0.0);
+        frame(2.05, "album");
         let (come, delay) = frame(2.1, "album");
         assert!(come > 0.4 && come < 0.6, "{come}");
         assert_eq!(delay, Duration::ZERO);
-        for time in [2.3, 2.4, 2.5] {
-            assert_eq!(frame(time, "album").0, 1.0);
+        let (come, _) = frame(2.4, "album");
+        assert!(come < 0.8, "a slow frame does not skip the rest: {come}");
+        for time in [2.45, 2.5, 2.55] {
+            frame(time, "album");
         }
-        assert!(frame(2.6, "album").1 > Duration::from_millis(100), "at rest");
+        assert_eq!(frame(2.6, "album").0, 1.0);
+        assert!(frame(2.7, "album").1 > Duration::from_millis(100), "at rest");
         apply(&ctx, true);
         assert_eq!(frame(3.0, "home").0, 1.0);
     }

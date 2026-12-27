@@ -15932,6 +15932,7 @@ impl App {
         #[cfg(windows)]
         let shown = shown && !self.is_covered(focused);
         let budget = crate::power::budget(conditions, shown, focused);
+        crate::motion::set_budget(ctx, budget);
         if budget != self.budget {
             log::debug!("budget: {budget:?}");
             self.budget = budget;
