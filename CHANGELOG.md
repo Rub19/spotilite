@@ -2,7 +2,7 @@
 
 Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 
-## 0.20.0 — en préparation
+## 0.20.0 — 27 décembre 2026
 
 ### Ajouté
 - **Mode éco** : dans Paramètres → Apparence ou avec `Ctrl+K`. Plus d'animations ni de visualiseur, et moins d'images par seconde. La musique ne change pas.
