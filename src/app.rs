@@ -5067,13 +5067,24 @@ impl App {
     // ponytail: "end of the song" notices the next song once it has begun,
     // so up to a pass of it plays; Spotify offers no stop-after-this-song.
     fn check_sleep(&mut self, now: Instant) {
-        let Some(sleep) = &self.sleep else {
-            return;
-        };
+        // Nothing to look up while the clock alone decides.
+        match &self.sleep {
+            None => return,
+            Some(Sleep::At(at)) if now < *at => return,
+            _ => {}
+        }
         let playing = self.now_playing();
-        let due = match sleep {
-            Sleep::At(at) => now >= *at,
-            Sleep::AfterSong(uri) => playing.as_ref().is_some_and(|song| &song.uri != uri),
+        let due = match &mut self.sleep {
+            None => return,
+            Some(Sleep::At(_)) => true,
+            Some(Sleep::AfterSong(uri)) => playing.as_ref().is_some_and(|song| &song.uri != uri),
+            Some(Sleep::AfterSongs { uri, left }) => {
+                if let Some(song) = playing.filter(|song| &song.uri != uri) {
+                    let left = left.saturating_sub(1);
+                    self.sleep = Some(Sleep::after_songs(song.uri, left));
+                }
+                return;
+            }
         };
         if due {
             // The next song may still be loading: pause it once it plays.
@@ -5106,7 +5117,7 @@ impl App {
         if match &self.sleep {
             Some(Sleep::AfterSong(_)) => true,
             Some(Sleep::At(at)) => now >= *at,
-            None => false,
+            Some(Sleep::AfterSongs { .. }) | None => false,
         } {
             self.sleep = None;
             return;
@@ -5254,7 +5265,46 @@ impl App {
         }
     }
 
+    /// Plays a playlist or album of the library at random, never the one
+    /// playing while there is another.
+    fn play_something(&mut self) {
+        let playing = self.playing_context_uri();
+        let mut choices: Vec<(String, String)> = self
+            .library
+            .playlists
+            .get()
+            .into_iter()
+            .flatten()
+            .map(|playlist| (playlist.uri.clone(), playlist.name.clone()))
+            .chain(
+                self.library
+                    .albums
+                    .items
+                    .iter()
+                    .map(|saved| (saved.album.uri.clone(), saved.album.name.clone())),
+            )
+            .filter(|(uri, _)| !uri.is_empty())
+            .collect();
+        if choices.len() > 1 {
+            choices.retain(|(uri, _)| Some(uri.as_str()) != playing.as_deref());
+        }
+        if choices.is_empty() {
+            self.toast(gettext(self.locale, "Your library is empty"));
+            return;
+        }
+        let (uri, name) = choices.swap_remove(rand::random_range(0..choices.len()));
+        self.toast(gettext(self.locale, "Playing {name}").replace("{name}", &name));
+        self.actions.push(Action::PlayContext {
+            uri,
+            offset_uri: None,
+            offset_index: None,
+        });
+    }
+
     fn check_ab_loop(&mut self, now: Instant) {
+        if self.ab_loop.is_none() {
+            return;
+        }
         let Some(playing) = self.now_playing() else {
             self.ab_loop = None;
             return;
@@ -5559,15 +5609,22 @@ impl App {
     pub fn visualiser_fps(&self) -> Option<u32> {
         crate::power::visualiser_fps(
             self.budget,
-            self.power.conditions(),
+            self.drawing_conditions(),
             self.settings.visualizer_fps,
         )
+    }
+
+    /// The system's conditions, saving energy too while eco mode is on.
+    fn drawing_conditions(&self) -> crate::power::Conditions {
+        let mut conditions = self.power.conditions();
+        conditions.saver |= self.settings.eco_mode;
+        conditions
     }
 
     /// How long the sung line's next frame waits: 30 a second, half out of
     /// focus or saving energy. `None` while nobody can see it.
     pub fn sung_line_wait(&self) -> Option<Duration> {
-        crate::power::visualiser_fps(self.budget, self.power.conditions(), 30)
+        crate::power::visualiser_fps(self.budget, self.drawing_conditions(), 30)
             .map(|rate| Duration::from_secs(1) / rate)
     }
 
@@ -6146,6 +6203,14 @@ impl App {
                 crate::hotkeys::GlobalHotkeySlot::VolumeUp => Action::VolumeBy(5),
                 crate::hotkeys::GlobalHotkeySlot::VolumeDown => Action::VolumeBy(-5),
                 crate::hotkeys::GlobalHotkeySlot::Mute => Action::ToggleMute,
+                crate::hotkeys::GlobalHotkeySlot::LikeTrack => {
+                    match self.now_playing().filter(|now| !now.is_episode) {
+                        Some(now) => Action::ToggleSaved(now.uri),
+                        None => continue,
+                    }
+                }
+                crate::hotkeys::GlobalHotkeySlot::SeekBack => Action::SeekBy(-10_000),
+                crate::hotkeys::GlobalHotkeySlot::SeekForward => Action::SeekBy(10_000),
             };
             self.actions.push(action);
         }
@@ -13770,6 +13835,40 @@ impl App {
                     )),
                 };
             }
+            Action::SetSleepAfterSongs(count) => {
+                self.sleep = self
+                    .now_playing()
+                    .map(|now| Sleep::after_songs(now.uri, count));
+            }
+            Action::ExtendSleepTimer(minutes) => {
+                if let Some(Sleep::At(at)) = &mut self.sleep {
+                    *at += Duration::from_secs(u64::from(minutes) * 60);
+                }
+            }
+            Action::ToggleRemainingTime => {
+                self.settings.show_remaining = !self.settings.show_remaining;
+                self.mark_settings_dirty();
+            }
+            Action::ToggleEcoMode => {
+                self.settings.eco_mode = !self.settings.eco_mode;
+                self.mark_settings_dirty();
+                self.toast(if self.settings.eco_mode {
+                    gettext(self.locale, "Eco mode is on")
+                } else {
+                    gettext(self.locale, "Eco mode is off")
+                });
+            }
+            Action::PlaySomething => self.play_something(),
+            Action::ExportPlays => {
+                let plays = self.logged_plays();
+                self.backend.export_csv(
+                    &gettext(self.locale, "Export listening history"),
+                    "spotilite-ecoutes.csv",
+                    Box::new(move || {
+                        Ok(crate::stats::csv(&plays, &jiff::tz::TimeZone::system()).into_bytes())
+                    }),
+                );
+            }
             Action::ToggleMute => {
                 if !self.can_set_volume() {
                     return;
@@ -15820,7 +15919,10 @@ impl App {
     /// be reached, keeps local playback out of App Nap, and answers what the
     /// system is about to do.
     fn sync_power(&mut self, ctx: &egui::Context) {
-        let conditions = self.power.conditions();
+        let conditions = self.drawing_conditions();
+        if self.motion.set_eco(self.settings.eco_mode) {
+            crate::motion::apply(ctx, self.motion.reduced());
+        }
         let shown =
             !self.window_hidden && !ctx.input(|input| input.viewport().minimized.unwrap_or(false));
         let focused = ctx.input(|input| input.viewport().focused.unwrap_or(true));
@@ -31594,6 +31696,59 @@ mod tests {
         assert!(!app.actions.iter().any(|action| matches!(action, Action::TogglePlay)));
     }
 
+    /// Three songs are the one playing and the two after it; the one after
+    /// those is paused.
+    #[test]
+    fn the_sleep_timer_counts_songs() {
+        let mut app = headless_app();
+        let now = Instant::now();
+        let hear = |app: &mut App, uri: &str| {
+            app.local_ready = true;
+            app.local.playback = Playback::Playing;
+            app.local.track = Some(crate::player::LocalTrack {
+                uri: uri.into(),
+                duration_ms: 200_000,
+                ..Default::default()
+            });
+            app.refresh_frame_now();
+            assert_eq!(app.now_playing().unwrap().uri, uri);
+            app.check_sleep(now);
+        };
+        hear(&mut app, "a");
+        app.sleep = Some(Sleep::after_songs("a".into(), 3));
+        hear(&mut app, "a");
+        assert_eq!(app.sleep, Some(Sleep::AfterSongs { uri: "a".into(), left: 3 }));
+        hear(&mut app, "b");
+        assert_eq!(app.sleep, Some(Sleep::AfterSongs { uri: "b".into(), left: 2 }));
+        hear(&mut app, "c");
+        assert_eq!(app.sleep, Some(Sleep::AfterSong("c".into())));
+        assert!(!app.actions.iter().any(|action| matches!(action, Action::TogglePlay)));
+        hear(&mut app, "d");
+        assert_eq!(app.sleep, None);
+        assert!(app.actions.iter().any(|action| matches!(action, Action::TogglePlay)));
+    }
+
+    /// Eco mode halves the frames of a focused window and stills the
+    /// animations, and gives both back.
+    #[test]
+    fn eco_mode_draws_less_until_turned_off() {
+        let ctx = egui::Context::default();
+        let mut app = headless_app();
+        app.window_hidden = false;
+        for eco in [false, true, false] {
+            app.settings.eco_mode = eco;
+            app.sync_power(&ctx);
+            assert_eq!(app.motion.reduced(), eco);
+            assert_eq!(app.drawing_conditions().saver, eco);
+            assert_eq!(
+                app.budget == crate::power::Budget::Saver,
+                eco,
+                "{:?}",
+                app.budget
+            );
+        }
+    }
+
     #[test]
     fn identical_error_toasts_are_collapsed() {
         let mut app = headless_app();
@@ -39182,10 +39337,24 @@ mod tests {
     }
 }
 
+impl Sleep {
+    /// Pauses once `count` songs are over, `uri` being the first of them.
+    fn after_songs(uri: String, count: u32) -> Self {
+        if count > 1 {
+            Self::AfterSongs { uri, left: count }
+        } else {
+            Self::AfterSong(uri)
+        }
+    }
+}
+
 /// When the sleep timer pauses playback.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Sleep {
     At(Instant),
     /// Once a song other than this one plays.
     AfterSong(String),
+    /// Once `left` songs are over, `uri` being the one playing. The last of
+    /// them turns this into `AfterSong`.
+    AfterSongs { uri: String, left: u32 },
 }

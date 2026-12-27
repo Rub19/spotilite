@@ -285,6 +285,12 @@ pub struct Summary {
     pub artist_count: usize,
     pub active_days: usize,
     pub unique_tracks: usize,
+    /// The most days in a row with a play.
+    pub streak: usize,
+    /// Plays begun in each hour of the day, from midnight.
+    pub hours: [usize; 24],
+    /// Plays on each day of the week, from Monday.
+    pub weekdays: [usize; 7],
     pub bar_months: bool,
     /// The ten most played, first to last.
     pub artists: Vec<Ranked>,
@@ -468,11 +474,14 @@ pub fn summarize_range(plays: &[Play], range: &StatsRange, now: jiff::Zoned) -> 
         std::collections::HashSet::new();
     let unbounded_start = matches!(range, StatsRange::AllTime);
     for play in plays {
-        let date = play.at.to_zoned(zone.clone()).date();
+        let at = play.at.to_zoned(zone.clone());
+        let date = at.date();
         if !unbounded_start && (date < start || date > end) {
             continue;
         }
         summary.plays += 1;
+        summary.hours[at.hour() as usize] += 1;
+        summary.weekdays[date.weekday().to_monday_zero_offset() as usize] += 1;
         summary.listened_ms += u64::from(play.duration_ms);
         days_seen.insert(date);
         let song = songs.entry(&play.uri).or_insert_with(|| Ranked {
@@ -513,6 +522,7 @@ pub fn summarize_range(plays: &[Play], range: &StatsRange, now: jiff::Zoned) -> 
         }
     }
     summary.active_days = days_seen.len();
+    summary.streak = longest_streak(days_seen);
     summary.artist_count = artists.len();
     summary.unique_tracks = songs.len();
     let songs = ranked(songs);
@@ -538,6 +548,41 @@ pub fn summarize_range(plays: &[Play], range: &StatsRange, now: jiff::Zoned) -> 
     summary.songs = songs;
     summary.songs.truncate(TOP);
     summary
+}
+
+/// The most of `days` that follow one another.
+fn longest_streak(days: std::collections::HashSet<jiff::civil::Date>) -> usize {
+    let mut days: Vec<_> = days.into_iter().collect();
+    days.sort_unstable();
+    let (mut longest, mut run, mut last) = (0, 0, None);
+    for day in days {
+        let follows = last.is_some_and(|last: jiff::civil::Date| last.tomorrow().ok() == Some(day));
+        run = if follows { run + 1 } else { 1 };
+        longest = longest.max(run);
+        last = Some(day);
+    }
+    longest
+}
+
+/// The whole log as a spreadsheet reads it, oldest first, in `zone`'s time.
+pub fn csv(plays: &[Play], zone: &jiff::tz::TimeZone) -> String {
+    use crate::playlist_tools::csv_escape;
+    // The mark at the start has Excel read the accents right.
+    let mut text = String::from("\u{feff}date,title,artists,album,seconds,uri\r\n");
+    for play in plays {
+        let at = play.at.to_zoned(zone.clone());
+        let fields = [
+            at.strftime("%Y-%m-%d %H:%M:%S").to_string(),
+            csv_escape(&play.title),
+            csv_escape(&play.artists),
+            csv_escape(&play.album),
+            (play.duration_ms / 1000).to_string(),
+            csv_escape(&play.uri),
+        ];
+        text.push_str(&fields.join(","));
+        text.push_str("\r\n");
+    }
+    text
 }
 
 const TOP: usize = 10;
@@ -778,6 +823,34 @@ mod tests {
         assert_eq!(all.plays, 5);
         assert_eq!(all.artists[0].name, "Wham!");
         assert_eq!(all.artists[0].plays, 3);
+    }
+
+    #[test]
+    fn habits_are_counted_in_the_listeners_own_time() {
+        let now: jiff::Zoned = "2026-12-20T12:00:00+01:00[Europe/Paris]".parse().unwrap();
+        let plays = [
+            // Already the 15th, a Tuesday, in Paris.
+            play("2026-12-14T23:30:00Z", "a", "A"),
+            play("2026-12-16T08:00:00Z", "a", "A"),
+            play("2026-12-17T08:10:00Z", "a", "A"),
+            play("2026-12-19T08:20:00Z", "a", "A"),
+        ];
+        let summary = summarize(&plays, Period::FourWeeks, now);
+        assert_eq!(summary.hours[0], 1);
+        assert_eq!(summary.hours[9], 3);
+        assert_eq!(summary.weekdays, [0, 1, 1, 1, 0, 1, 0]);
+        assert_eq!((summary.streak, summary.active_days), (3, 4));
+        assert_eq!(longest_streak(Default::default()), 0);
+    }
+
+    #[test]
+    fn the_log_exports_as_a_spreadsheet() {
+        let mut kept = play("2026-12-19T10:00:00Z", "spotify:track:x", "Queen, David Bowie");
+        kept.title = "Say \"Été\"".into();
+        assert_eq!(
+            csv(&[kept], &jiff::tz::TimeZone::UTC),
+            "\u{feff}date,title,artists,album,seconds,uri\r\n2026-12-19 10:00:00,\"Say \"\"Été\"\"\",\"Queen, David Bowie\",Album,180,spotify:track:x\r\n"
+        );
     }
 
     #[test]

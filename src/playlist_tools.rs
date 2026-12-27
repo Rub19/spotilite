@@ -250,7 +250,7 @@ pub fn read_playlist_file(path: &Path, text: &str) -> ImportedPlaylist {
     }
 }
 
-fn csv_escape(value: &str) -> String {
+pub(crate) fn csv_escape(value: &str) -> String {
     if value.contains([',', '"', '\n', '\r']) {
         format!("\"{}\"", value.replace('"', "\"\""))
     } else {

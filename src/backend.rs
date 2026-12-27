@@ -1071,7 +1071,7 @@ pub struct LyricsRequest {
     pub local_file: Option<std::path::PathBuf>,
 }
 
-/// Draws a PNG, off the UI thread.
+/// Makes an exported file's bytes, a PNG or a CSV, off the UI thread.
 pub type RenderPng = Box<dyn FnOnce() -> Result<Vec<u8>, String> + Send>;
 
 /// A file dialog's answer, `None` when cancelled.
@@ -1623,13 +1623,27 @@ impl Backend {
     }
 
     pub fn export_png(&self, title: &str, filename: &str, render: RenderPng) {
+        self.export_rendered(title, filename, ("PNG", "png"), render);
+    }
+
+    pub fn export_csv(&self, title: &str, filename: &str, render: RenderPng) {
+        self.export_rendered(title, filename, ("CSV", "csv"), render);
+    }
+
+    fn export_rendered(
+        &self,
+        title: &str,
+        filename: &str,
+        (kind, extension): (&str, &str),
+        render: RenderPng,
+    ) {
         if self.offline {
             return;
         }
         let selected = rfd::AsyncFileDialog::new()
             .set_title(title)
             .set_file_name(filename)
-            .add_filter("PNG", &["png"])
+            .add_filter(kind, &[extension])
             .save_file();
         self.send(Command::ExportPng {
             selected: Box::pin(selected),

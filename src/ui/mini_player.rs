@@ -35,6 +35,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             if drag.double_clicked() {
                 app.actions.push(Action::ToggleMiniPlayer);
             }
+            // The wheel changes the volume, for which there is no slider here.
+            if now.as_ref().is_some_and(|now| now.can_set_volume) {
+                let notches = super::widgets::wheel_notches(ui, &drag);
+                if notches != 0 {
+                    app.actions
+                        .push(Action::VolumeBy((notches * 5).clamp(-100, 100) as i8));
+                }
+            }
 
             // The cover fills the height; everything else sits beside it.
             let side = content.height().min(content.width() * 0.4);
@@ -104,18 +112,21 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 let duration = now.duration_ms.max(1);
                 let y = column.bottom() - 8.0;
                 let time_w = 34.0;
-                for (ms, x, align) in [
-                    (now.position_ms, column.left(), egui::Align2::LEFT_CENTER),
-                    (duration, column.right(), egui::Align2::RIGHT_CENTER),
-                ] {
-                    ui.painter().text(
-                        pos2(x, y),
-                        align,
-                        util::format_duration_ms(ms),
-                        theme::regular(11.0),
-                        palette.secondary,
-                    );
-                }
+                let time = |x: f32, align, text: String| {
+                    ui.painter()
+                        .text(pos2(x, y), align, text, theme::regular(11.0), palette.secondary)
+                };
+                time(
+                    column.left(),
+                    egui::Align2::LEFT_CENTER,
+                    util::format_duration_ms(now.position_ms),
+                );
+                let end = time(
+                    column.right(),
+                    egui::Align2::RIGHT_CENTER,
+                    super::player_bar::end_time(app, now.position_ms, duration),
+                );
+                super::player_bar::end_time_click(app, ui, end);
                 let slider = Rect::from_min_max(
                     pos2(column.left() + time_w, y - 6.0),
                     pos2(column.right() - time_w, y + 6.0),
@@ -185,6 +196,7 @@ fn controls(app: &mut App, ui: &mut egui::Ui, now: Option<&crate::app::NowPlayin
     } else {
         (Icon::Volume2, gettext(locale, "Mute"))
     };
+    let tip = format!("{tip} \u{2022} {volume} %");
     icon(ui, glyph, palette.secondary, &tip, Action::ToggleMute);
     icon(
         ui,

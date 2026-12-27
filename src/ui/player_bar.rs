@@ -105,7 +105,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 fn visualizer(app: &mut App, ui: &egui::Ui, rect: Rect, now: Option<&NowPlaying>) -> bool {
     use crate::settings::PlayerBarVis;
     use crate::vis;
-    let mode = app.settings.player_bar_vis;
+    let mode = if app.settings.eco_mode {
+        PlayerBarVis::Off
+    } else {
+        app.settings.player_bar_vis
+    };
     let sounding = app.visualizer_sounding(now);
     let dark = ui.visuals().dark_mode;
     let colours = vis_colours(app.now_playing_palette(), app.palette.accent, dark);
@@ -967,13 +971,67 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
         }
         SliderEvent::None => {}
     }
-    ui.painter().text(
+    let end = ui.painter().text(
         pos2(slider_left + slider_width + 8.0, row_cy),
         egui::Align2::LEFT_CENTER,
-        util::format_duration_ms(duration),
+        end_time(app, shown_position, duration),
         theme::regular(11.5),
         time_color,
     );
+    if now.is_some() {
+        end_time_click(app, ui, end);
+    }
+    // The time a click would go to, under the pointer.
+    if duration > 0
+        && app.seek_preview.is_none()
+        && ui.rect_contains_pointer(slider_rect)
+        && let Some(at) = ui.ctx().pointer_hover_pos()
+    {
+        let fraction = ((at.x - slider_rect.left()) / slider_rect.width()).clamp(0.0, 1.0);
+        let time = ui.painter().layout_no_wrap(
+            util::format_duration_ms((fraction * duration as f32) as u32),
+            theme::regular(11.0),
+            palette.text,
+        );
+        let label = Rect::from_center_size(pos2(at.x, row_cy + 13.0), time.size());
+        ui.painter()
+            .rect_filled(label.expand2(vec2(5.0, 0.0)), 4.0, palette.surface_hover);
+        ui.painter().galley(label.min, time, palette.text);
+    }
+}
+
+/// What the end of the progress line says: the song's length, or the time
+/// left when the listener prefers it.
+pub(crate) fn end_time(app: &App, position: u32, duration: u32) -> String {
+    if app.settings.show_remaining {
+        format!(
+            "\u{2212}{}",
+            util::format_duration_ms(duration.saturating_sub(position))
+        )
+    } else {
+        util::format_duration_ms(duration)
+    }
+}
+
+/// A click on the time at `rect` changes which of the two it is.
+pub(super) fn end_time_click(app: &mut App, ui: &egui::Ui, rect: Rect) {
+    let label = if app.settings.show_remaining {
+        gettext(app.locale, "Show the song's length")
+    } else {
+        gettext(app.locale, "Show the time left")
+    };
+    let response = ui
+        .interact(
+            rect.expand(3.0),
+            egui::Id::unique("end-time"),
+            Sense::click(),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
+    theme::focus_ring(ui, &response);
+    if response.on_hover_text(label).clicked() {
+        app.actions.push(Action::ToggleRemainingTime);
+    }
 }
 
 /// One of the bar's buttons with the gap beside it, in points.
@@ -1001,6 +1059,9 @@ fn sleep_label(app: &App) -> String {
             gettext(app.locale, "Pauses in {minutes} min").replace("{minutes}", &minutes.to_string())
         }
         Some(crate::app::Sleep::AfterSong(_)) => gettext(app.locale, "Pauses at the end of this song").into_owned(),
+        Some(crate::app::Sleep::AfterSongs { left, .. }) => {
+            gettext(app.locale, "Pauses after {count} songs").replace("{count}", &left.to_string())
+        }
         None => gettext(app.locale, "Sleep timer").into_owned(),
     }
 }
@@ -1016,15 +1077,26 @@ fn sleep_items(app: &mut App, menu: &mut fastframe_ui::MenuUi<'_>) {
     if super::widgets::menu_item(menu, &palette, None, &gettext(app.locale, "End of this song")) {
         app.actions.push(Action::SetSleepTimer(Some(0)));
     }
+    for count in [3, 5, 10] {
+        let label = gettext(app.locale, "After {count} songs").replace("{count}", &count.to_string());
+        if super::widgets::menu_item(menu, &palette, None, &label) {
+            app.actions.push(Action::SetSleepAfterSongs(count));
+        }
+    }
     if app.sleep.is_some() {
         super::widgets::menu_separator(menu, &palette);
+        if matches!(app.sleep, Some(crate::app::Sleep::At(_)))
+            && super::widgets::menu_item(menu, &palette, Some(Icon::Plus), &gettext(app.locale, "10 more minutes"))
+        {
+            app.actions.push(Action::ExtendSleepTimer(10));
+        }
         if super::widgets::menu_item(menu, &palette, Some(Icon::X), &gettext(app.locale, "Turn off timer")) {
             app.actions.push(Action::SetSleepTimer(None));
         }
     }
 }
 
-fn format_speed(speed: f32) -> String {
+pub(super) fn format_speed(speed: f32) -> String {
     let hundredths = (speed * 100.0).round() as i32;
     if hundredths % 100 == 0 {
         format!("{}×", hundredths / 100)
@@ -1037,7 +1109,7 @@ fn format_speed(speed: f32) -> String {
 
 /// Whether the playing sound goes through this app's own output, the only
 /// one whose speed it can change.
-fn speed_works(app: &App, now: Option<&NowPlaying>) -> bool {
+pub(super) fn speed_works(app: &App, now: Option<&NowPlaying>) -> bool {
     !app.settings.soloist_enabled && now.is_none_or(|now| now.local)
 }
 

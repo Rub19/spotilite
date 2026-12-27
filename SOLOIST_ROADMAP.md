@@ -42,6 +42,7 @@ Le nom affiché est **Spotilite** (choix confirmé). « Soloist » désigne le l
 - [x] **Barre de lecture** : boutons au choix et mode minimal.
 - [x] **Mélange espacé** : ordre fait par l'app, à part de l'aléatoire de Spotify.
 - [x] **Langues** : traductions (gettext), dont le français.
+- [x] **Mode éco** : ni animations ni visualiseur, et moins d'images par seconde (`eco_mode`).
 - [x] **Transitions animées** : fondu entre les pages et entre les titres, coupé si Windows réduit les animations.
 - [x] **Theme Studio** : six couleurs à régler (les nuances suivent), aperçu en direct sur toute l'app, alerte de contraste, import/export JSON. Un thème fourni n'est jamais écrasé.
 

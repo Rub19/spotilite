@@ -4111,6 +4111,47 @@ mod tests {
         app.backend.shutdown();
     }
 
+    /// A digit goes to that tenth of the song, unless a field is being typed
+    /// in, and frames without a key leave the shortcuts alone.
+    #[test]
+    fn digits_go_through_the_song() {
+        let (ctx, mut app) = accessible_app("digits");
+        accessible_frame(&ctx, &mut app, vec![]);
+        let length = app.now_playing().unwrap().duration_ms;
+        let press = |key| vec![keyboard(key, egui::Modifiers::NONE)];
+        accessible_frame(&ctx, &mut app, press(egui::Key::Num5));
+        accessible_frame(&ctx, &mut app, vec![]);
+        let position = app.now_playing().unwrap().position_ms;
+        assert!(position.abs_diff(length / 2) < 5_000, "{position} of {length}");
+        accessible_frame(&ctx, &mut app, press(egui::Key::Slash));
+        for _ in 0..3 {
+            accessible_frame(&ctx, &mut app, vec![]);
+        }
+        accessible_frame(&ctx, &mut app, press(egui::Key::Num0));
+        accessible_frame(&ctx, &mut app, vec![]);
+        let position = app.now_playing().unwrap().position_ms;
+        assert!(position >= length / 2 - 5_000, "typing moved the song");
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn the_time_left_replaces_the_length_on_a_click() {
+        use egui::accesskit::{Action as AccessibleAction, Role};
+        let (ctx, mut app) = accessible_app("time-left");
+        accessible_frame(&ctx, &mut app, vec![]);
+        for (label, remaining) in [("Show the time left", true), ("Show the song's length", false)] {
+            let tree = accessible_frame(&ctx, &mut app, vec![]);
+            let time = accessible_node(&tree, label, Role::Button);
+            let click = accessible_action(time, AccessibleAction::Click, None);
+            accessible_frame(&ctx, &mut app, vec![click]);
+            assert_eq!(app.settings.show_remaining, remaining);
+        }
+        assert_eq!(crate::ui::player_bar::end_time(&app, 0, 90_000), "1:30");
+        app.settings.show_remaining = true;
+        assert_eq!(crate::ui::player_bar::end_time(&app, 30_000, 90_000), "\u{2212}1:00");
+        app.backend.shutdown();
+    }
+
     #[test]
     fn the_command_bar_runs_what_is_typed() {
         let (ctx, mut app) = accessible_app("command-bar");
@@ -4131,6 +4172,25 @@ mod tests {
         assert!(matches!(app.sleep, Some(crate::app::Sleep::At(_))));
         assert!(app.dialog.is_none(), "the bar closes behind the command");
         assert!(app.command_bar.query.is_empty(), "and starts empty next time");
+        run(&ctx, &mut app, "timer 23h30");
+        assert!(matches!(app.sleep, Some(crate::app::Sleep::At(_))));
+        run(&ctx, &mut app, "timer 3 songs");
+        assert!(matches!(
+            app.sleep,
+            Some(crate::app::Sleep::AfterSongs { left: 3, .. })
+        ));
+        app.sleep = None;
+        run(&ctx, &mut app, "eq rock");
+        let rock = crate::eq::PRESETS.iter().find(|preset| preset.name == "Rock");
+        assert_eq!(app.settings.eq_bands_db, rock.unwrap().bands_db);
+        assert!(app.settings.eq_on);
+        run(&ctx, &mut app, "eco");
+        assert!(app.settings.eco_mode);
+        run(&ctx, &mut app, "leave eco");
+        assert!(!app.settings.eco_mode);
+        run(&ctx, &mut app, "0:42");
+        let position = app.now_playing().unwrap().position_ms;
+        assert!((42_000..47_000).contains(&position), "{position}");
         run(&ctx, &mut app, "statist");
         assert_eq!(app.page(), &Page::Stats);
         run(&ctx, &mut app, "zzz nothing here");

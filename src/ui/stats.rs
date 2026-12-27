@@ -1,6 +1,8 @@
 //! The Statistics page: listening time, plays and favourites, from the
 //! plays made on this computer ([`crate::stats`]).
 
+use std::sync::Arc;
+
 use egui::{Color32, CornerRadius, CursorIcon, Rect, Sense, Vec2, pos2, vec2};
 use jiff::ToSpan;
 
@@ -273,7 +275,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             app.actions.push(Action::ExportWrappedPng(WrappedExport {
                 period_title: period_title.clone(),
                 listener_name,
-                summary: summary.clone(),
+                summary: Summary::clone(&summary),
                 palette,
                 labels: WrappedLabels {
                     brand: "SPOTILITE WRAPPED".to_string(),
@@ -287,6 +289,22 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 },
                 cover_path,
             }));
+        }
+        ui.add_space(8.0);
+        if theme::soft_button(
+            ui,
+            &palette,
+            Some(Icon::ExternalLink),
+            &gettext(locale, "Export as CSV…"),
+            false,
+        )
+        .on_hover_text(gettext(
+            locale,
+            "Every song played here, with its date, for a spreadsheet.",
+        ))
+        .clicked()
+        {
+            app.actions.push(Action::ExportPlays);
         }
     });
 
@@ -353,6 +371,18 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             &summary.unique_tracks.to_string(),
             &gettext(locale, "Unique tracks"),
         );
+        figure(
+            ui,
+            &palette,
+            &summary.streak.to_string(),
+            &gettext(locale, "Days in a row, at best"),
+        );
+        figure(
+            ui,
+            &palette,
+            &per_day(summary.plays, summary.active_days).to_string(),
+            &gettext(locale, "Plays per active day"),
+        );
     });
     if let Some(earlier) = &summary.earlier {
         ui.add_space(12.0);
@@ -368,7 +398,46 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     theme::text(ui, title, theme::bold(18.0), palette.text);
     ui.add_space(10.0);
     let tint = app.now_playing_tint();
-    bars(ui, &palette, locale, tint, &summary);
+    let day = |index: usize| {
+        let step = index as i64;
+        if summary.bar_months {
+            summary.start.saturating_add(step.months()).strftime("%m/%Y").to_string()
+        } else {
+            summary.start.saturating_add(step.days()).strftime("%d/%m").to_string()
+        }
+    };
+    bars(ui, &palette, locale, tint, "plays", 120.0, &summary.bars, &day);
+    ui.add_space(24.0);
+
+    let habits = |ui: &mut egui::Ui, hours: bool| {
+        let title = if hours {
+            gettext(locale, "By time of day")
+        } else {
+            gettext(locale, "By day of the week")
+        };
+        theme::text(ui, title, theme::bold(18.0), palette.text);
+        ui.add_space(10.0);
+        if hours {
+            let hour = |index: usize| format!("{index} h");
+            bars(ui, &palette, locale, tint, "hours", 72.0, &summary.hours, &hour);
+        } else {
+            let weekday = |index: usize| gettext(locale, WEEKDAYS[index]).into_owned();
+            bars(ui, &palette, locale, tint, "weekdays", 72.0, &summary.weekdays, &weekday);
+        }
+    };
+    if wide {
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.x = 32.0;
+            ui.columns(2, |columns| {
+                habits(&mut columns[0], true);
+                habits(&mut columns[1], false);
+            });
+        });
+    } else {
+        habits(ui, true);
+        ui.add_space(18.0);
+        habits(ui, false);
+    }
     ui.add_space(26.0);
 
     if wide {
@@ -384,6 +453,21 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         }
     }
     ui.add_space(24.0);
+}
+
+const WEEKDAYS: [&str; 7] = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+];
+
+/// `plays` shared over `days`, to the nearest whole one.
+fn per_day(plays: usize, days: usize) -> usize {
+    (plays + days / 2) / days.max(1)
 }
 
 fn step_button(ui: &mut egui::Ui, palette: &Palette, icon: Icon, tip: &str) -> bool {
@@ -416,12 +500,12 @@ fn calendar(app: &mut App, ui: &egui::Ui, now: &jiff::Zoned) -> (Vec<(i32, i8)>,
 
 /// The summary for `range`, worked out again only when the log grows or
 /// the range changes, and kept with the page rather than the app.
-fn summary(app: &mut App, ui: &egui::Ui, range: &StatsRange) -> Summary {
+fn summary(app: &mut App, ui: &egui::Ui, range: &StatsRange) -> Arc<Summary> {
     let path = app.dirs.stats_file();
     let length = || std::fs::metadata(&path).map_or(0, |meta| meta.len());
     let id = egui::Id::unique("stats-summary");
     if let Some((for_range, for_length, summary)) =
-        ui.data(|data| data.get_temp::<(StatsRange, u64, Summary)>(id))
+        ui.data(|data| data.get_temp::<(StatsRange, u64, Arc<Summary>)>(id))
         && &for_range == range
         && for_length == length()
     {
@@ -430,11 +514,11 @@ fn summary(app: &mut App, ui: &egui::Ui, range: &StatsRange) -> Summary {
     let now = jiff::Zoned::now();
     let plays = app.logged_plays();
     let earlier = crate::stats::earlier(&plays, range, &now);
-    let summary = Summary {
+    let summary = Arc::new(Summary {
         earlier,
         ..crate::stats::summarize_range(&plays, range, now)
-    };
-    ui.data_mut(|data| data.insert_temp(id, (range.clone(), length(), summary.clone())));
+    });
+    ui.data_mut(|data| data.insert_temp(id, (range.clone(), length(), Arc::clone(&summary))));
     summary
 }
 
@@ -694,18 +778,20 @@ fn favourite(app: &mut App, ui: &mut egui::Ui, kind: Kind, item: &Ranked) {
     }
 }
 
-/// A bar per day or month, in the cover's colour when one plays. The bars
-/// slide to their new height when the period changes, and tell their day and
-/// plays under the pointer.
+/// A bar per count, in the cover's colour when one plays. The bars slide to
+/// their new height when the period changes, and tell their `label` and plays
+/// under the pointer. `key` tells the page's charts apart.
+#[allow(clippy::too_many_arguments)]
 fn bars(
     ui: &mut egui::Ui,
     palette: &Palette,
     locale: crate::i18n::Locale,
     tint: Option<Color32>,
-    summary: &Summary,
+    key: &str,
+    height: f32,
+    counts: &[usize],
+    label: &dyn Fn(usize) -> String,
 ) {
-    let height = 120.0;
-    let counts = &summary.bars;
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     let most = counts.iter().copied().max().unwrap_or(0).max(1) as f32;
     let gap = 4.0;
@@ -713,27 +799,12 @@ fn bars(
     let colour = tint.map_or(palette.accent, |tint| {
         super::blend(tint, palette.text, 0.35)
     });
-    let day = |index: usize| {
-        if !summary.bar_months {
-            summary
-                .start
-                .saturating_add((index as i64).days())
-                .strftime("%d/%m")
-                .to_string()
-        } else {
-            summary
-                .start
-                .saturating_add((index as i64).months())
-                .strftime("%m/%Y")
-                .to_string()
-        }
-    };
     // Zero when the listener asked for less motion.
     let slide = ui.style().animation_time * 3.0;
     for (index, &count) in counts.iter().enumerate() {
         let left = rect.left() + index as f32 * (width + gap);
         let column = Rect::from_min_size(pos2(left, rect.top()), vec2(width, height));
-        let id = egui::Id::unique(("stats-bar", index));
+        let id = egui::Id::unique(("stats-bar", key, index));
         let share = ui
             .ctx()
             .animate_value_with_time(id, count as f32 / most, slide);
@@ -753,16 +824,17 @@ fn bars(
             palette.outline
         };
         ui.painter().rect_filled(bar, CornerRadius::same(4), fill);
-        let plays = plays_text(locale, count);
-        response.on_hover_text(format!("{} \u{2022} {plays}", day(index)));
+        response.on_hover_ui(|ui| {
+            ui.label(format!("{} \u{2022} {}", label(index), plays_text(locale, count)));
+        });
     }
     ui.add_space(4.0);
     ui.horizontal(|ui| {
-        theme::text(ui, day(0), theme::regular(12.0), palette.dim);
+        theme::text(ui, label(0), theme::regular(12.0), palette.dim);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             theme::text(
                 ui,
-                day(counts.len().saturating_sub(1)),
+                label(counts.len().saturating_sub(1)),
                 theme::regular(12.0),
                 palette.dim,
             );

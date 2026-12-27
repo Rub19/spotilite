@@ -2,6 +2,29 @@
 
 Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 
+## 0.20.0 — en préparation
+
+### Ajouté
+- **Mode éco** : dans Paramètres → Apparence ou avec `Ctrl+K`. Plus d'animations ni de visualiseur, et moins d'images par seconde. La musique ne change pas.
+- **Barre `Ctrl+K`** : elle comprend de nouvelles demandes.
+  - « 1:30 » va à cet endroit du titre.
+  - « vitesse 1,25 » change la vitesse (lecteur intégré).
+  - « minuteur 23h30 » met en pause à cette heure, « minuteur 3 titres » après trois titres.
+  - « eq rock » applique un préréglage de l'égaliseur (lecteur intégré).
+  - « surprise » lance une playlist ou un album de ta bibliothèque au hasard.
+  - Elle copie aussi le lien ou le nom du titre en cours, ouvre sa radio, son artiste ou son album, change de thème et enregistre la file d'attente comme playlist.
+- **Son mono** : le même son dans les deux oreilles, avec `Ctrl+K` (lecteur intégré).
+- **Minuteur** : pause après 3, 5 ou 10 titres, et « 10 minutes de plus » quand il tourne.
+- **Touches 0 à 9** : elles vont de 0 % à 90 % du titre.
+- **Temps restant** : un clic sur la durée du titre l'affiche, dans la barre de lecture et le mini-lecteur.
+- **Barre de progression** : le temps visé s'affiche sous la souris.
+- **Mini-lecteur** : la molette règle le volume.
+- **Raccourcis globaux** : aimer le titre, reculer et avancer de 10 s, même en jeu. Ils n'ont pas de touche au départ : choisis-les dans Paramètres → Lecture → Configurer les raccourcis.
+- **Statistiques** : écoutes selon l'heure et le jour de la semaine, record de jours d'affilée, moyenne par jour actif et export de tout l'historique en CSV.
+
+### Amélioré
+- **Processeur** : les raccourcis, le minuteur, la boucle A-B et la page Statistiques ne refont plus de travail à chaque image quand rien n'a changé.
+
 ## 0.19.9 — 24 décembre 2026
 
 ### Amélioré

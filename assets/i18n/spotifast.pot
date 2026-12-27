@@ -4969,3 +4969,159 @@ msgstr ""
 #: src/ui/settings.rs
 msgid "When your music ends, the same list starts again from its first song."
 msgstr ""
+
+#: src/ui/keys.rs
+msgid "Go to 0% – 90% of the song"
+msgstr ""
+
+#: src/app.rs
+msgid "Eco mode is on"
+msgstr ""
+
+#: src/app.rs
+msgid "Eco mode is off"
+msgstr ""
+
+#: src/app.rs
+msgid "Export listening history"
+msgstr ""
+
+#: src/app.rs
+msgid "Your library is empty"
+msgstr ""
+
+#: src/app.rs
+msgid "Playing {name}"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "Export as CSV…"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "Every song played here, with its date, for a spreadsheet."
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "Days in a row, at best"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "Plays per active day"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "By time of day"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "By day of the week"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "Monday"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "Tuesday"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "Wednesday"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "Thursday"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "Friday"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "Saturday"
+msgstr ""
+
+#: src/ui/stats.rs
+msgid "Sunday"
+msgstr ""
+
+#: src/ui/player_bar.rs
+msgid "Show the song's length"
+msgstr ""
+
+#: src/ui/player_bar.rs
+msgid "Show the time left"
+msgstr ""
+
+#: src/ui/player_bar.rs
+msgid "Pauses after {count} songs"
+msgstr ""
+
+#: src/ui/player_bar.rs
+msgid "After {count} songs"
+msgstr ""
+
+#: src/ui/player_bar.rs
+msgid "10 more minutes"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Eco mode"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "No animations, no visualizer and fewer frames a second. The music itself does not change."
+msgstr ""
+
+#: src/ui/command_bar.rs
+msgid "Leave eco mode"
+msgstr ""
+
+#: src/ui/command_bar.rs
+msgid "Copy the playing song's link"
+msgstr ""
+
+#: src/ui/command_bar.rs
+msgid "Copy the playing song's title and artist"
+msgstr ""
+
+#: src/ui/command_bar.rs
+msgid "Surprise me: play something from my library"
+msgstr ""
+
+#: src/ui/command_bar.rs
+msgid "Turn off the equalizer"
+msgstr ""
+
+#: src/ui/command_bar.rs
+msgid "Turn on the equalizer"
+msgstr ""
+
+#: src/ui/command_bar.rs
+msgid "Back to stereo sound"
+msgstr ""
+
+#: src/ui/command_bar.rs
+msgid "Mono sound, the same in both ears"
+msgstr ""
+
+#: src/ui/command_bar.rs
+msgid "Use the dark theme"
+msgstr ""
+
+#: src/ui/command_bar.rs
+msgid "Use the light theme"
+msgstr ""
+
+#: src/ui/command_bar.rs
+msgid "Use the system's theme"
+msgstr ""
+
+#: src/ui/command_bar.rs
+msgid "Save the queue as a playlist"
+msgstr ""
+
+#: src/ui/command_bar.rs
+msgid "Go to {time}"
+msgstr ""

@@ -256,16 +256,22 @@ pub enum GlobalHotkeySlot {
     VolumeUp,
     VolumeDown,
     Mute,
+    LikeTrack,
+    SeekBack,
+    SeekForward,
 }
 
 impl GlobalHotkeySlot {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 9] = [
         Self::PlayPause,
         Self::Previous,
         Self::Next,
         Self::VolumeUp,
         Self::VolumeDown,
         Self::Mute,
+        Self::LikeTrack,
+        Self::SeekBack,
+        Self::SeekForward,
     ];
 
     pub fn id(self) -> i32 {
@@ -276,19 +282,14 @@ impl GlobalHotkeySlot {
             Self::VolumeUp => 4,
             Self::VolumeDown => 5,
             Self::Mute => 6,
+            Self::LikeTrack => 7,
+            Self::SeekBack => 8,
+            Self::SeekForward => 9,
         }
     }
 
     pub fn from_id(id: i32) -> Option<Self> {
-        match id {
-            1 => Some(Self::PlayPause),
-            2 => Some(Self::Previous),
-            3 => Some(Self::Next),
-            4 => Some(Self::VolumeUp),
-            5 => Some(Self::VolumeDown),
-            6 => Some(Self::Mute),
-            _ => None,
-        }
+        Self::ALL.into_iter().find(|slot| slot.id() == id)
     }
 }
 
@@ -303,6 +304,10 @@ pub struct GlobalHotkeysConfig {
     pub volume_up: Option<KeyBinding>,
     pub volume_down: Option<KeyBinding>,
     pub mute: Option<KeyBinding>,
+    /// These three start without keys, so an update takes none from a game.
+    pub like_track: Option<KeyBinding>,
+    pub seek_back: Option<KeyBinding>,
+    pub seek_forward: Option<KeyBinding>,
 }
 
 impl Default for GlobalHotkeysConfig {
@@ -315,6 +320,9 @@ impl Default for GlobalHotkeysConfig {
             volume_up: Some(KeyBinding::new(true, true, false, "ArrowUp")),
             volume_down: Some(KeyBinding::new(true, true, false, "ArrowDown")),
             mute: Some(KeyBinding::new(true, true, false, "M")),
+            like_track: None,
+            seek_back: None,
+            seek_forward: None,
         }
     }
 }
@@ -328,6 +336,9 @@ impl GlobalHotkeysConfig {
             GlobalHotkeySlot::VolumeUp => self.volume_up.as_ref(),
             GlobalHotkeySlot::VolumeDown => self.volume_down.as_ref(),
             GlobalHotkeySlot::Mute => self.mute.as_ref(),
+            GlobalHotkeySlot::LikeTrack => self.like_track.as_ref(),
+            GlobalHotkeySlot::SeekBack => self.seek_back.as_ref(),
+            GlobalHotkeySlot::SeekForward => self.seek_forward.as_ref(),
         }
     }
 
@@ -349,6 +360,9 @@ impl GlobalHotkeysConfig {
             GlobalHotkeySlot::VolumeUp => &mut self.volume_up,
             GlobalHotkeySlot::VolumeDown => &mut self.volume_down,
             GlobalHotkeySlot::Mute => &mut self.mute,
+            GlobalHotkeySlot::LikeTrack => &mut self.like_track,
+            GlobalHotkeySlot::SeekBack => &mut self.seek_back,
+            GlobalHotkeySlot::SeekForward => &mut self.seek_forward,
         };
         *target = binding.filter(|b| !b.is_empty());
     }
@@ -910,6 +924,32 @@ mod tests {
             // Unmodified F-keys work globally (e.g. in-game).
             assert!(KeyBinding::new(false, false, false, "F9").to_win32().is_some());
         }
+    }
+
+    #[test]
+    fn every_global_slot_has_its_own_id_and_place() {
+        let mut cfg = GlobalHotkeysConfig::default();
+        for (index, slot) in GlobalHotkeySlot::ALL.into_iter().enumerate() {
+            assert_eq!(GlobalHotkeySlot::from_id(slot.id()), Some(slot));
+            let binding = KeyBinding::new(true, true, true, &index.to_string());
+            cfg.assign(slot, Some(binding));
+        }
+        for (index, slot) in GlobalHotkeySlot::ALL.into_iter().enumerate() {
+            assert_eq!(cfg.get(slot).unwrap().key, index.to_string());
+        }
+        assert_eq!(GlobalHotkeySlot::from_id(0), None);
+    }
+
+    /// A settings file from before these slots keeps its keys and gains none.
+    #[test]
+    fn new_global_slots_start_without_keys() {
+        let older: GlobalHotkeysConfig =
+            serde_json::from_str(r#"{"enabled":true,"mute":null}"#).unwrap();
+        assert_eq!(older.mute, None);
+        assert_eq!(older.like_track, None);
+        assert_eq!(older.seek_back, None);
+        assert_eq!(older.seek_forward, None);
+        assert!(older.play_pause.is_some());
     }
 
     #[test]

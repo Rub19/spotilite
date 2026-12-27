@@ -72,6 +72,7 @@ Ensuite, plus rien à télécharger à la main : Spotilite repère les nouvelles
 | Titre précédent / suivant | `Ctrl+←` / `Ctrl+→`, ou `Ctrl+Alt+←` / `Ctrl+Alt+→` depuis n'importe où |
 | Volume | `Ctrl+↑` / `Ctrl+↓`, ou `Ctrl+Alt+↑` / `Ctrl+Alt+↓` depuis n'importe où |
 | Reculer / avancer de 10 s | `Maj+←` / `Maj+→` |
+| Aller de 0 % à 90 % du titre | `0` à `9` |
 | Barre de commandes : tout lancer par son nom | `Ctrl+K` |
 | Mini-lecteur | `Ctrl+M`, ou l'icône de la barre de lecture |
 | Paroles, grand lecteur | `L`, `F`, ou un clic sur la pochette en cours |

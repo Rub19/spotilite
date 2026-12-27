@@ -16,8 +16,32 @@ pub(super) const SIDEBAR_SHORTCUT: &str = platform_shortcut("Ctrl+B", "Cmd+B");
 pub(super) const QUIT_SHORTCUT: &str = platform_shortcut("Ctrl+Q", "Cmd+Q");
 pub(super) const WINAMP_SHORTCUT: &str = platform_shortcut("Ctrl+M", "Cmd+Shift+M");
 
+const DIGITS: [Key; 10] = [
+    Key::Num0,
+    Key::Num1,
+    Key::Num2,
+    Key::Num3,
+    Key::Num4,
+    Key::Num5,
+    Key::Num6,
+    Key::Num7,
+    Key::Num8,
+    Key::Num9,
+];
+
 pub fn handle(app: &mut App, ctx: &egui::Context) {
     if app.recording_hotkey.is_some() {
+        return;
+    }
+    // Most frames bring no key and no click: nothing below has work then.
+    if !ctx.input(|input| {
+        input.events.iter().any(|event| {
+            matches!(
+                event,
+                egui::Event::Key { .. } | egui::Event::PointerButton { .. }
+            )
+        })
+    }) {
         return;
     }
     if app.soloist_view() != crate::app::SoloistView::App {
@@ -47,6 +71,7 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
         None if !app.mini_player && app.is_connected() && app.user.is_some() => Some(Action::ShowDialog(Dialog::CommandBar)),
         _ => None,
     };
+    let length = app.now_playing().map(|now| now.duration_ms);
     let mut actions = Vec::new();
     ctx.input_mut(|input| {
         // With songs picked, Shift+Q is the song list's: it queues them.
@@ -204,6 +229,13 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
                 Action::ShowDialog(Dialog::Shortcuts),
             );
             key(Modifiers::NONE, Key::Slash, Action::FocusSearch);
+            // As in a video player: 3 goes to 30% of the song.
+            if let Some(length) = length {
+                for (tenth, digit) in DIGITS.into_iter().enumerate() {
+                    let target = u64::from(length) * tenth as u64 / 10;
+                    key(Modifiers::NONE, digit, Action::Seek(target as u32));
+                }
+            }
         }
     });
     // Resolve the "open current artist/album" and "like current song" placeholders.
@@ -342,6 +374,10 @@ pub fn shortcuts(locale: Locale) -> Vec<(Cow<'static, str>, Cow<'static, str>)> 
         (keys("F"), gettext(locale, "Full screen lyrics")),
         (keys("Esc"), gettext(locale, "Lyrics: leave full screen")),
         (
+            keys("0 – 9"),
+            gettext(locale, "Go to 0% – 90% of the song"),
+        ),
+        (
             keys("Shift+↑  /  Shift+↓"),
             gettext(locale, "Song list: extend or shrink the selection"),
         ),
@@ -471,6 +507,9 @@ pub fn global_slot_label(
         GlobalHotkeySlot::VolumeUp => gettext(locale, "Volume up"),
         GlobalHotkeySlot::VolumeDown => gettext(locale, "Volume down"),
         GlobalHotkeySlot::Mute => gettext(locale, "Mute or unmute"),
+        GlobalHotkeySlot::LikeTrack => gettext(locale, "Like or unlike the playing song"),
+        GlobalHotkeySlot::SeekBack => gettext(locale, "Seek backward 10s"),
+        GlobalHotkeySlot::SeekForward => gettext(locale, "Seek forward 10s"),
     }
 }
 

@@ -360,6 +360,11 @@ pub struct Settings {
     /// Draw neither the sidebar nor the player bar's optional buttons. Their
     /// own settings stay as they are, so leaving it gives them back.
     pub minimal_mode: bool,
+    /// Draw as if the system was saving energy: no animations, no visualizer
+    /// and fewer frames.
+    pub eco_mode: bool,
+    /// The player shows the time left instead of the song's length.
+    pub show_remaining: bool,
     /// How many frames a second the player bar's visualizer and the mini
     /// player's analyser draw; 0 is uncapped. MilkDrop has its own.
     pub visualizer_fps: u32,
@@ -529,6 +534,8 @@ impl Default for Settings {
             player_bar_vis: PlayerBarVis::Off,
             player_bar_buttons: PlayerBarButtons::default(),
             minimal_mode: false,
+            eco_mode: false,
+            show_remaining: false,
             visualizer_fps: 60,
             volume: (u16::MAX as u32 * 70 / 100) as u16,
             sidebar_visible: true,

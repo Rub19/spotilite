@@ -9,9 +9,10 @@ use egui::{Key, Modifiers, Sense, pos2, vec2};
 
 use crate::api::models::pick_image;
 use crate::app::App;
-use crate::i18n::gettext;
+use crate::i18n::{gettext, pgettext};
 use crate::lyrics::plain;
 use crate::model::{Action, Dialog, OwnList, Page};
+use crate::settings::ThemeChoice;
 use crate::theme::{self, Icon};
 
 use super::widgets;
@@ -74,6 +75,7 @@ fn commands(app: &App) -> Vec<(Entry, &'static str)> {
         rows.push((Entry::command(icon, gettext(app.locale, name), run), name));
     };
     if let Some(now) = app.now_playing() {
+        let now_uri = now.uri.clone();
         add(Icon::Play, "Play or pause", Action::TogglePlay);
         add(Icon::SkipForward, "Next", Action::Next);
         add(Icon::SkipBack, "Previous", Action::Previous);
@@ -96,6 +98,41 @@ fn commands(app: &App) -> Vec<(Entry, &'static str)> {
         );
         if app.sleep.is_some() {
             add(Icon::Moon, "Turn off timer", Action::SetSleepTimer(None));
+        }
+        if crate::util::open_spotify_url(&now_uri).is_some() {
+            add(Icon::Copy, "Copy the playing song's link", Action::CopyLink(now_uri));
+        }
+        add(
+            Icon::Copy,
+            "Copy the playing song's title and artist",
+            Action::CopyText(format!("{} \u{2013} {}", now.title, now.subtitle)),
+        );
+        if let Some(crate::api::models::PlayableItem::Track(track)) = app.now_playing_item() {
+            add(
+                Icon::Radio,
+                "Go to song radio",
+                Action::OpenSongRadio {
+                    uri: track.uri.clone(),
+                    track: Box::new(track),
+                },
+            );
+        }
+        if let Some(id) = now.artists.first().and_then(|artist| artist.id.clone()) {
+            add(
+                Icon::User,
+                "Go to the playing artist",
+                Action::Open(Page::Artist(id)),
+            );
+        }
+        if let Some(id) = now.album_id {
+            add(
+                Icon::Disc,
+                "Go to the playing album",
+                Action::Open(Page::Album(id)),
+            );
+        }
+        if app.ab_loop.is_some() {
+            add(Icon::Repeat, "Clear A-B loop", Action::ClearAbLoop);
         }
         if super::lyrics_card::offered(app) {
             add(
@@ -156,11 +193,195 @@ fn commands(app: &App) -> Vec<(Entry, &'static str)> {
         Action::ToggleMinimalMode,
     );
     add(
+        Icon::Sparkles,
+        "Surprise me: play something from my library",
+        Action::PlaySomething,
+    );
+    add(
+        Icon::Zap,
+        if app.settings.eco_mode {
+            "Leave eco mode"
+        } else {
+            "Eco mode"
+        },
+        Action::ToggleEcoMode,
+    );
+    if app.audio_processing_available() {
+        add(
+            Icon::AudioLines,
+            if app.settings.eq_on {
+                "Turn off the equalizer"
+            } else {
+                "Turn on the equalizer"
+            },
+            Action::ToggleEq,
+        );
+        add(
+            Icon::Headphones,
+            if app.settings.mono {
+                "Back to stereo sound"
+            } else {
+                "Mono sound, the same in both ears"
+            },
+            Action::ToggleMono,
+        );
+    }
+    for (icon, name, theme) in [
+        (Icon::Moon, "Use the dark theme", ThemeChoice::Dark),
+        (Icon::Sun, "Use the light theme", ThemeChoice::Light),
+        (Icon::Monitor, "Use the system's theme", ThemeChoice::System),
+    ] {
+        if app.settings.theme != theme || app.settings.custom_theme.is_some() {
+            add(icon, name, Action::SetTheme(theme));
+        }
+    }
+    if app.queue.get().is_some_and(|queue| !queue.queue.is_empty()) {
+        add(
+            Icon::ListPlus,
+            "Save the queue as a playlist",
+            Action::SaveQueueAsPlaylist,
+        );
+    }
+    add(
         Icon::Info,
         "Keyboard shortcuts",
         Action::ShowDialog(Dialog::Shortcuts),
     );
     rows
+}
+
+/// "1:30" or "1:02:03" as a place in a song, in milliseconds.
+fn moment(word: &str) -> Option<u32> {
+    let parts: Vec<u32> = word
+        .split(':')
+        .map(|part| part.parse().ok())
+        .collect::<Option<_>>()?;
+    let seconds = match parts[..] {
+        [minutes, seconds] if seconds < 60 => minutes.checked_mul(60)?.checked_add(seconds)?,
+        [hours, minutes, seconds] if minutes < 60 && seconds < 60 => hours
+            .checked_mul(3600)?
+            .checked_add(minutes * 60 + seconds)?,
+        _ => return None,
+    };
+    seconds.checked_mul(1000)
+}
+
+/// "23:30", "23h30" or "23h" as a time on the clock.
+fn clock(word: &str) -> Option<jiff::civil::Time> {
+    let (hour, minute) = word.split_once([':', 'h'])?;
+    let minute = if minute.is_empty() { "0" } else { minute };
+    jiff::civil::Time::new(hour.parse().ok()?, minute.parse().ok()?, 0, 0).ok()
+}
+
+/// The minutes from `now` until the clock next shows `then`.
+fn minutes_until(now: jiff::civil::Time, then: jiff::civil::Time) -> u32 {
+    let minutes = |time: jiff::civil::Time| i32::from(time.hour()) * 60 + i32::from(time.minute());
+    match (minutes(then) - minutes(now)).rem_euclid(24 * 60) {
+        0 => 24 * 60,
+        wait => wait as u32,
+    }
+}
+
+/// Whether each of `typed` begins a word of `name`.
+fn begins(typed: &[&str], name: &str) -> bool {
+    let name = plain(name);
+    !typed.is_empty()
+        && typed
+            .iter()
+            .all(|typed| name.split_whitespace().any(|word| word.starts_with(typed)))
+}
+
+/// "1:30", "minuteur 23:30", "minuteur 3 titres" or "vitesse 1,25": a place
+/// in the song, or a command's words with a value that is not a plain number
+/// of minutes or percents.
+fn with_value(app: &App, words: &[&str]) -> Option<Entry> {
+    let locale = app.locale;
+    if let [word] = words {
+        let at = moment(word)?;
+        let now = app.now_playing().filter(|now| at < now.duration_ms)?;
+        return Some(Entry::command(
+            Icon::Clock,
+            // Translators: {time} is a place in the playing song, such as 1:30.
+            gettext(locale, "Go to {time}")
+                .replace("{time}", &crate::util::format_duration_ms(at.min(now.duration_ms))),
+            Action::Seek(at),
+        ));
+    }
+    let (values, names): (Vec<&str>, Vec<&str>) = words
+        .iter()
+        .copied()
+        .partition(|word| word.starts_with(|c: char| c.is_ascii_digit()));
+    let [value] = values[..] else {
+        return None;
+    };
+    let timer = gettext(locale, "Sleep timer");
+    let timer_words = format!("{timer} sleep timer");
+    if let Some(then) = clock(value)
+        && begins(&names, &timer_words)
+    {
+        return Some(Entry::command(
+            Icon::Moon,
+            format!("{timer} : {}", then.strftime("%H:%M")),
+            Action::SetSleepTimer(Some(minutes_until(jiff::Zoned::now().time(), then))),
+        ));
+    }
+    let songs = gettext(locale, "Songs");
+    if let Ok(count @ 1..=50) = value.parse::<u32>()
+        && begins(&names, &format!("{timer_words} {songs} songs"))
+        && !begins(&names, &timer_words)
+        && app.now_playing().is_some()
+    {
+        let after = gettext(locale, "After {count} songs").replace("{count}", &count.to_string());
+        return Some(Entry::command(
+            Icon::Moon,
+            format!("{timer} : {after}"),
+            Action::SetSleepAfterSongs(count),
+        ));
+    }
+    let speed = gettext(locale, "Playback speed");
+    if let Ok(times) = value.trim_end_matches(['x', '×']).replace(',', ".").parse::<f32>()
+        && (0.5..=2.0).contains(&times)
+        && begins(&names, &format!("{speed} speed"))
+        && super::player_bar::speed_works(app, app.now_playing().as_ref())
+    {
+        return Some(Entry::command(
+            Icon::Zap,
+            format!("{speed} : {}", super::player_bar::format_speed(times)),
+            Action::SetPlaybackSpeed(times),
+        ));
+    }
+    None
+}
+
+/// The equalizer's presets for "égaliseur" or "eq", then those the next
+/// words begin.
+fn eq_presets(app: &App, words: &[&str]) -> Vec<Entry> {
+    let locale = app.locale;
+    let equalizer = gettext(locale, "Equalizer");
+    let Some((first, rest)) = words.split_first() else {
+        return Vec::new();
+    };
+    if first.len() < 2
+        || !app.audio_processing_available()
+        || !begins(&[first], &format!("{equalizer} equalizer"))
+    {
+        return Vec::new();
+    }
+    let own = app.settings.eq_user_presets.iter().map(|preset| {
+        let run = Action::ApplyUserEqPreset(preset.name.clone());
+        (preset.name.clone(), String::new(), run)
+    });
+    let built_in = crate::eq::PRESETS.iter().enumerate().map(|(index, preset)| {
+        let name = pgettext(locale, "equalizer", preset.name).into_owned();
+        (name, preset.name.to_string(), Action::ApplyEqPreset(index))
+    });
+    own.chain(built_in)
+        .filter(|(name, english, _)| rest.is_empty() || begins(rest, &format!("{name} {english}")))
+        .map(|(name, _, run)| {
+            Entry::command(Icon::AudioLines, format!("{equalizer} : {name}"), run)
+        })
+        .take(MOST_ROWS)
+        .collect()
 }
 
 /// "minuteur 30" or "volume 40": a command's words with a number.
@@ -171,13 +392,7 @@ fn with_number(app: &App, words: &[&str]) -> Option<Entry> {
         .copied()
         .filter(|word| word.parse::<u32>().is_err())
         .collect();
-    let means = |name: &str| {
-        let name = plain(name);
-        !names.is_empty()
-            && names
-                .iter()
-                .all(|typed| name.split_whitespace().any(|word| word.starts_with(typed)))
-    };
+    let means = |name: &str| begins(&names, name);
     let timer = gettext(app.locale, "Sleep timer");
     if (1..=720).contains(&number) && means(&format!("{timer} sleep timer minutes")) {
         let minutes = gettext(app.locale, "{minutes} minutes")
@@ -252,10 +467,7 @@ fn entries(
     let mut rows: Vec<Entry> = commands(app)
         .into_iter()
         .filter(|(entry, english)| {
-            let name = plain(&format!("{} {english}", entry.title));
-            words
-                .iter()
-                .all(|typed| name.split_whitespace().any(|word| word.starts_with(typed)))
+            begins(&words, &format!("{} {english}", entry.title))
         })
         .map(|(entry, _)| entry)
         .collect();
@@ -327,7 +539,10 @@ fn entries(
         });
     }
     rows.sort_by_key(|entry| rank(&entry.title, &query));
-    if let Some(entry) = with_number(app, &words) {
+    // Turning the equalizer on or off stays above its presets.
+    let place = usize::from(words.len() == 1 && !rows.is_empty());
+    rows.splice(place..place, eq_presets(app, &words));
+    if let Some(entry) = with_value(app, &words).or_else(|| with_number(app, &words)) {
         rows.insert(0, entry);
     }
     rows.truncate(MOST_ROWS);
@@ -539,5 +754,24 @@ mod tests {
         names.sort_by_key(|name| rank(name, "drive"));
         assert_eq!(names, ["Drive", "Drive home", "Night drive", "Overdrive"]);
         assert_eq!(rank("Été", &plain("ete")), 0);
+    }
+
+    #[test]
+    fn places_in_a_song_and_times_on_the_clock_are_read() {
+        assert_eq!(moment("1:30"), Some(90_000));
+        assert_eq!(moment("1:02:03"), Some(3_723_000));
+        for wrong in ["90", "1:60", "1:", ":30", "a:10", "1:2:3:4", "99999999:00"] {
+            assert_eq!(moment(wrong), None, "{wrong}");
+        }
+        let at = |hour, minute| jiff::civil::time(hour, minute, 0, 0);
+        assert_eq!(clock("23:30"), Some(at(23, 30)));
+        assert_eq!(clock("23h30"), Some(at(23, 30)));
+        assert_eq!(clock("7h"), Some(at(7, 0)));
+        for wrong in ["24:00", "12:60", "30", "h30"] {
+            assert_eq!(clock(wrong), None, "{wrong}");
+        }
+        assert_eq!(minutes_until(at(22, 0), at(23, 30)), 90);
+        assert_eq!(minutes_until(at(23, 30), at(0, 15)), 45, "past midnight");
+        assert_eq!(minutes_until(at(12, 0), at(12, 0)), 1440);
     }
 }

@@ -1274,6 +1274,18 @@ pub enum Action {
     /// Pauses after this many minutes, at the end of the song playing
     /// (`Some(0)`), or never (`None`).
     SetSleepTimer(Option<u32>),
+    /// Pause once this many songs are over, the playing one included.
+    SetSleepAfterSongs(u32),
+    /// Give the running timer this many more minutes.
+    ExtendSleepTimer(u32),
+    /// Show the time left in place of the song's length, or the reverse.
+    ToggleRemainingTime,
+    /// Draw as little as possible, whatever the system's energy saver says.
+    ToggleEcoMode,
+    /// Play a playlist or album of the library, picked at random.
+    PlaySomething,
+    /// Save the listening log as a CSV file.
+    ExportPlays,
     ToggleShuffle,
     CycleRepeat,
     SetShuffle(bool),

@@ -1441,6 +1441,7 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
     let player_bar_vis = gettext(locale, "Player bar visualizer");
     let player_bar_buttons = gettext(locale, "Player bar buttons");
     let minimal_mode = gettext(locale, "Minimal mode");
+    let eco_mode = gettext(locale, "Eco mode");
     // Follow system's own light and dark palettes. Omarchy's palette already
     // follows the desktop, so they are offered only without it.
     let show_pair = app.settings.custom_theme.is_none()
@@ -1564,6 +1565,13 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
             gettext(
                 locale,
                 "Choose the buttons beside the volume. The ones you hide stay available with Ctrl+K.",
+            ),
+        ),
+        RowText::new(
+            eco_mode.clone(),
+            gettext(
+                locale,
+                "No animations, no visualizer and fewer frames a second. The music itself does not change.",
             ),
         ),
     ];
@@ -1751,6 +1759,11 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
                     }
                 },
             );
+            filtered_row(ui, &palette, &needle, &appearance, &appearance_rows[14], |ui| {
+                if widgets::switch(ui, &palette, &eco_mode, &mut app.settings.eco_mode).changed() {
+                    changed = true;
+                }
+            });
             {
                 // In the bar's own order.
                 let mut buttons = app.settings.player_bar_buttons;

@@ -16,6 +16,8 @@ pub const ANIMATION_TIME: f32 = 0.12;
 #[derive(Default)]
 pub struct Motion {
     reduced: bool,
+    /// Eco mode asks for less motion whatever the system says.
+    eco: bool,
     checked: Option<Instant>,
     /// What the Linux desktop portal said at the last check.
     desktop: Option<bool>,
@@ -24,7 +26,14 @@ pub struct Motion {
 impl Motion {
     /// Whether less motion is asked for, as of the last check.
     pub fn reduced(&self) -> bool {
-        self.reduced
+        self.reduced || self.eco
+    }
+
+    /// Follows eco mode, and answers whether what is shown changed.
+    pub fn set_eco(&mut self, eco: bool) -> bool {
+        let before = self.reduced();
+        self.eco = eco;
+        self.reduced() != before
     }
 
     /// Asks the system again when the last answer is a second old, and
@@ -174,6 +183,18 @@ mod tests {
         assert!(motion.set(true));
         assert!(!motion.set(true));
         assert!(motion.set(false));
+    }
+
+    #[test]
+    fn eco_mode_reduces_motion_over_the_systems_answer() {
+        let mut motion = Motion::default();
+        assert!(motion.set_eco(true));
+        assert!(motion.reduced());
+        assert!(!motion.set_eco(true), "nothing new");
+        motion.set(true);
+        assert!(!motion.set_eco(false), "the system still asks for it");
+        motion.set(false);
+        assert!(!motion.reduced());
     }
 
     #[cfg(not(any(windows, target_os = "macos")))]

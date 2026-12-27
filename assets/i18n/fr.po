@@ -5374,3 +5374,159 @@ msgstr "Afficher la biographie"
 #: src/ui/settings.rs
 msgid "When your music ends, the same list starts again from its first song."
 msgstr "Quand votre musique se termine, la même liste repart du premier titre."
+
+#: src/ui/keys.rs
+msgid "Go to 0% – 90% of the song"
+msgstr "Aller de 0 % à 90 % du titre"
+
+#: src/app.rs
+msgid "Eco mode is on"
+msgstr "Mode éco activé"
+
+#: src/app.rs
+msgid "Eco mode is off"
+msgstr "Mode éco désactivé"
+
+#: src/app.rs
+msgid "Export listening history"
+msgstr "Exporter l’historique d’écoute"
+
+#: src/app.rs
+msgid "Your library is empty"
+msgstr "Votre bibliothèque est vide"
+
+#: src/app.rs
+msgid "Playing {name}"
+msgstr "Lecture de {name}"
+
+#: src/ui/stats.rs
+msgid "Export as CSV…"
+msgstr "Exporter en CSV…"
+
+#: src/ui/stats.rs
+msgid "Every song played here, with its date, for a spreadsheet."
+msgstr "Tous les titres écoutés ici, avec leur date, pour un tableur."
+
+#: src/ui/stats.rs
+msgid "Days in a row, at best"
+msgstr "Jours d’affilée (record)"
+
+#: src/ui/stats.rs
+msgid "Plays per active day"
+msgstr "Écoutes par jour actif"
+
+#: src/ui/stats.rs
+msgid "By time of day"
+msgstr "Selon l’heure"
+
+#: src/ui/stats.rs
+msgid "By day of the week"
+msgstr "Selon le jour de la semaine"
+
+#: src/ui/stats.rs
+msgid "Monday"
+msgstr "Lundi"
+
+#: src/ui/stats.rs
+msgid "Tuesday"
+msgstr "Mardi"
+
+#: src/ui/stats.rs
+msgid "Wednesday"
+msgstr "Mercredi"
+
+#: src/ui/stats.rs
+msgid "Thursday"
+msgstr "Jeudi"
+
+#: src/ui/stats.rs
+msgid "Friday"
+msgstr "Vendredi"
+
+#: src/ui/stats.rs
+msgid "Saturday"
+msgstr "Samedi"
+
+#: src/ui/stats.rs
+msgid "Sunday"
+msgstr "Dimanche"
+
+#: src/ui/player_bar.rs
+msgid "Show the song's length"
+msgstr "Afficher la durée du titre"
+
+#: src/ui/player_bar.rs
+msgid "Show the time left"
+msgstr "Afficher le temps restant"
+
+#: src/ui/player_bar.rs
+msgid "Pauses after {count} songs"
+msgstr "Pause après {count} titres"
+
+#: src/ui/player_bar.rs
+msgid "After {count} songs"
+msgstr "Après {count} titres"
+
+#: src/ui/player_bar.rs
+msgid "10 more minutes"
+msgstr "10 minutes de plus"
+
+#: src/ui/settings.rs
+msgid "Eco mode"
+msgstr "Mode éco"
+
+#: src/ui/settings.rs
+msgid "No animations, no visualizer and fewer frames a second. The music itself does not change."
+msgstr "Pas d’animations, pas de visualiseur et moins d’images par seconde. La musique, elle, ne change pas."
+
+#: src/ui/command_bar.rs
+msgid "Leave eco mode"
+msgstr "Quitter le mode éco"
+
+#: src/ui/command_bar.rs
+msgid "Copy the playing song's link"
+msgstr "Copier le lien du titre en cours"
+
+#: src/ui/command_bar.rs
+msgid "Copy the playing song's title and artist"
+msgstr "Copier le titre et l’artiste en cours"
+
+#: src/ui/command_bar.rs
+msgid "Surprise me: play something from my library"
+msgstr "Surprise : lancer une playlist ou un album au hasard"
+
+#: src/ui/command_bar.rs
+msgid "Turn off the equalizer"
+msgstr "Désactiver l’égaliseur"
+
+#: src/ui/command_bar.rs
+msgid "Turn on the equalizer"
+msgstr "Activer l’égaliseur"
+
+#: src/ui/command_bar.rs
+msgid "Back to stereo sound"
+msgstr "Revenir au son stéréo"
+
+#: src/ui/command_bar.rs
+msgid "Mono sound, the same in both ears"
+msgstr "Son mono, le même dans les deux oreilles"
+
+#: src/ui/command_bar.rs
+msgid "Use the dark theme"
+msgstr "Passer au thème sombre"
+
+#: src/ui/command_bar.rs
+msgid "Use the light theme"
+msgstr "Passer au thème clair"
+
+#: src/ui/command_bar.rs
+msgid "Use the system's theme"
+msgstr "Suivre le thème du système"
+
+#: src/ui/command_bar.rs
+msgid "Save the queue as a playlist"
+msgstr "Enregistrer la file d’attente comme playlist"
+
+#: src/ui/command_bar.rs
+msgid "Go to {time}"
+msgstr "Aller à {time}"
