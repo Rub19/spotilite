@@ -2,7 +2,7 @@
 
 Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 
-## 0.20.3 — à venir
+## 0.20.3 — 28 décembre 2026
 
 ### Amélioré
 - **Page de recherche** : elle n'est plus vide. Sous tes recherches récentes, tu retrouves tes dernières playlists et tes derniers albums, les titres que tu as écoutés et tes artistes préférés.
