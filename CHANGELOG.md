@@ -2,7 +2,7 @@
 
 Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 
-## 0.20.2 — à venir
+## 0.20.2 — 28 décembre 2026
 
 ### Corrigé
 - **Musique qui s'arrête entre deux titres** : avec Soloist, la musique pouvait rester en pause au début du titre suivant. Elle repart maintenant toute seule si « Lecture automatique » est activée.
