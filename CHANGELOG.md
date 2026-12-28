@@ -2,7 +2,7 @@
 
 Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 
-## 0.20.4 — à venir
+## 0.20.4 — 28 décembre 2026
 
 ### Corrigé
 - **Musique qui s'arrête juste après être repartie** : si Soloist remet le titre à 0:00 en pause quelques secondes après la relance, l'app le relance une deuxième fois.
