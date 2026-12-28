@@ -788,6 +788,9 @@ pub struct App {
     /// When Soloist was seen stopping at the end of its list, until
     /// `continue_ended_list` starts it again.
     list_ended_at: Option<Instant>,
+    /// When `continue_ended_list` last started a list again, until it had to
+    /// do so twice in a row.
+    list_restarted_at: Option<Instant>,
     /// When the memory in use was last written to the log.
     memory_logged_at: Instant,
     /// The statistics log as last read, with its length then.
@@ -1604,6 +1607,7 @@ impl App {
             lyrics_following: true,
             sleep: None,
             list_ended_at: None,
+            list_restarted_at: None,
             logged_plays: None,
             memory_logged_at: Instant::now(),
             next_song_at: None,
@@ -5132,6 +5136,11 @@ impl App {
             && !self.now_playing().is_some_and(|now| now.is_episode)
         {
             log::info!("the list ended; starting it again");
+            // Once more if Soloist drops it, but not for ever.
+            let again = self
+                .list_restarted_at
+                .is_some_and(|at| now.duration_since(at) < RESTART_SETTLES);
+            self.list_restarted_at = (!again).then_some(now);
             self.remote(RemoteAction::Play, self.soloist_device_id.clone());
             self.optimistic_playing = Some((true, now));
         }
@@ -9089,7 +9098,11 @@ impl App {
                                 })
                             })
                         {
-                            let ended = list_ended(before, after, self.next_song_at, received_at);
+                            let ended = list_ended(before, after, self.next_song_at, received_at)
+                                || self.list_restarted_at.is_some_and(|at| {
+                                    received_at.duration_since(at) < RESTART_SETTLES
+                                        && sent_back(before, after)
+                                });
                             if under_way(&before.state) && !under_way(after) {
                                 log::info!(
                                     "Soloist paused without being asked here: at {:?} of {:?} ms {} ms ago, now at {:?} ms; song changed: {}; end of the list: {ended}",
@@ -17087,6 +17100,16 @@ const LIST_ENDED_WAIT: Duration = Duration::from_millis(1_200);
 /// pauses on it because its list is over.
 const NEXT_SONG_WAIT: Duration = Duration::from_secs(3);
 
+/// How long after a list started again Soloist may still send its song back to
+/// the start and pause there, as it did seven seconds into one.
+const RESTART_SETTLES: Duration = Duration::from_secs(20);
+
+/// Whether a song under way is back at its start, paused. A pause by hand
+/// keeps its position.
+fn sent_back(before: &RemoteSnapshot, after: &PlaybackState) -> bool {
+    under_way(&before.state) && !under_way(after) && after.progress_ms.unwrap_or(0) < 1_000
+}
+
 /// Whether a song plays or loads. Soloist says it is buffering, not playing,
 /// for the last second of a song while it gets the next one.
 fn under_way(state: &PlaybackState) -> bool {
@@ -17106,9 +17129,7 @@ fn list_ended(
     next_song_at: Option<Instant>,
     now: Instant,
 ) -> bool {
-    under_way(&before.state)
-        && !under_way(after)
-        && after.progress_ms.unwrap_or(0) < 1_000
+    sent_back(before, after)
         && (song_over(before, now)
             || next_song_at.is_some_and(|at| now.duration_since(at) < NEXT_SONG_WAIT))
 }
@@ -26292,6 +26313,52 @@ mod tests {
                 "case {index}"
             );
             assert!(app.list_ended_at.is_none());
+            app.backend.shutdown();
+        }
+    }
+
+    /// Soloist started a list again, then went back to its start and paused
+    /// seconds later. It is started once more, and only once; a pause by
+    /// hand, which keeps its position, stays paused.
+    #[test]
+    fn a_restarted_list_that_soloist_drops_starts_once_more() {
+        for (back_to, restarts) in [(0, 1), (5_400, 0)] {
+            let (_ctx, mut app) = listening_on_soloist(&format!("soloist-drops-{back_to}"));
+            app.settings.autoplay = true;
+            app.list_restarted_at = Some(Instant::now());
+            let device = Some(Device {
+                id: app.soloist_device_id.clone(),
+                is_active: true,
+                ..Default::default()
+            });
+            let state = |progress, playing| PlaybackState {
+                device: device.clone(),
+                item: Some(PlayableItem::Track(Track {
+                    uri: "spotify:track:alone".into(),
+                    duration_ms: 220_000,
+                    ..Default::default()
+                })),
+                progress_ms: Some(progress),
+                is_playing: playing,
+                ..Default::default()
+            };
+            app.backend.take_remote_play_requests();
+            let mut sent = 0;
+            for _ in 0..3 {
+                app.optimistic_playing = None;
+                app.remote = Some(RemoteSnapshot {
+                    state: state(5_400, true),
+                    received_at: Instant::now(),
+                });
+                let seq = app.remote_poll_seq;
+                app.handle_api(ApiResponse::PlaybackState {
+                    seq,
+                    result: Ok(Some(state(back_to, false))),
+                });
+                app.continue_ended_list(Instant::now() + LIST_ENDED_WAIT);
+                sent += app.backend.take_remote_play_requests().len();
+            }
+            assert_eq!(sent, restarts, "back to {back_to}");
             app.backend.shutdown();
         }
     }
