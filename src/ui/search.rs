@@ -133,19 +133,15 @@ fn recent(app: &mut App, ui: &mut egui::Ui) {
         );
         return;
     }
-    if app.settings.search_history.is_empty() {
-        widgets::empty_state(
-            ui,
-            &palette,
-            Icon::Search,
-            &gettext(app.locale, "Search Spotify"),
-            &gettext(
-                app.locale,
-                "Find songs, artists, albums, playlists, and podcasts.",
-            ),
-        );
-        return;
+    if !app.settings.search_history.is_empty() {
+        recent_searches(app, ui);
+        ui.add_space(24.0);
     }
+    super::home::back_to(app, ui);
+}
+
+fn recent_searches(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
     theme::section_title(ui, &palette, &gettext(app.locale, "Recent searches"));
     ui.add_space(6.0);
     let history = app.settings.search_history.clone();

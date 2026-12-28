@@ -810,10 +810,16 @@ impl Settings {
 
     pub fn remember_search(&mut self, query: &str) {
         let query = query.trim();
-        if query.is_empty() {
+        // A lone letter or sign is a slip of the keyboard, but one Chinese
+        // character may be a word. Older slips go too.
+        let meant = |query: &str| {
+            query.len() > 1 && query.chars().any(char::is_alphanumeric)
+        };
+        self.search_history
+            .retain(|entry| entry != query && meant(entry));
+        if !meant(query) {
             return;
         }
-        self.search_history.retain(|entry| entry != query);
         self.search_history.insert(0, query.to_string());
         self.search_history.truncate(12);
     }
@@ -1098,6 +1104,19 @@ impl ManualProxy {
 #[cfg(test)]
 mod tests {
     use super::Settings;
+
+    #[test]
+    fn slips_of_the_keyboard_are_not_recent_searches() {
+        let mut settings = Settings {
+            search_history: vec!["n".into(), "last".into(), ":".into()],
+            ..Settings::default()
+        };
+        settings.remember_search("x");
+        assert_eq!(settings.search_history, ["last"]);
+        settings.remember_search("爱");
+        settings.remember_search("U2");
+        assert_eq!(settings.search_history, ["U2", "爱", "last"]);
+    }
 
     #[test]
     fn new_profiles_follow_the_system_and_saved_choices_are_preserved() {

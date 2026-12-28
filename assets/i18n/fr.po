@@ -3827,6 +3827,10 @@ msgstr ""
 "Trouvez des titres, des artistes, des albums, des playlists et des podcasts."
 
 #: src/ui/search.rs:121
+msgid "Jump back in"
+msgstr "Reprendre l’écoute"
+
+#: src/ui/search.rs
 msgid "Recent searches"
 msgstr "Recherches récentes"
 

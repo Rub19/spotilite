@@ -60,6 +60,22 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
+/// What was played before, for the Search page while nothing is searched.
+pub(super) fn back_to(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    theme::section_title(ui, &palette, &gettext(app.locale, "Jump back in"));
+    ui.add_space(6.0);
+    quick_access(app, ui);
+    ui.add_space(16.0);
+    // Offline, only what is already here: nothing else would arrive.
+    if app.network_reachable || app.home.recently_played.get().is_some() {
+        recently_played(app, ui);
+    }
+    if app.network_reachable || app.home.top_artists.get().is_some() {
+        top_artists(app, ui);
+    }
+}
+
 struct Tile {
     image: Option<String>,
     name: String,

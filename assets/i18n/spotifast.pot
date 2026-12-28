@@ -3595,6 +3595,10 @@ msgid "Find songs, artists, albums, playlists, and podcasts."
 msgstr ""
 
 #: src/ui/search.rs:121
+msgid "Jump back in"
+msgstr ""
+
+#: src/ui/search.rs
 msgid "Recent searches"
 msgstr ""
 
