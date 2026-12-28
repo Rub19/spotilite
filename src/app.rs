@@ -5088,7 +5088,9 @@ impl App {
         };
         if due {
             // The next song may still be loading: pause it once it plays.
-            if self.list_ended_at.is_some() && !playing.as_ref().is_some_and(|song| song.playing) {
+            let loading = self.list_ended_at.is_some()
+                || self.remote.as_ref().is_some_and(|remote| remote.state.buffering);
+            if loading && !playing.as_ref().is_some_and(|song| song.playing) {
                 return;
             }
             self.sleep = None;
@@ -9083,10 +9085,7 @@ impl App {
                             })
                         {
                             let ended = list_ended(before, after, self.next_song_at, received_at);
-                            if (before.state.is_playing || before.state.buffering)
-                                && !after.is_playing
-                                && !after.buffering
-                            {
+                            if under_way(&before.state) && !under_way(after) {
                                 log::info!(
                                     "Soloist paused without being asked here: at {:?} of {:?} ms {} ms ago, now at {:?} ms; song changed: {}; end of the list: {ended}",
                                     before.state.progress_ms,
@@ -17083,6 +17082,12 @@ const LIST_ENDED_WAIT: Duration = Duration::from_millis(1_200);
 /// pauses on it because its list is over.
 const NEXT_SONG_WAIT: Duration = Duration::from_secs(3);
 
+/// Whether a song plays or loads. Soloist says it is buffering, not playing,
+/// for the last second of a song while it gets the next one.
+fn under_way(state: &PlaybackState) -> bool {
+    state.is_playing || state.buffering
+}
+
 fn same_song(one: &PlaybackState, other: &PlaybackState) -> bool {
     one.item.as_ref().map(PlayableItem::uri) == other.item.as_ref().map(PlayableItem::uri)
 }
@@ -17096,8 +17101,8 @@ fn list_ended(
     next_song_at: Option<Instant>,
     now: Instant,
 ) -> bool {
-    before.state.is_playing
-        && !after.is_playing
+    under_way(&before.state)
+        && !under_way(after)
         && after.progress_ms.unwrap_or(0) < 1_000
         && (song_over(before, now)
             || next_song_at.is_some_and(|at| now.duration_since(at) < NEXT_SONG_WAIT))
@@ -17105,7 +17110,7 @@ fn list_ended(
 
 /// Whether a song that was ending gave way to the start of another.
 fn next_song_began(before: &RemoteSnapshot, after: &PlaybackState, now: Instant) -> bool {
-    after.is_playing
+    under_way(after)
         && Duration::from_millis(after.progress_ms.unwrap_or(0).into()) < NEXT_SONG_WAIT
         && !same_song(&before.state, after)
         && song_over(before, now)
@@ -17120,7 +17125,7 @@ fn song_over(before: &RemoteSnapshot, now: Instant) -> bool {
     let heard = u64::from(before.state.progress_ms.unwrap_or(0)) + since.as_millis() as u64;
     // After a longer silence, anything may have paused it.
     since < REMOTE_FRESH
-        && before.state.is_playing
+        && under_way(&before.state)
         && item.duration_ms() > 0
         && heard + 3_000 >= u64::from(item.duration_ms())
 }
@@ -26190,7 +26195,8 @@ mod tests {
 
     /// Soloist pauses on the first song when its list is over, and Autoplay
     /// starts it again. A pause by hand, or Autoplay off, stays paused. A
-    /// poll may see that first song playing just before the pause.
+    /// poll may see that first song playing just before the pause, and either
+    /// song may be buffering rather than playing.
     #[test]
     fn a_list_that_ends_on_soloist_starts_again() {
         let (own, phone) = (true, false);
@@ -26198,7 +26204,7 @@ mod tests {
         // (progress before, seconds since the first song was seen playing,
         // progress after, autoplay, paused by hand, on this Soloist, sleep
         // timer, resumes)
-        for (index, (before, seen, after, autoplay, by_hand, here, sleep, resumes)) in [
+        for (index, ((before, seen, after, autoplay, by_hand, here, sleep, resumes), buffering)) in [
             (219_000, None, 0, true, false, own, None, true),
             (219_000, None, 0, false, false, own, None, false),
             (219_000, None, 219_500, true, false, own, None, false),
@@ -26219,6 +26225,7 @@ mod tests {
             (219_000, Some(0), 0, true, false, own, after_song("spotify:track:end"), false),
         ]
         .into_iter()
+        .flat_map(|case| [(case.clone(), false), (case, true)])
         .enumerate()
         {
             let (_ctx, mut app) = listening_on_soloist(&format!("soloist-list-ends-{index}"));
@@ -26241,7 +26248,8 @@ mod tests {
                     ..Default::default()
                 })),
                 progress_ms: Some(progress),
-                is_playing: playing,
+                is_playing: playing && !buffering,
+                buffering: playing && buffering,
                 ..Default::default()
             };
             app.remote = Some(RemoteSnapshot {

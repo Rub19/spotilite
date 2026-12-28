@@ -2,6 +2,12 @@
 
 Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 
+## 0.20.2 — à venir
+
+### Corrigé
+- **Musique qui s'arrête entre deux titres** : avec Soloist, la musique pouvait rester en pause au début du titre suivant. Elle repart maintenant toute seule si « Lecture automatique » est activée.
+- Le minuteur « à la fin du titre » n'est plus oublié quand le titre suivant met du temps à charger.
+
 ## 0.20.1 — 27 décembre 2026
 
 ### Amélioré
