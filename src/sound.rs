@@ -511,14 +511,16 @@ impl Separator {
             let struck = struck * (1.0 - self.low[bin]) + gone;
             let (held, struck) = (held * held, struck * struck);
             let strike = struck / (held + struck + 1e-9);
-            let drums = smooth(0.4, 0.85, strike);
+            // A drum rings on under the bass, so less is asked of low ones.
+            let low = self.low[bin];
+            let drums = smooth(0.4 - 0.3 * low, 0.85 - 0.25 * low, strike);
             let bass = self.low[bin] * (1.0 - drums);
             let left = 1.0 - drums - bass;
             let voice = left * centred[bin] * self.vocal[bin];
             let parts = [voice, bass, drums, left - voice];
             let gain: f32 = parts.iter().zip(levels).map(|(part, level)| part * level).sum();
             // Quick to rise, slower to fall, or lone bins twitter.
-            let ease = if gain > self.gains[bin] { 0.7 } else { 0.45 };
+            let ease = if gain > self.gains[bin] { 0.7 } else { 0.45 + 0.25 * low };
             self.gains[bin] += (gain - self.gains[bin]) * ease;
             let power = self.loud[bin] * self.loud[bin];
             for ((heard, part), level) in heard.iter_mut().zip(parts).zip(levels) {

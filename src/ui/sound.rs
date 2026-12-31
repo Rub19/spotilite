@@ -602,7 +602,7 @@ fn tuning(app: &mut App, ui: &mut egui::Ui, palette: &Palette, now: &mut Sound, 
     let mut new_speed = None;
     let columns = if ui.available_width() >= 640.0 { 3 } else { 1 };
     let width = (ui.available_width() - GAP * (columns - 1) as f32) / columns as f32;
-    let decibels = |value: f32| format!("+{value:.0} dB");
+    let decibels = |value: f32| if value < 0.5 { "0 dB".to_owned() } else { format!("+{value:.0} dB") };
     let percent = |value: f32| format!("{:.0} %", value * 100.0);
     let group = |ui: &mut egui::Ui, icon: Icon, color: Color32, name: &str, add: &mut dyn FnMut(&mut egui::Ui)| {
         let ground = ui.painter().add(egui::Shape::Noop);

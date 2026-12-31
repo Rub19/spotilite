@@ -229,8 +229,8 @@ fn glow(
 ) {
     /// Each ring's distance, as a part of the letters' size, and its light:
     /// weaker further out, so the halo has no edge of its own.
-    const RINGS: [(f32, f32); 3] = [(0.025, 0.05), (0.06, 0.03), (0.1, 0.018)];
-    const AROUND: u32 = 6;
+    const RINGS: [(f32, f32); 2] = [(0.035, 0.068), (0.085, 0.036)];
+    const AROUND: u32 = 5;
     for (ring, (reach, light)) in RINGS.into_iter().enumerate() {
         let color = Color32::WHITE.gamma_multiply(light * strength);
         if color.a() == 0 {
