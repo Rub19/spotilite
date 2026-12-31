@@ -2,6 +2,17 @@
 
 Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 
+## 0.21.0 — 31 décembre 2026
+
+### Ajouté
+- **Nouveau grand lecteur animé** : le fond reprend les couleurs de la pochette et bouge doucement avec la musique, la pochette recule sur pause et revient à la lecture.
+- **Paroles en grand** : un bouton dans le grand lecteur donne tout l'écran aux paroles. À côté de la pochette, elles sont aussi nettement plus grosses.
+- **Pensé pour la télé** : la taille suit celle de l'écran ; la barre du bas, les boutons et la souris se cachent après 4 secondes sans rien toucher ; sous Windows, l'écran ne s'éteint pas pendant la lecture.
+
+### Amélioré
+- **Profondeur des paroles** : la phrase chantée porte une légère lueur, les lignes s'estompent selon leur distance, s'éclairent au survol, et trois points se remplissent pendant les passages sans paroles.
+- **Mode éco** : aucune de ces animations.
+
 ## 0.20.4 — 28 décembre 2026
 
 ### Corrigé

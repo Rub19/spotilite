@@ -384,6 +384,8 @@ pub struct Settings {
     pub lyrics_scale: f32,
     /// Lyrics as plain text to scroll freely, not following the song.
     pub lyrics_free: bool,
+    /// Full screen gives the whole window to the words, without the cover.
+    pub lyrics_big: bool,
     /// Songs whose lyrics are shifted, by URI, in milliseconds: above zero
     /// shows the words sooner.
     pub lyrics_offsets: std::collections::BTreeMap<String, i32>,
@@ -546,6 +548,7 @@ impl Default for Settings {
             lyrics_width: 360.0,
             lyrics_scale: 1.0,
             lyrics_free: false,
+            lyrics_big: false,
             lyrics_offsets: std::collections::BTreeMap::new(),
             queue_width: 360.0,
             tracklist_compact: false,

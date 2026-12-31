@@ -4584,6 +4584,10 @@ msgid "Copy lyrics"
 msgstr "Copier les paroles"
 
 #: src/ui/lyrics.rs
+msgid "Big lyrics"
+msgstr "Paroles en grand"
+
+#: src/ui/lyrics.rs
 msgid "Read freely"
 msgstr "Lecture libre"
 

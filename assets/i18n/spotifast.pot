@@ -4179,6 +4179,10 @@ msgid "Copy lyrics"
 msgstr ""
 
 #: src/ui/lyrics.rs
+msgid "Big lyrics"
+msgstr ""
+
+#: src/ui/lyrics.rs
 msgid "Read freely"
 msgstr ""
 

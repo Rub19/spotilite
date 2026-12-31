@@ -45,6 +45,24 @@ pub(crate) fn end_tint_session(ctx: &egui::Context) {
     ctx.data_mut(|data| data.remove::<u64>(egui::Id::unique(TINT_SESSION_ID)));
 }
 
+/// The bar at `shown` of its strength, from 0 to 1. Out of sight it keeps its
+/// room, so nothing above it moves, and takes no clicks.
+pub fn show_faded(app: &mut App, ui: &mut egui::Ui, shown: f32) {
+    if shown <= 0.0 {
+        egui::Panel::bottom("player-bar")
+            .exact_size(theme::PLAYER_BAR_HEIGHT)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(Frame::NONE)
+            .show(ui, |_| {});
+        return;
+    }
+    let before = ui.opacity();
+    ui.set_opacity(before * shown);
+    show(app, ui);
+    ui.set_opacity(before);
+}
+
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let fill = eased_fill(ui.ctx(), palette.panel, app.now_playing_tint());

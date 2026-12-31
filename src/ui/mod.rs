@@ -87,7 +87,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             ),
         );
     }
-    player_bar::show(app, ui);
+    if app.lyrics_fullscreen.is_some() {
+        let shown = lyrics::before_player_bar(app, ui);
+        player_bar::show_faded(app, ui, shown);
+    } else {
+        player_bar::show(app, ui);
+    }
     if app.lyrics_fullscreen.is_some() {
         lyrics::fullscreen(app, ui);
     } else {
@@ -114,6 +119,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     toasts(app, ctx, theme::PLAYER_BAR_HEIGHT + 16.0);
     caption_buttons(ui, &app.palette, app.locale);
     fastframe_titlebar::resize(ui);
+    if app.lyrics_fullscreen.is_some() {
+        lyrics::hide_resting_pointer(ctx);
+    }
 }
 
 /// The main window's narrowest width with these panels open: their least

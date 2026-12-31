@@ -11,7 +11,7 @@ use super::widgets;
 
 const LINE_SIZE: f32 = 24.0;
 const LINE_GAP: f32 = 18.0;
-/// The gap between lines in full screen, wider than the panel's.
+/// The least gap between lines in full screen, wider than the panel's.
 const FULLSCREEN_LINE_GAP: f32 = 27.0;
 /// Where the line being sung sits, as a fraction of the visible lyrics from
 /// the top: high up, so the lines to come fill most of the view.
@@ -172,6 +172,18 @@ fn karaoke_fill(
     lit: f32,
     color: Color32,
 ) {
+    fill_letters(painter, pos, galley, lit, color, true);
+}
+
+/// [`karaoke_fill`], with its soft edge or without.
+fn fill_letters(
+    painter: &egui::Painter,
+    pos: egui::Pos2,
+    galley: &std::sync::Arc<egui::Galley>,
+    lit: f32,
+    color: Color32,
+    soft: bool,
+) {
     /// How wide the soft edge is, and its steps.
     const EDGE: f32 = 10.0;
     let mut seen = 0.0;
@@ -204,10 +216,41 @@ fn karaoke_fill(
         if edge >= right {
             continue;
         }
+        if !soft {
+            break;
+        }
         // The soft edge, in two steps, then the rows below wait.
         paint(edge, (edge + EDGE * 0.5).min(right), color.gamma_multiply(0.6));
         paint(edge + EDGE * 0.5, (edge + EDGE).min(right), color.gamma_multiply(0.3));
         break;
+    }
+}
+
+/// A faint halo around the `lit` characters of the sung line, `strength` of
+/// its full light: the same letters around their place, so faint that they
+/// blur into one another.
+fn glow(
+    painter: &egui::Painter,
+    pos: egui::Pos2,
+    galley: &std::sync::Arc<egui::Galley>,
+    lit: f32,
+    size: f32,
+    strength: f32,
+) {
+    /// Each ring's distance, as a part of the letters' size, and its light:
+    /// weaker further out, so the halo has no edge of its own.
+    const RINGS: [(f32, f32); 3] = [(0.025, 0.05), (0.06, 0.03), (0.1, 0.018)];
+    const AROUND: u32 = 6;
+    for (ring, (reach, light)) in RINGS.into_iter().enumerate() {
+        let color = Color32::WHITE.gamma_multiply(light * strength);
+        if color.a() == 0 {
+            continue;
+        }
+        for step in 0..AROUND {
+            let turn = (step as f32 + ring as f32 * 0.5) / AROUND as f32;
+            let away = egui::Vec2::angled(std::f32::consts::TAU * turn) * size * reach;
+            fill_letters(painter, pos + away, galley, lit, color, false);
+        }
     }
 }
 
@@ -731,33 +774,198 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
     app.lyrics_line_shown = Some(active);
 }
 
+/// How long nobody touches anything before the controls and the pointer leave
+/// the words alone, as a television across the room wants it.
+const CONTROLS_REST_SECONDS: f64 = 4.0;
+
+/// How long the controls take to fade.
+const CONTROLS_FADE_SECONDS: f32 = 0.35;
+
+/// How often the screen is told that somebody is watching.
+const SCREEN_AWAKE_SECONDS: f64 = 30.0;
+
+fn controls_id() -> egui::Id {
+    egui::Id::unique("fullscreen-lyrics-controls")
+}
+
+/// How much of the full-screen controls shows, from 0 to 1.
+fn controls_shown(ctx: &egui::Context) -> f32 {
+    ctx.data(|data| data.get_temp(controls_id())).unwrap_or(1.0)
+}
+
+/// Whether the controls may rest: `busy` (paused, a menu open, a screen
+/// reader) or any input starts the wait again. Asks for the frame in which
+/// they leave.
+fn controls_resting(ctx: &egui::Context, busy: bool) -> bool {
+    let id = egui::Id::unique("fullscreen-lyrics-touched");
+    // Asked before the input is read: both take the context's lock.
+    let pass = ctx.cumulative_frame_nr();
+    let (now, touched) = ctx.input(|input| {
+        let touched = input.pointer.any_down()
+            || input.events.iter().any(|event| {
+                matches!(
+                    event,
+                    egui::Event::PointerMoved(_)
+                        | egui::Event::PointerButton { .. }
+                        | egui::Event::MouseWheel { .. }
+                        | egui::Event::Touch { .. }
+                        | egui::Event::Key { .. }
+                        | egui::Event::Text(_)
+                )
+            });
+        (input.time, touched)
+    });
+    let since = ctx.data_mut(|data| {
+        let (since, last) = data.get_temp_mut_or_insert_with(id, || (now, pass));
+        // Frames without this view were spent elsewhere: it starts anew.
+        if touched || busy || pass > *last + 1 {
+            *since = now;
+        }
+        *last = pass;
+        *since
+    });
+    let left = CONTROLS_REST_SECONDS - (now - since);
+    if left > 0.0 && !busy {
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
+    }
+    left <= 0.0
+}
+
+/// Keeps the screen on while the words are followed on it. Each call only
+/// restarts the wait before it turns off, so nothing has to be undone.
+fn keep_screen_on(ctx: &egui::Context) {
+    let id = egui::Id::unique("fullscreen-lyrics-awake");
+    let now = ctx.input(|input| input.time);
+    let last = ctx.data(|data| data.get_temp::<f64>(id));
+    if last.is_some_and(|last| now - last < SCREEN_AWAKE_SECONDS) {
+        return;
+    }
+    ctx.data_mut(|data| data.insert_temp(id, now));
+    #[cfg(windows)]
+    // SAFETY: takes flags alone, and without ES_CONTINUOUS keeps no state.
+    unsafe {
+        use windows_sys::Win32::System::Power::{ES_DISPLAY_REQUIRED, SetThreadExecutionState};
+        SetThreadExecutionState(ES_DISPLAY_REQUIRED);
+    }
+}
+
+/// Whether something opened from the controls, or a field being typed in,
+/// still needs them.
+fn controls_in_use(app: &App, ctx: &egui::Context) -> bool {
+    egui::Popup::is_any_open(ctx)
+        || ctx.text_edit_focused()
+        || app.show_devices
+        || app.dialog.is_some()
+        || app.studio.is_some()
+        || app.show_update
+}
+
+/// Hides the pointer with the controls. Called once everything is drawn, as
+/// whatever lies under the pointer asks for one of its own.
+pub fn hide_resting_pointer(ctx: &egui::Context) {
+    if controls_shown(ctx) <= 0.0 {
+        ctx.set_cursor_icon(egui::CursorIcon::None);
+    }
+}
+
+/// What full screen does before the player bar is drawn: the backdrop, which
+/// runs on beneath it, and how much of the controls shows.
+pub fn before_player_bar(app: &mut App, ui: &mut egui::Ui) -> f32 {
+    let ctx = ui.ctx().clone();
+    let playing = app.now_playing().is_some_and(|now| now.playing);
+    let busy = !playing
+        || controls_in_use(app, &ctx)
+        || fastframe_ui::motion::screen_reader_attached(&ctx);
+    let resting = controls_resting(&ctx, busy);
+    if playing {
+        keep_screen_on(&ctx);
+    }
+    let shown = ctx.animate_bool_with_time(
+        controls_id().with("fade"),
+        !resting,
+        crate::motion::seconds(&ctx, CONTROLS_FADE_SECONDS),
+    );
+    ctx.data_mut(|data| data.insert_temp(controls_id(), shown));
+    let rect = ui.max_rect();
+    ui.painter()
+        .rect_filled(rect, 0.0, theme::Palette::dark().window);
+    background(app, ui, rect);
+    shown
+}
+
 pub fn fullscreen(app: &mut App, ui: &mut egui::Ui) {
     egui::CentralPanel::default()
-        .frame(Frame::new().fill(theme::Palette::dark().window))
+        .frame(Frame::NONE)
         .show(ui, |ui| {
             let rect = ui.max_rect();
-            background(app, ui, rect);
+            theme::apply_local(ui, &theme::Palette::dark());
             let top = theme::titlebar_inset(ui.ctx()) + 24.0;
-            if app.now_playing().is_some() && rect.width() >= COVER_BESIDE_MIN_WIDTH {
-                with_cover(app, ui, rect, top);
+            let wide = rect.width() >= COVER_BESIDE_MIN_WIDTH;
+            // The queue needs the room beside the cover, and a song without
+            // words has nothing to show big.
+            let choice = wide && !app.show_queue_panel && has_words(app);
+            let big = choice && app.settings.lyrics_big;
+            if app.now_playing().is_some() && wide && !big {
+                with_cover(app, ui, rect, top, choice);
                 return;
             }
-            let width = fullscreen_content_width(rect.width());
+            let width = if big {
+                big_content_width(rect.width())
+            } else {
+                fullscreen_content_width(rect.width())
+            };
             let region = Rect::from_min_max(
                 pos2(rect.center().x - width / 2.0, rect.top() + top),
                 pos2(rect.center().x + width / 2.0, rect.bottom()),
             );
             let mut content = ui.new_child(UiBuilder::new().max_rect(region));
-            fullscreen_header(app, &mut content);
+            fullscreen_header(app, &mut content, choice);
             content.add_space(20.0);
             track_heading(app, &mut content);
             content.add_space(16.0);
-            fullscreen_contents(app, &mut content);
+            fullscreen_contents(app, &mut content, big);
         });
 }
 
-/// The widest the lyrics get beside the cover, so lines stay easy to read.
-const LYRICS_BESIDE_WIDTH: f32 = 640.0;
+/// Whether the playing song has words to read, timed or not.
+fn has_words(app: &App) -> bool {
+    matches!(&app.lyrics, Loadable::Loaded(Some(lyrics)) if !lyrics.instrumental)
+}
+
+/// The widest the words get beside the cover in `room`.
+fn beside_width(room: f32) -> f32 {
+    LYRICS_BESIDE_WIDTH.max(room * 0.5)
+}
+
+/// The width of the words when they have the whole window.
+fn big_content_width(viewport_width: f32) -> f32 {
+    let available = (viewport_width - 96.0).max(0.0);
+    (viewport_width * 0.86).min(available)
+}
+
+/// The size of a quiet line in full screen, from the width the words have:
+/// large beside the cover, larger still when they have the whole window.
+fn fullscreen_line_size(width: f32, big: bool) -> f32 {
+    if big {
+        (width * 0.048).clamp(40.0, 140.0)
+    } else {
+        (width * 0.056).clamp(28.0, 96.0)
+    }
+}
+
+/// How strongly a line `distance` lines after the sung one shows: the next
+/// ones step back little by little, and those already sung further.
+fn quiet_alpha(distance: Option<i32>) -> f32 {
+    match distance {
+        None => 0.5,
+        Some(d) if d < 0 => 0.26,
+        Some(d) => (0.52 - 0.05 * (d - 1).max(0) as f32).max(0.3),
+    }
+}
+
+/// The widest the lyrics get beside the cover, so lines stay easy to read;
+/// on a big screen, half of it.
+const LYRICS_BESIDE_WIDTH: f32 = 780.0;
 
 /// The narrowest window that shows the cover beside the lyrics; narrower
 /// ones keep a single column with a small cover in the heading.
@@ -766,13 +974,13 @@ const COVER_BESIDE_MIN_WIDTH: f32 = 900.0;
 /// Full screen with the cover large: beside the lyrics when there are
 /// words to follow, and alone in the middle when there are none, a calm
 /// view of what is playing.
-fn with_cover(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: f32) {
+fn with_cover(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: f32, choice: bool) {
     let outer = Rect::from_min_max(
         pos2(rect.left() + 48.0, rect.top() + top),
         pos2(rect.right() - 48.0, rect.bottom() - 40.0),
     );
     let mut header = ui.new_child(UiBuilder::new().max_rect(outer));
-    fullscreen_header(app, &mut header);
+    fullscreen_header(app, &mut header, choice);
     let below = Rect::from_min_max(
         pos2(outer.left(), header.min_rect().bottom() + 24.0),
         outer.max,
@@ -780,7 +988,7 @@ fn with_cover(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: f32) {
     // The cover moves aside only for words to read. While they load it
     // stays in the middle, so a song that turns out to have none never
     // moves at all.
-    let words = matches!(&app.lyrics, Loadable::Loaded(Some(lyrics)) if !lyrics.instrumental);
+    let words = has_words(app);
     // The queue docks right while its flag is on, in both arrangements.
     // Without it the room below is untouched, preserving the stock layout.
     let gap = 64.0;
@@ -815,7 +1023,7 @@ fn with_cover(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: f32) {
             );
             big_cover(app, ui, column, Align::Min);
             let lyrics_avail = lyrics_end - column.right() - gap;
-            let lyrics_width = lyrics_avail.clamp(80.0, LYRICS_BESIDE_WIDTH);
+            let lyrics_width = lyrics_avail.clamp(80.0, beside_width(below.width()));
             // Centre the block between the cover and the queue when there is
             // room to spare; it hugs the cover on narrow windows.
             let lyrics_x = column.right() + gap + (lyrics_avail - lyrics_width).max(0.0) / 2.0;
@@ -824,13 +1032,13 @@ fn with_cover(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: f32) {
                 pos2(lyrics_x + lyrics_width, below.bottom()),
             );
             let mut content = ui.new_child(UiBuilder::new().max_rect(lyrics));
-            fullscreen_contents(app, &mut content);
+            fullscreen_contents(app, &mut content, false);
         } else {
             // The cover and the lyrics are one group, centred in the window.
-            let side = (below.width() * 0.38)
+            let side = (below.width() * 0.34)
                 .min(below.height() - 90.0)
-                .clamp(200.0, 520.0);
-            let lyrics_width = (below.width() - side - gap).min(LYRICS_BESIDE_WIDTH);
+                .clamp(200.0, 1100.0);
+            let lyrics_width = (below.width() - side - gap).min(beside_width(below.width()));
             let left = below.center().x - (side + gap + lyrics_width) / 2.0;
             let column = Rect::from_min_size(
                 pos2(left, below.center().y - (side + 90.0) / 2.0),
@@ -842,7 +1050,7 @@ fn with_cover(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: f32) {
                 pos2(column.right() + gap + lyrics_width, below.bottom()),
             );
             let mut content = ui.new_child(UiBuilder::new().max_rect(lyrics));
-            fullscreen_contents(app, &mut content);
+            fullscreen_contents(app, &mut content, false);
         }
     } else {
         let span = Rect::from_min_max(
@@ -854,7 +1062,7 @@ fn with_cover(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: f32) {
         let min_side = if app.show_queue_panel { 160.0 } else { 200.0 };
         let side = (span.height() - 140.0)
             .min(span.width() * 0.5)
-            .clamp(min_side, 560.0);
+            .clamp(min_side, 1100.0);
         let column = Rect::from_center_size(span.center(), vec2(side, side + 90.0));
         big_cover(app, ui, column, Align::Center);
         // Why there are no words, quietly, under the song, or that they
@@ -923,25 +1131,38 @@ fn big_cover(app: &mut App, ui: &mut egui::Ui, column: Rect, align: Align) {
     };
     let side = column.width();
     let cover = Rect::from_min_size(column.min, vec2(side, side));
-    let radius = 10.0;
-    ui.painter().add(
-        egui::epaint::Shadow {
-            offset: [0, 18],
-            blur: 48,
-            spread: 0,
-            color: Color32::from_black_alpha(140),
-        }
-        .as_shape(cover, radius),
-    );
-    widgets::playing_cover(
-        ui,
-        &theme::Palette::dark(),
-        app.backend.art(),
-        "fullscreen-lyrics",
-        now.art_url.as_deref().or(now.art_small.as_deref()),
-        cover,
-        radius,
-    );
+    // Read from the sofa on a big screen, and still in the 90 points kept.
+    let title = theme::semibold((side * 0.044).clamp(22.0, 32.0));
+    let artists = theme::regular((side * 0.028).clamp(14.0, 20.0));
+    let radius = 14.0;
+    let scale = cover_scale(ui.ctx().animate_bool_with_time(
+        egui::Id::unique("fullscreen-cover-playing"),
+        now.playing,
+        crate::motion::seconds(ui.ctx(), COVER_MOVE_SECONDS),
+    ));
+    // Scaled after it is painted, so the art keeps the one copy made for its
+    // full size while it moves.
+    let moved = egui::emath::TSTransform::new(cover.center().to_vec2() * (1.0 - scale), scale);
+    ui.with_visual_transform(moved, |ui| {
+        ui.painter().add(
+            egui::epaint::Shadow {
+                offset: [0, 18],
+                blur: 48,
+                spread: 0,
+                color: Color32::from_black_alpha(140),
+            }
+            .as_shape(cover, radius),
+        );
+        widgets::playing_cover(
+            ui,
+            &theme::Palette::dark(),
+            app.backend.art(),
+            "fullscreen-lyrics",
+            now.art_url.as_deref().or(now.art_small.as_deref()),
+            cover,
+            radius,
+        );
+    });
     let words = Rect::from_min_max(pos2(column.left(), cover.bottom() + 18.0), column.max);
     let mut text = ui.new_child(
         UiBuilder::new()
@@ -953,14 +1174,14 @@ fn big_cover(app: &mut App, ui: &mut egui::Ui, column: Rect, align: Align) {
         &mut text,
         "fullscreen-lyrics",
         [
-            (&now.title, theme::semibold(22.0), Color32::WHITE),
-            (&now.subtitle, theme::regular(14.0), Color32::from_gray(225)),
+            (&now.title, title.clone(), Color32::WHITE),
+            (&now.subtitle, artists.clone(), Color32::from_gray(225)),
         ],
     );
     text.add(
         egui::Label::new(
             egui::RichText::new(&now.title)
-                .font(theme::semibold(22.0))
+                .font(title.clone())
                 .color(Color32::WHITE),
         )
         .truncate(),
@@ -968,11 +1189,23 @@ fn big_cover(app: &mut App, ui: &mut egui::Ui, column: Rect, align: Align) {
     text.add(
         egui::Label::new(
             egui::RichText::new(&now.subtitle)
-                .font(theme::regular(14.0))
+                .font(artists.clone())
                 .color(Color32::from_gray(225)),
         )
         .truncate(),
     );
+}
+
+/// How long the cover takes to step back on pause and to return.
+const COVER_MOVE_SECONDS: f32 = 0.45;
+
+/// The cover's size from paused (0) to playing (1). It returns a little past
+/// its full size and settles.
+fn cover_scale(playing: f32) -> f32 {
+    const PAUSED: f32 = 0.88;
+    const PAST: f32 = 1.4;
+    let t = playing.clamp(0.0, 1.0) - 1.0;
+    PAUSED + (1.0 - PAUSED) * (1.0 + (PAST + 1.0) * t * t * t + PAST * t * t)
 }
 
 fn fullscreen_content_width(viewport_width: f32) -> f32 {
@@ -985,10 +1218,10 @@ fn preferred_backdrop_art(small: Option<String>, large: Option<String>) -> Optio
 }
 
 fn background(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
-    theme::apply_local(ui, &theme::Palette::dark());
     let art = app
         .now_playing()
         .and_then(|now| preferred_backdrop_art(now.art_small, now.art_url));
+    let playing = app.now_playing().is_some_and(|now| now.playing);
     let painter = ui.painter().with_clip_rect(rect);
     let image = app
         .lyrics_backdrop
@@ -1001,7 +1234,10 @@ fn background(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
     if let (Some((texture, size)), Some(tint)) = (image, tint) {
         let uv = cover_uv(rect.size(), size);
         let tint = tint.map(Color32::from_gray);
-        painter.add(shaded_image(texture, rect, uv, tint));
+        painter.add(match backdrop_flow(ui.ctx(), playing) {
+            Some(time) => flowing_image(texture, rect, uv, tint, time),
+            None => shaded_image(texture, rect, uv, tint),
+        });
     }
     if let Some(veil) = veil {
         let [top, bottom] = veil.map(Color32::from_black_alpha);
@@ -1038,6 +1274,82 @@ fn backdrop_layers(art: Option<bool>) -> (Option<[u8; 2]>, Option<[u8; 2]>) {
     }
 }
 
+/// Frames a second the backdrop flows at: it moves slowly, and each frame
+/// draws the whole view.
+const BACKDROP_FPS: u32 = 20;
+
+/// How long the backdrop has flowed, in seconds: it moves with the music and
+/// rests with it. `None` when less motion is asked for.
+fn backdrop_flow(ctx: &egui::Context, playing: bool) -> Option<f32> {
+    if crate::motion::reduced(ctx) {
+        return None;
+    }
+    if playing {
+        crate::motion::looping(ctx, BACKDROP_FPS);
+    }
+    let now = ctx.input(|input| input.time);
+    let id = egui::Id::unique("lyrics-backdrop-flow");
+    Some(ctx.data_mut(|data| {
+        let (last, flowed) = data.get_temp_mut_or_insert_with(id, || (now, 0.0_f64));
+        if playing {
+            // A pause between frames is no reason to leap.
+            *flowed += (now - *last).clamp(0.0, 0.25);
+        }
+        *last = now;
+        *flowed as f32
+    }))
+}
+
+/// Where the flowing backdrop reads its picture for the point `at` of the
+/// view, both from 0 to 1: slow waves of different lengths, which bend the
+/// blurred colours like liquid and never leave the picture.
+fn flowing_point(at: egui::Vec2, time: f32) -> egui::Vec2 {
+    const KEPT: f32 = 0.68;
+    const WAVE: f32 = 0.08;
+    let wave = |along: f32, across: f32, speed: f32| {
+        (along * 4.2 + time * speed).sin() + (across * 3.1 - time * speed * 0.7).cos()
+    };
+    let bent = vec2(wave(at.y, at.x, 0.33), wave(at.x, at.y, 0.27)) * WAVE;
+    (vec2(0.5, 0.5) + (at - vec2(0.5, 0.5)) * KEPT + bent).clamp(egui::Vec2::ZERO, vec2(1.0, 1.0))
+}
+
+/// [`shaded_image`] bent by [`flowing_point`]: still one layer the size of
+/// the window, only cut into a coarse grid.
+fn flowing_image(
+    texture: egui::TextureId,
+    rect: Rect,
+    uv: Rect,
+    [top, bottom]: [Color32; 2],
+    time: f32,
+) -> egui::Shape {
+    const COLUMNS: u32 = 16;
+    const ROWS: u32 = 10;
+    let mut mesh = egui::Mesh::with_texture(texture);
+    mesh.reserve_vertices(((COLUMNS + 1) * (ROWS + 1)) as usize);
+    mesh.reserve_triangles((COLUMNS * ROWS * 2) as usize);
+    for row in 0..=ROWS {
+        let y = row as f32 / ROWS as f32;
+        let color = top.lerp_to_gamma(bottom, y);
+        for column in 0..=COLUMNS {
+            let at = vec2(column as f32 / COLUMNS as f32, y);
+            mesh.vertices.push(egui::epaint::Vertex {
+                pos: rect.min + at * rect.size(),
+                uv: uv.min + flowing_point(at, time) * uv.size(),
+                color,
+            });
+        }
+    }
+    for row in 0..ROWS {
+        for column in 0..COLUMNS {
+            let corner = row * (COLUMNS + 1) + column;
+            let below = corner + COLUMNS + 1;
+            mesh.add_triangle(corner, corner + 1, below + 1);
+            mesh.add_triangle(corner, below + 1, below);
+        }
+    }
+    egui::Shape::mesh(mesh)
+}
+
 /// `texture` over `rect`, cut to `uv` and tinted from `top` down to `bottom`.
 fn shaded_image(
     texture: egui::TextureId,
@@ -1069,9 +1381,16 @@ fn cover_uv(view: egui::Vec2, image: egui::Vec2) -> Rect {
     Rect::from_center_size(pos2(0.5, 0.5), size)
 }
 
-fn fullscreen_header(app: &mut App, ui: &mut egui::Ui) {
+/// `choice` offers to give the words the whole window.
+fn fullscreen_header(app: &mut App, ui: &mut egui::Ui, choice: bool) {
     let palette = theme::Palette::dark();
+    let shown = controls_shown(ui.ctx());
     ui.horizontal(|ui| {
+        ui.multiply_opacity(shown);
+        if shown <= 0.0 {
+            // Out of sight, its buttons take no clicks and show no tooltips.
+            ui.disable();
+        }
         theme::text(
             ui,
             gettext(app.locale, "Lyrics"),
@@ -1092,6 +1411,20 @@ fn fullscreen_header(app: &mut App, ui: &mut egui::Ui) {
                 app.actions.push(Action::SetLyricsFullscreen(false));
             }
             options_menu(app, ui, &palette);
+            if choice
+                && theme::pill_button(
+                    ui,
+                    &palette,
+                    &gettext(app.locale, "Big lyrics"),
+                    app.settings.lyrics_big,
+                )
+                .clicked()
+            {
+                app.settings.lyrics_big = !app.settings.lyrics_big;
+                app.actions.push(Action::SettingsChanged);
+                // The words move to other places: bring the sung one back.
+                app.actions.push(Action::FollowLyrics);
+            }
             let loaded = !app.settings.lyrics_free && matches!(&app.lyrics, Loadable::Loaded(Some(_)));
             if loaded
                 && !app.lyrics_following
@@ -1153,7 +1486,7 @@ fn track_heading(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
+fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui, big: bool) {
     let palette = theme::Palette::dark();
     let Some(now) = app.now_playing() else {
         widgets::empty_state(
@@ -1236,7 +1569,9 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
     let following = app.lyrics_following && !manual_scroll;
     let follow = following && app.lyrics_line_shown != Some(active);
     let animation = crate::motion::scroll(ui.ctx(), 0.45);
-    let size = (ui.available_width() * 0.046).clamp(28.0, 42.0) * app.settings.lyrics_scale;
+    let size = fullscreen_line_size(ui.available_width(), big) * app.settings.lyrics_scale;
+    let pointed = controls_shown(ui.ctx()) > 0.0;
+    let gap = (size * 0.64).max(FULLSCREEN_LINE_GAP);
     // The line being sung grows and fills with white as it is sung; each
     // line wraps for its full size all along, so growing can't rewrap its
     // words. A line takes 300 ms to light up or fade.
@@ -1284,11 +1619,12 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
                 let (drawn, scale) = drawn_from(grown);
                 let wrap = ui.available_width() / SUNG_LINE_GROWTH * drawn;
                 let font = theme::bold(size * drawn);
-                // A timed line with no words is the band playing on.
-                let text = if line.text.is_empty() && lyrics.synced {
-                    "\u{266a}"
-                } else {
-                    line.text.as_str()
+                // A timed line with no words is the band playing on: dots
+                // that fill while it is, a note otherwise.
+                let text = match (line.text.is_empty() && lyrics.synced, is_active) {
+                    (true, true) => "\u{2022}  \u{2022}  \u{2022}",
+                    (true, false) => "\u{266a}",
+                    _ => line.text.as_str(),
                 };
                 // Untimed words have nowhere to jump to, but a click on them
                 // is still on a line, so it must not reach the backdrop.
@@ -1304,8 +1640,10 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
                 );
                 let galley = scaled(galley, scale);
                 let center = ui.cursor().top() + galley.size().y * 0.5;
-                let edge = ((center - viewport.top()).min(viewport.bottom() - center)
-                    / (size * 2.0))
+                // Several rows fade by their last one below, so none is cut
+                // where the view ends.
+                let below = viewport.bottom() - center - (galley.size().y - size).max(0.0) * 0.5;
+                let edge = ((center - viewport.top()).min(below) / (size * 2.0))
                     .clamp(0.0, 1.0);
                 let fade = edge * edge * (3.0 - 2.0 * edge);
                 let (rect, response) = ui.allocate_exact_size(galley.size(), sense);
@@ -1316,20 +1654,25 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
                 if lyrics.synced {
                     // Quiet lines, then the sung one filling syllable by
                     // syllable in white, as in the side panel.
-                    let quiet_alpha = 0.42;
+                    let hover = if response.hovered() && !is_active && pointed { 0.25 } else { 0.0 };
+                    let quiet = quiet_alpha(active.map(|at| index as i32 - at as i32)) + hover;
                     painter.galley_with_override_text_color(
                         rect.min,
                         galley.clone(),
-                        palette.text.gamma_multiply((quiet_alpha + (0.55 - quiet_alpha) * lit) * fade),
+                        palette.text.gamma_multiply((quiet + (0.55 - quiet) * lit) * fade),
                     );
                     if is_active {
                         let progress =
                             sung_fraction(&lyrics, index, now.position_ms, now.duration_ms);
+                        let sung = syllable_paced(text, progress);
+                        if !crate::motion::reduced(ui.ctx()) {
+                            glow(painter, rect.min, &galley, sung, size, fade * lit);
+                        }
                         karaoke_fill(
                             painter,
                             rect.min,
                             &galley,
-                            syllable_paced(text, progress),
+                            sung,
                             palette.text.gamma_multiply(fade * lit.max(0.4)),
                         );
                         if now.playing
@@ -1361,7 +1704,7 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
                 if is_active && follow {
                     show_sung_line(ui, rect, Some(animation));
                 }
-                ui.add_space(FULLSCREEN_LINE_GAP);
+                ui.add_space(gap);
             }
             // Words without timing can only be followed by the clock: sit
             // at the part of the text the song is probably at.
@@ -1385,7 +1728,7 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
                 viewport.height(),
                 lyrics.synced,
                 sung_height,
-                content_below_sung_line(sung_center, last_bottom, FULLSCREEN_LINE_GAP),
+                content_below_sung_line(sung_center, last_bottom, gap),
             ));
         });
     // Scrolling by hand means the reader wants to look elsewhere; the
@@ -1633,6 +1976,102 @@ mod tests {
         }
         assert_eq!(fullscreen_content_width(47.0), 0.0);
         assert_eq!(fullscreen_content_width(2_000.0), 960.0);
+    }
+
+    #[test]
+    fn big_words_are_larger_than_those_beside_the_cover_and_fit_the_window() {
+        for viewport in [900.0, 1280.0, 1600.0, 1920.0, 3840.0] {
+            let width = super::big_content_width(viewport);
+            assert!(width <= viewport - 96.0);
+            assert!(
+                super::fullscreen_line_size(width, true)
+                    > super::fullscreen_line_size(super::LYRICS_BESIDE_WIDTH, false)
+                    || viewport < 1000.0
+            );
+        }
+        assert_eq!(super::big_content_width(0.0), 0.0);
+    }
+
+    #[test]
+    fn lines_step_back_with_their_distance() {
+        use super::quiet_alpha;
+        assert!(quiet_alpha(Some(1)) > quiet_alpha(Some(3)));
+        assert!(quiet_alpha(Some(40)) >= 0.3);
+        assert!(quiet_alpha(Some(-1)) < quiet_alpha(Some(40)));
+    }
+
+    #[test]
+    fn the_cover_rests_smaller_and_settles_at_full_size() {
+        use super::cover_scale;
+        assert!((cover_scale(0.0) - 0.88).abs() < 1e-4);
+        assert!((cover_scale(1.0) - 1.0).abs() < 1e-4);
+        assert!((0..=100).all(|step| cover_scale(step as f32 / 100.0) < 1.02));
+    }
+
+    #[test]
+    fn the_backdrop_flows_with_the_music_and_rests_without_it() {
+        let ctx = egui::Context::default();
+        let flow = |time: f64, playing: bool| {
+            let mut flowed = None;
+            let input = egui::RawInput {
+                time: Some(time),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                flowed = super::backdrop_flow(ui.ctx(), playing);
+            });
+            output.textures_delta.clear();
+            flowed
+        };
+        assert_eq!(flow(1.0, true), Some(0.0));
+        assert!(flow(1.1, true).unwrap() > 0.05);
+        let paused = flow(1.2, false);
+        assert_eq!(flow(5.0, false), paused);
+        // Resuming goes on from there instead of leaping.
+        assert!(flow(5.05, true).unwrap() - paused.unwrap() < 0.1);
+        crate::motion::apply(&ctx, true);
+        assert_eq!(flow(5.1, true), None);
+    }
+
+    #[test]
+    fn the_controls_rest_once_nobody_touches_anything() {
+        let ctx = egui::Context::default();
+        let rest = |time: f64, busy: bool, moved: bool| {
+            let mut resting = false;
+            let mut input = egui::RawInput {
+                time: Some(time),
+                ..Default::default()
+            };
+            if moved {
+                input
+                    .events
+                    .push(egui::Event::PointerMoved(egui::pos2(time as f32, 5.0)));
+            }
+            let mut output = ctx.run_ui(input, |ui| {
+                resting = super::controls_resting(ui.ctx(), busy);
+            });
+            output.textures_delta.clear();
+            resting
+        };
+        assert!(!rest(1.0, false, false));
+        assert!(!rest(4.0, false, false));
+        assert!(rest(5.5, false, false));
+        assert!(!rest(6.0, false, true), "a moved pointer brings them back");
+        assert!(rest(10.5, false, false));
+        assert!(!rest(20.0, true, false), "a pause keeps them");
+        assert!(!rest(23.0, false, false));
+        assert!(rest(24.5, false, false));
+    }
+
+    #[test]
+    fn the_flowing_backdrop_never_reads_outside_its_picture() {
+        for step in 0..400 {
+            let time = step as f32 * 0.7;
+            for (x, y) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0), (0.5, 0.5)] {
+                let read = super::flowing_point(egui::vec2(x, y), time);
+                assert!((0.0..=1.0).contains(&read.x) && (0.0..=1.0).contains(&read.y));
+            }
+        }
     }
 
 

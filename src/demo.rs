@@ -1902,7 +1902,8 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
             }
             // Full-screen lyrics drawn in the window as it is, for shots at
             // a chosen size, which a real full screen would override.
-            "lyrics-fullscreen-view" | "lyrics-fullscreen-instrumental" => {
+            "lyrics-fullscreen-view" | "lyrics-fullscreen-instrumental" | "lyrics-fullscreen-big" => {
+                app.settings.lyrics_big = surface == "lyrics-fullscreen-big";
                 app.lyrics_uri = app.now_playing().map(|now| now.uri);
                 let mut lyrics = sample_lyrics();
                 lyrics.instrumental = surface == "lyrics-fullscreen-instrumental";
@@ -8746,6 +8747,44 @@ mod tests {
             }
             app.backend.shutdown();
         }
+    }
+
+    #[test]
+    fn fullscreen_controls_rest_while_playing_but_not_under_an_open_picker() {
+        let (ctx, mut app) = accessible_app("fullscreen-controls-rest");
+        ctx.disable_accesskit();
+        app.lyrics = Loadable::Loaded(Some(sample_lyrics()));
+        app.show_lyrics_panel = true;
+        app.lyrics_fullscreen = Some(false);
+        app.remote.as_mut().unwrap().state.is_playing = true;
+        let mut time = 100.0;
+        let mut pointer_after = |app: &mut App, seconds: f64| {
+            let mut cursor = egui::CursorIcon::Default;
+            for _ in 0..(seconds * 10.0) as usize {
+                time += 0.1;
+                let input = egui::RawInput {
+                    time: Some(time),
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1920.0, 1080.0),
+                    )),
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(input, |ui| app.frame_ui(ui));
+                output.textures_delta.clear();
+                cursor = output.platform_output.cursor_icon;
+            }
+            cursor
+        };
+        assert_ne!(pointer_after(&mut app, 2.0), egui::CursorIcon::None);
+        assert_eq!(pointer_after(&mut app, 5.0), egui::CursorIcon::None);
+        app.show_devices = true;
+        assert_ne!(pointer_after(&mut app, 8.0), egui::CursorIcon::None);
+        app.show_devices = false;
+        assert_eq!(pointer_after(&mut app, 6.0), egui::CursorIcon::None);
+        app.remote.as_mut().unwrap().state.is_playing = false;
+        assert_ne!(pointer_after(&mut app, 6.0), egui::CursorIcon::None);
+        app.backend.shutdown();
     }
 
     #[test]
