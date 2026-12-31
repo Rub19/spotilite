@@ -45,7 +45,9 @@ Ensuite, plus rien à télécharger à la main : Spotilite repère les nouvelles
 | :--- | :--- |
 | **Lecture** | Lecteur intégré ou Spotify Soloist, contrôle des autres appareils Spotify Connect, boucle A-B sur un passage, minuteur de sommeil |
 | **Audio** *(lecteur intégré)* | Fondu enchaîné de 2 à 12 s, vitesse de 0,5× à 2× sans changer la hauteur, pause automatique quand le casque se débranche |
+| **Studio son** *(lecteur intégré)* | Voix, basse, batterie et autres instruments réglables séparément, effets, ambiances et hauteur de la musique |
 | **Égaliseur** | 10 bandes, préréglages prêts à l'emploi (basses, aigus, voix…), tes propres préréglages, balance et mono |
+| **Karaoké et traduction** | Voix baissée, paroles en grand, tonalité réglable, traduction en 15 langues sous chaque phrase |
 | **Paroles** | Synchronisées ou en lecture libre, décalage réglable par titre, copie en un clic, plein écran, carte de paroles à partager en image |
 | **Mini-lecteur** | Petite fenêtre toujours au premier plan, avec la pochette et la ligne chantée |
 | **Raccourcis** | Tous personnalisables, plus des raccourcis globaux qui marchent en jeu |

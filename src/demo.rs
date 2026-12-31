@@ -857,17 +857,20 @@ fn sample_lyrics() -> crate::lyrics::Lyrics {
         (118_000, "Still the night is wide and the road is long"),
         (124_500, "And there's nowhere I would rather be"),
     ];
-    crate::lyrics::Lyrics {
+    let mut lyrics = crate::lyrics::Lyrics {
         lines: lines
             .iter()
             .map(|(at_ms, text)| crate::lyrics::Line {
                 at_ms: Some(*at_ms),
                 text: (*text).to_string(),
+                ..crate::lyrics::Line::default()
             })
             .collect(),
         synced: true,
-        instrumental: false,
-    }
+        ..crate::lyrics::Lyrics::default()
+    };
+    lyrics.prepare();
+    lyrics
 }
 
 /// Invented friends for `--demo-show friends`: one listening now, long
@@ -1697,6 +1700,18 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                 app.search.catalogue_pending = true;
             }
             "shortcuts" => app.dialog = Some(Dialog::Shortcuts),
+            "sound" | "sound-moods" | "sound-tuning" => {
+                app.studio_page = match surface {
+                    "sound-moods" => 1,
+                    "sound-tuning" => 2,
+                    _ => 0,
+                };
+                app.settings.sound.levels = [0.35, 1.2, 1.0, 1.0];
+                app.settings.sound.muted[2] = true;
+                app.settings.sound.room = 0.4;
+                app.settings.sound.bass_db = 5.0;
+                app.dialog = Some(Dialog::Sound);
+            }
             "forgotten" => {
                 if let Some(songs) = app.home.top_songs_by_period[0].get_mut() {
                     songs.truncate(3);
@@ -1902,7 +1917,24 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
             }
             // Full-screen lyrics drawn in the window as it is, for shots at
             // a chosen size, which a real full screen would override.
-            "lyrics-fullscreen-view" | "lyrics-fullscreen-instrumental" | "lyrics-fullscreen-big" => {
+            "lyrics-fullscreen-view" | "lyrics-fullscreen-instrumental" | "lyrics-fullscreen-big"
+            | "lyrics-fullscreen-intro" | "lyrics-fullscreen-end" | "lyrics-fullscreen-karaoke"
+            | "lyrics-fullscreen-translated" => {
+                app.karaoke = surface == "lyrics-fullscreen-karaoke";
+                // The song's opening, and its last seconds with the next one.
+                let at = match surface {
+                    "lyrics-fullscreen-intro" => Some(22_000),
+                    "lyrics-fullscreen-end" => Some(236_000),
+                    _ => None,
+                };
+                if let (Some(at), Some(remote)) = (at, app.remote.as_mut()) {
+                    remote.state.progress_ms = Some(at);
+                    if let Loadable::Loaded(queue) = &mut app.queue {
+                        let next = queue.queue.remove(1);
+                        remote.state.item = Some(next.clone());
+                        queue.currently_playing = Some(next);
+                    }
+                }
                 app.settings.lyrics_big = surface == "lyrics-fullscreen-big";
                 app.lyrics_uri = app.now_playing().map(|now| now.uri);
                 let mut lyrics = sample_lyrics();
@@ -1911,6 +1943,21 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                 app.lyrics_following = true;
                 app.show_lyrics_panel = true;
                 app.lyrics_fullscreen = Some(false);
+                if surface == "lyrics-fullscreen-translated" {
+                    app.settings.lyrics_translate = true;
+                    app.settings.lyrics_translate_to = "fr".into();
+                    let lines = sample_lyrics()
+                        .lines
+                        .into_iter()
+                        .filter(|line| !line.text.is_empty())
+                        .map(|line| (line.text.clone(), "Une ligne traduite pour cet exemple".to_owned()))
+                        .collect();
+                    app.translation = app.lyrics_uri.clone().map(|uri| crate::app::Translation {
+                        uri,
+                        to: "fr",
+                        lines,
+                    });
+                }
             }
             // Emoji in titles, artists, playlist names and lyrics: joined
             // sequences, skin tones, flags and keycaps. Give it after

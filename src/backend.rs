@@ -945,6 +945,12 @@ pub enum Command {
     },
     /// The words of a track, from LRCLIB.
     Lyrics(Box<LyricsRequest>),
+    /// Those words in another language, replacing any such request.
+    TranslateLyrics {
+        uri: String,
+        lines: Vec<String>,
+        to: &'static str,
+    },
     /// The account's playlist tree, folders and all, from the session.
     Rootlist,
     /// Internal: a rootlist read completed for this signed-in session.
@@ -1189,6 +1195,11 @@ pub enum Event {
     Lyrics {
         uri: String,
         result: Result<Option<crate::lyrics::Lyrics>, String>,
+    },
+    /// What is translated so far, or why it stopped.
+    LyricsTranslated {
+        uri: String,
+        result: Result<crate::translation::Lines, crate::translation::Failure>,
     },
     /// The account's playlist tree, folders and all, and which of its
     /// playlists take songs from this account.
@@ -2158,6 +2169,7 @@ struct Worker {
     /// other request reports.
     rootlist_pending: bool,
     album_type_lookup: AlbumTypeLookup,
+    translating: Option<tokio::task::JoinHandle<()>>,
     /// Saved shows waiting for the streaming session to say which are audiobooks.
     audiobook_lookup: BTreeSet<String>,
     /// Library playlists the Web API listed blank, waiting for the streaming
@@ -2287,6 +2299,7 @@ impl Worker {
             heard: None,
             rootlist_pending: false,
             album_type_lookup: AlbumTypeLookup::default(),
+            translating: None,
             audiobook_lookup: BTreeSet::new(),
             playlist_header_lookup: PlaylistHeaderLookup::default(),
             radio_waiting: BTreeMap::new(),
@@ -3174,6 +3187,7 @@ impl Worker {
                     });
                 }
                 Command::Lyrics(request) => self.fetch_lyrics(*request),
+                Command::TranslateLyrics { uri, lines, to } => self.translate_lyrics(uri, lines, to),
                 Command::Rootlist => self.fetch_rootlist(),
                 Command::RootlistFinished { generation, result } => {
                     self.on_rootlist_finished(generation, result);
@@ -5260,6 +5274,34 @@ impl Worker {
         self.start_album_type_lookup();
     }
 
+    fn translate_lyrics(&mut self, uri: String, lines: Vec<String>, to: &'static str) {
+        if let Some(earlier) = self.translating.take() {
+            earlier.abort();
+        }
+        let http = self.http.client();
+        let events = self.events.clone();
+        let waker = self.waker.clone();
+        let cache_dir = self.dirs.lyrics_cache_dir();
+        self.translating = Some(tokio::spawn(async move {
+            let send = |result| {
+                let _ = events.send(Event::LyricsTranslated { uri: uri.clone(), result });
+                waker.wake();
+            };
+            let result = match http {
+                Ok(http) => {
+                    crate::translation::fetch(&http, &cache_dir, &lines, to, |known| {
+                        send(Ok(known.clone()));
+                    })
+                    .await
+                }
+                Err(_) => Err(crate::translation::Failure::Unreachable),
+            };
+            if let Err(failure) = result {
+                send(Err(failure));
+            }
+        }));
+    }
+
     fn fetch_lyrics(&self, request: LyricsRequest) {
         let http = self.http.client();
         let events = self.events.clone();
@@ -5270,6 +5312,15 @@ impl Worker {
             // A local file's own words go first, then Spotify's: they
             // follow the recording exactly. Everything else, a signed-out
             // session included, falls back to LRCLIB.
+            // Words timed one by one, found before, need no other source.
+            if request.local_file.is_none()
+                && let Some(Some(timed)) = crate::word_sync::cached(&cache_dir, &request.query)
+            {
+                let _ = events.send(Event::Lyrics { uri: request.uri, result: Ok(Some(timed)) });
+                waker.wake();
+                return;
+            }
+            let streamed = request.local_file.is_none();
             let own = match request.local_file {
                 Some(file) => tokio::task::spawn_blocking(move || crate::local_tags::lyrics(&file))
                     .await
@@ -5283,18 +5334,30 @@ impl Worker {
             };
             let result = match exact {
                 Some(found) => Ok(Some(found)),
-                None => match http {
-                    Ok(http) => crate::lyrics::fetch(&http, &cache_dir, &request.query)
+                None => match &http {
+                    Ok(http) => crate::lyrics::fetch(http, &cache_dir, &request.query)
                         .await
                         .map_err(|error| format!("{error:#}")),
-                    Err(error) => Err(error),
+                    Err(error) => Err(error.clone()),
                 },
             };
+            // The words show at once; their own times follow when there are
+            // any for this recording.
+            let known = result.as_ref().ok().cloned().flatten();
             let _ = events.send(Event::Lyrics {
-                uri: request.uri,
+                uri: request.uri.clone(),
                 result,
             });
             waker.wake();
+            if streamed
+                && let Ok(http) = http
+                && crate::word_sync::cached(&cache_dir, &request.query).is_none()
+                && let Some(timed) =
+                    crate::word_sync::fetch(&http, &cache_dir, &request.query, known.as_ref()).await
+            {
+                let _ = events.send(Event::Lyrics { uri: request.uri, result: Ok(Some(timed)) });
+                waker.wake();
+            }
         });
     }
 

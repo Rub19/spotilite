@@ -134,6 +134,13 @@ fn commands(app: &App) -> Vec<(Entry, &'static str)> {
         if app.ab_loop.is_some() {
             add(Icon::Repeat, "Clear A-B loop", Action::ClearAbLoop);
         }
+        if !now.is_episode {
+            add(
+                Icon::Mic,
+                if app.karaoke { "Leave karaoke" } else { "Karaoke" },
+                Action::ToggleKaraoke,
+            );
+        }
         if super::lyrics_card::offered(app) {
             add(
                 Icon::Sparkles,
@@ -206,6 +213,18 @@ fn commands(app: &App) -> Vec<(Entry, &'static str)> {
         },
         Action::ToggleEcoMode,
     );
+    add(
+        Icon::Globe,
+        if app.settings.lyrics_translate {
+            "Stop translating the lyrics"
+        } else {
+            "Translate the lyrics"
+        },
+        Action::ToggleTranslation,
+    );
+    if app.studio_available() {
+        add(Icon::AudioLines, "Sound studio", Action::ShowDialog(Dialog::Sound));
+    }
     if app.audio_processing_available() {
         add(
             Icon::AudioLines,
@@ -385,6 +404,35 @@ fn eq_presets(app: &App, words: &[&str]) -> Vec<Entry> {
         .collect()
 }
 
+/// The studio's ready-made sounds for "son" or "studio", then those the next
+/// words begin.
+fn studio_presets(app: &App, words: &[&str]) -> Vec<Entry> {
+    let locale = app.locale;
+    let studio = gettext(locale, "Sound studio");
+    let Some((first, rest)) = words.split_first() else {
+        return Vec::new();
+    };
+    if first.len() < 3 || !app.studio_available() || !begins(&[first], &format!("{studio} sound studio")) {
+        return Vec::new();
+    }
+    let mixes = crate::sound::MIXES.iter().map(|mix| {
+        let mut sound = app.settings.sound;
+        sound.mix(mix);
+        (mix.name, Action::SetSound(sound))
+    });
+    let moods = crate::sound::MOODS
+        .iter()
+        .enumerate()
+        .map(|(index, mood)| (mood.name, Action::ApplyMood(index)));
+    mixes
+        .chain(moods)
+        .map(|(english, run)| (gettext(locale, english), english, run))
+        .filter(|(name, english, _)| rest.is_empty() || begins(rest, &format!("{name} {english}")))
+        .map(|(name, _, run)| Entry::command(Icon::AudioLines, format!("{studio} : {name}"), run))
+        .take(if rest.is_empty() { 3 } else { MOST_ROWS })
+        .collect()
+}
+
 /// "minuteur 30" or "volume 40": a command's words with a number.
 fn with_number(app: &App, words: &[&str]) -> Option<Entry> {
     let number: u32 = words.iter().find_map(|word| word.parse().ok())?;
@@ -543,6 +591,7 @@ fn entries(
     // Turning the equalizer on or off stays above its presets.
     let place = usize::from(words.len() == 1 && !rows.is_empty());
     rows.splice(place..place, eq_presets(app, &words));
+    rows.splice(place..place, studio_presets(app, &words));
     if let Some(entry) = with_value(app, &words).or_else(|| with_number(app, &words)) {
         rows.insert(0, entry);
     }

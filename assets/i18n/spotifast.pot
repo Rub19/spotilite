@@ -5133,3 +5133,331 @@ msgstr ""
 #: src/ui/command_bar.rs
 msgid "Go to {time}"
 msgstr ""
+
+#: src/ui/sound.rs
+msgid "Voice"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Bass"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Drums"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Other instruments"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Sound studio"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "The sound studio works with the built-in player only."
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "The music is playing on another device, whose sound stays as it is."
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Instruments"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Effects"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Hear only: {name}"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Mute: {name}"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Original"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Karaoke"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Voice only"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Clear voice"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "No drums"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "No bass"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Drums and bass"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Big beat"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "No effect"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Slowed and reverb"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Nightcore"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Concert"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Night"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Lo-fi"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Sound that turns"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Headphones"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Big bass"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Bass boost"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Clarity"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Stereo width"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Reverb"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Night mode"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Warmth"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Muffled"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Turning sound (8D)"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Speakers in headphones"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Pitch"
+msgstr ""
+
+#: src/ui/lyrics.rs
+msgid "Translate the lyrics"
+msgstr ""
+
+#: src/ui/lyrics.rs
+msgid "Translate into"
+msgstr ""
+
+#: src/ui/lyrics.rs
+msgid "All songs: {seconds} s"
+msgstr ""
+
+#: src/ui/lyrics.rs
+msgid "All lyrics sooner"
+msgstr ""
+
+#: src/ui/lyrics.rs
+msgid "All lyrics later"
+msgstr ""
+
+#: src/ui/lyrics.rs
+msgid "Reset for all songs"
+msgstr ""
+
+#: src/ui/lyrics.rs
+msgid "Sing higher"
+msgstr ""
+
+#: src/ui/lyrics.rs
+msgid "Sing lower"
+msgstr ""
+
+#: src/ui/lyrics.rs
+msgid "Key {key}"
+msgstr ""
+
+#: src/ui/lyrics.rs
+msgid "Guide voice"
+msgstr ""
+
+#: src/ui/command_bar.rs
+msgid "Leave karaoke"
+msgstr ""
+
+#: src/ui/command_bar.rs
+msgid "Stop translating the lyrics"
+msgstr ""
+
+#: src/app.rs
+msgid "The free translation service is used up for today. It works again tomorrow."
+msgstr ""
+
+#: src/app.rs
+msgid "The translation service did not answer."
+msgstr ""
+
+#: src/app.rs
+msgid "The voice can only be turned down for music playing on this computer."
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Moods"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Fine tuning"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Raise or lower each instrument. A little of each stays in the others."
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Pick a mood: it changes the sound in one click."
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Adjust each detail. Double-click a name to put it back."
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Solo"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Tone"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Music"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "The song as it was made"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Slower, deeper, with echo"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Faster and higher"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "As if you were in the hall"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Quiet and loud parts closer together"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Soft and warm, like an old tape"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "The music goes around your head"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Easier on the ears for long listening"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Much deeper and stronger"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "More weight in the lows"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Brighter voices and cymbals"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "A rounder, older sound"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "As if from the next room"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Narrower or wider around you"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "The echo of a large room"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Goes around you, with headphones"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Less tiring for the ears"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Lower or higher, same speed"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Slower or faster, same pitch"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "No loud surprises, quiet parts heard"
+msgstr ""
+
+#: src/ui/sound.rs
+msgid "Surroundings"
+msgstr ""

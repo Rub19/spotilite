@@ -229,6 +229,10 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
                 Action::ShowDialog(Dialog::Shortcuts),
             );
             key(Modifiers::NONE, Key::Slash, Action::FocusSearch);
+            if is_fullscreen_lyrics {
+                key(Modifiers::NONE, Key::K, Action::ToggleKaraoke);
+                key(Modifiers::NONE, Key::T, Action::ToggleTranslation);
+            }
             // As in a video player: 3 goes to 30% of the song.
             if let Some(length) = length {
                 // A French keyboard types "'" and "-" with its 4 and 6 keys.

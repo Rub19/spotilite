@@ -1,6 +1,6 @@
-# Reste à faire : publier la 0.21.0
+# Reste à faire : publier la 0.22.0
 
-Le code de la 0.21.0 est sur `main` et ses tests passent (1652, aucun échec). Il manque seulement la version officielle, à publier depuis le PC qui a la clé de signature.
+Le code de la 0.22.0 est sur `main` et ses tests passent (1682, aucun échec). La 0.21.0 n'a pas été publiée : la 0.22.0 contient tout. Il manque seulement la version officielle, à publier depuis le PC qui a la clé de signature.
 
 ## Sur le PC qui a la clé
 
@@ -24,11 +24,11 @@ Le code de la 0.21.0 est sur `main` et ses tests passent (1652, aucun échec). I
    python packaging/release.py --publish
    ```
 
-5. Vérifier que la page des Releases montre la 0.21.0 avec trois fichiers : le `.zip`, `checksums.txt` et `checksums.txt.sig`.
+5. Vérifier que la page des Releases montre la 0.22.0 avec trois fichiers : le `.zip`, `checksums.txt` et `checksums.txt.sig`.
 
 ## Ensuite
 
 - [ ] Garder une copie de la clé dans un endroit sûr : sans elle, plus aucune mise à jour automatique.
-- [ ] Sur le PC relié à la télé, remplacer la version d'essai 0.21.0 par la version officielle (même numéro, donc pas de mise à jour automatique).
+- [ ] Sur le PC relié à la télé, remplacer la version d'essai 0.22.0 par la version officielle (même numéro, donc pas de mise à jour automatique).
 - [ ] Soloist reste bloqué sur « Connecting » depuis un ordinateur (bug côté Spotify, spotify/soloist#35). En attendant, utiliser le lecteur intégré, ou essayer l'association depuis un téléphone.
 - [ ] Supprimer ce fichier une fois tout fait.

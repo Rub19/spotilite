@@ -914,7 +914,12 @@ pub struct LyricsBackdrop {
     texture: Option<egui::TextureHandle>,
     /// Whether `texture` has no see-through pixel.
     opaque: bool,
+    /// The backdrop this one takes over from, and since when.
+    leaving: Option<(egui::TextureHandle, Instant)>,
 }
+
+/// How long one song's backdrop takes to give way to the next one's.
+const BACKDROP_CHANGE: Duration = Duration::from_millis(1200);
 
 /// How long a backdrop whose artwork failed to download waits to ask again.
 const BACKDROP_RETRY: Duration = Duration::from_secs(3);
@@ -939,6 +944,7 @@ impl LyricsBackdrop {
                 uri: uri.map(str::to_owned),
                 texture: self.texture.take().filter(|_| uri.is_some()),
                 opaque: self.opaque,
+                leaving: self.leaving.take().filter(|_| uri.is_some()),
                 ..Default::default()
             };
         }
@@ -956,7 +962,7 @@ impl LyricsBackdrop {
                 let result = match inner.fetch(&url).await {
                     Ok(bytes) => inner
                         .runtime
-                        .spawn_blocking(move || blurred_background(&bytes, BACKDROP_SIDE, LYRICS_BLUR))
+                        .spawn_blocking(move || blurred_background(&bytes, BACKDROP_SIDE, LYRICS_BLUR).map(vivid))
                         .await
                         .map_err(|error| error.to_string()),
                     Err(error) => Err(error),
@@ -968,12 +974,19 @@ impl LyricsBackdrop {
         if let Some(receiver) = &self.pending {
             match receiver.try_recv() {
                 Ok(Ok(image)) => {
+                    // Only whole pictures: one seen through another would
+                    // show the window between them.
+                    let was_opaque = self.opaque;
                     self.opaque = image
                         .as_ref()
                         .is_some_and(|image| image.pixels().iter().all(|pixel| pixel.a() == 255));
+                    let last = self.texture.take();
                     self.texture = image.map(|image| {
                         ctx.load_texture("lyrics-backdrop", image, egui::TextureOptions::LINEAR)
                     });
+                    self.leaving = last
+                        .filter(|_| was_opaque && self.opaque && !crate::motion::reduced(ctx))
+                        .map(|last| (last, Instant::now()));
                     self.pending = None;
                 }
                 Ok(Err(_)) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {
@@ -986,6 +999,19 @@ impl LyricsBackdrop {
             }
         }
         self.texture.as_ref()
+    }
+
+    /// The backdrop still giving way to the one last handed out, and how far
+    /// that one has come, from 0 to 1. Lets go of it once it is covered.
+    pub fn leaving(&mut self, ctx: &egui::Context) -> Option<(egui::TextureId, egui::Vec2, f32)> {
+        let (texture, since) = self.leaving.as_ref()?;
+        let come = since.elapsed().as_secs_f32() / BACKDROP_CHANGE.as_secs_f32();
+        if come >= 1.0 {
+            self.leaving = None;
+            return None;
+        }
+        ctx.request_repaint_after(Duration::from_millis(33));
+        Some((texture.id(), texture.resolution_vec2(), come))
     }
 
     /// Whether the backdrop last handed out fills its whole picture. A
@@ -1135,6 +1161,20 @@ fn blurred_image(image: image::DynamicImage, side: u32, sigma: f32) -> egui::Col
         [image.width() as usize, image.height() as usize],
         image.as_raw(),
     )
+}
+
+/// Livelier colours for a backdrop, which the blur greys and the view then
+/// darkens. Greys stay grey.
+fn vivid(mut image: egui::ColorImage) -> egui::ColorImage {
+    const MORE: f32 = 1.45;
+    for pixel in image.pixels_mut() {
+        let [r, g, b, a] = pixel.to_array().map(f32::from);
+        let grey = 0.299 * r + 0.587 * g + 0.114 * b;
+        // Premultiplied: no channel may pass the alpha.
+        let more = |channel: f32| (grey + (channel - grey) * MORE).clamp(0.0, a).round() as u8;
+        *pixel = egui::Color32::from_rgba_premultiplied(more(r), more(g), more(b), a as u8);
+    }
+    image
 }
 
 /// Decodes artwork, within the same bounds as every other decode here.
@@ -1795,6 +1835,22 @@ mod tests {
         assert_eq!(held, Some(shown), "the old backdrop stays");
         assert!(backdrop.is_opaque(), "and it is still whole");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_vivid_backdrop_keeps_greys_and_see_through_parts() {
+        use egui::Color32;
+        let glass = Color32::from_rgba_premultiplied(40, 10, 10, 60);
+        let image = egui::ColorImage::new(
+            [3, 1],
+            vec![Color32::from_gray(90), Color32::from_rgb(120, 60, 60), glass],
+        );
+        let vivid = super::vivid(image);
+        let pixels = vivid.pixels();
+        assert_eq!(pixels[0], Color32::from_gray(90));
+        assert!(pixels[1].r() > 120 && pixels[1].g() < 60);
+        assert_eq!(pixels[2].a(), 60);
+        assert!(pixels[2].r() <= 60);
     }
 
     #[test]

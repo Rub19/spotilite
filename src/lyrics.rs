@@ -49,6 +49,11 @@ pub struct Line {
     /// When the line starts; `None` in lyrics that carry no timing.
     pub at_ms: Option<u32>,
     pub text: String,
+    /// When a word or syllable starts, in milliseconds, and at which
+    /// character: from the sources that time them. One at the line's length
+    /// is where the last word ends.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub marks: Vec<(u32, u32)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,6 +63,13 @@ pub struct Lyrics {
     pub synced: bool,
     /// The database knows there are no words.
     pub instrumental: bool,
+    /// How long a syllable of this song takes, 0 before
+    /// [`Lyrics::prepare`].
+    #[serde(skip)]
+    pub pace_ms: u32,
+    /// Whether its words end in silent e's.
+    #[serde(skip)]
+    pub silent_e: bool,
 }
 
 impl Lyrics {
@@ -87,26 +99,22 @@ pub fn from_spotify(json: &serde_json::Value) -> Option<Lyrics> {
         .as_array()?
         .iter()
         .filter_map(|line| {
-            let text = line.get("words")?.as_str()?.trim();
-            if text.is_empty() || text == "\u{266a}" {
+            let words = line.get("words")?.as_str()?;
+            let text = words.trim();
+            // A timed line without words ends the one before it.
+            let silent = text.is_empty() || text == "\u{266a}";
+            if silent && !synced {
                 return None;
             }
-            let at_ms = line
-                .get("startTimeMs")
-                .and_then(|value| {
-                    value
-                        .as_str()
-                        .and_then(|text| text.parse().ok())
-                        .or_else(|| value.as_u64().and_then(|n| u32::try_from(n).ok()))
-                })
-                .filter(|_| synced);
+            let at_ms = milliseconds(line.get("startTimeMs")).filter(|_| synced);
             Some(Line {
                 at_ms,
-                text: text.to_string(),
+                text: if silent { String::new() } else { text.to_string() },
+                marks: if synced { spotify_marks(line, words) } else { Vec::new() },
             })
         })
         .collect();
-    if lines.is_empty() {
+    if lines.iter().all(|line| line.text.is_empty()) {
         return None;
     }
     let synced = synced && lines.iter().all(|line| line.at_ms.is_some());
@@ -114,7 +122,44 @@ pub fn from_spotify(json: &serde_json::Value) -> Option<Lyrics> {
         lines,
         synced,
         instrumental: false,
+        ..Lyrics::default()
     })
+}
+
+/// Spotify writes its times as text or as numbers.
+fn milliseconds(value: Option<&serde_json::Value>) -> Option<u32> {
+    let value = value?;
+    value
+        .as_str()
+        .and_then(|text| text.parse().ok())
+        .or_else(|| value.as_u64().and_then(|n| u32::try_from(n).ok()))
+}
+
+/// The syllables of the rare lines Spotify times them for: each its start
+/// and its length in characters.
+fn spotify_marks(line: &serde_json::Value, words: &str) -> Vec<(u32, u32)> {
+    let Some(syllables) = line.get("syllables").and_then(|value| value.as_array()) else {
+        return Vec::new();
+    };
+    let trimmed = words.chars().take_while(|c| c.is_whitespace()).count() as u64;
+    let length = words.trim().chars().count() as u64;
+    let mut at = 0u64;
+    let mut marks: Vec<(u32, u32)> = Vec::new();
+    for syllable in syllables {
+        let (Some(start), Some(chars)) = (
+            milliseconds(syllable.get("startTimeMs")),
+            milliseconds(syllable.get("numChars")),
+        ) else {
+            return Vec::new();
+        };
+        let from = at.saturating_sub(trimmed);
+        at += u64::from(chars);
+        if from >= length || marks.last().is_some_and(|last| last.0 > start) {
+            return Vec::new();
+        }
+        marks.push((start, from as u32));
+    }
+    marks
 }
 
 /// The cached answer at `path`, while it is fresh.
@@ -327,10 +372,12 @@ async fn get_from<T: DeserializeOwned>(
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-struct Record {
+pub(crate) struct Record {
     track_name: String,
     artist_name: String,
-    duration: Option<f64>,
+    pub(crate) duration: Option<f64>,
+    pub(crate) has_word_sync: bool,
+    pub(crate) lyricsfile: Option<String>,
     instrumental: bool,
     synced_lyrics: Option<String>,
     plain_lyrics: Option<String>,
@@ -363,6 +410,7 @@ impl Record {
                     lines,
                     synced: true,
                     instrumental: false,
+                    ..Lyrics::default()
                 });
             }
         }
@@ -373,10 +421,12 @@ impl Record {
                 .map(|line| Line {
                     at_ms: None,
                     text: line.trim_end().to_string(),
+                    ..Line::default()
                 })
                 .collect(),
             synced: false,
             instrumental: false,
+            ..Lyrics::default()
         })
     }
 }
@@ -406,6 +456,26 @@ fn score(record: &Record, query: &Query) -> Option<i64> {
         score += 50;
     }
     Some(score)
+}
+
+/// Whether `record` names the song asked for.
+pub(crate) fn same_song(record: &Record, query: &Query) -> bool {
+    loose_match(&record.track_name, &clean_title(&query.title))
+        && loose_match(&record.artist_name, &clean_artist(&query.artist))
+}
+
+/// Every transcription LRCLIB offers for `query`.
+pub(crate) async fn search(http: &reqwest::Client, query: &Query) -> Result<Vec<Record>> {
+    let title = clean_title(&query.title);
+    let artist = clean_artist(&query.artist);
+    if title.is_empty() || artist.is_empty() {
+        return Ok(Vec::new());
+    }
+    let asked = [
+        ("artist_name", artist.as_str()),
+        ("track_name", title.as_str()),
+    ];
+    Ok(get_from(http, API, "/search", &asked).await?.unwrap_or_default())
 }
 
 fn pick(records: Vec<Record>, query: &Query) -> Option<Record> {
@@ -666,6 +736,7 @@ pub fn from_text(text: &str) -> Option<Lyrics> {
             lines: timed,
             synced: true,
             instrumental: false,
+            ..Lyrics::default()
         });
     }
     Some(Lyrics {
@@ -675,10 +746,12 @@ pub fn from_text(text: &str) -> Option<Lyrics> {
             .map(|line| Line {
                 at_ms: None,
                 text: line.trim_end().to_string(),
+                ..Line::default()
             })
             .collect(),
         synced: false,
         instrumental: false,
+        ..Lyrics::default()
     })
 }
 
@@ -687,8 +760,17 @@ pub fn from_text(text: &str) -> Option<Lyrics> {
 /// Parses `[mm:ss.xx]` lines. A line may open with several stamps when the
 /// same words repeat; tags such as `[ar:...]` carry no digits and are
 /// skipped. The result is sorted by time.
+///
+/// `<mm:ss.xx>` stamps inside a line time its words, and an `[offset:...]`
+/// tag brings every line that many milliseconds forward.
 pub fn parse_lrc(text: &str) -> Vec<Line> {
     let mut lines = Vec::new();
+    let offset = text
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("[offset:")?.strip_suffix(']'))
+        .find_map(|value| value.trim().parse::<i32>().ok())
+        .unwrap_or(0);
+    let moved = |at: u32| at.saturating_add_signed(offset.saturating_neg());
     for raw in text.lines() {
         let mut rest = raw.trim_start();
         let mut times = Vec::new();
@@ -699,11 +781,18 @@ pub fn parse_lrc(text: &str) -> Vec<Line> {
         if times.is_empty() {
             continue;
         }
-        let body = rest.trim();
+        let (text, marks) = word_stamps(rest.trim());
+        // Words are timed for one place in the song only.
+        let marks: Vec<_> = if times.len() == 1 {
+            marks.into_iter().map(|(at, from)| (moved(at), from)).collect()
+        } else {
+            Vec::new()
+        };
         for at_ms in times {
             lines.push(Line {
-                at_ms: Some(at_ms),
-                text: body.to_string(),
+                at_ms: Some(moved(at_ms)),
+                text: text.clone(),
+                marks: marks.clone(),
             });
         }
     }
@@ -711,10 +800,44 @@ pub fn parse_lrc(text: &str) -> Vec<Line> {
     lines
 }
 
+/// `text` without its `<mm:ss.xx>` stamps, and what each of them times.
+fn word_stamps(text: &str) -> (String, Vec<(u32, u32)>) {
+    let mut words = String::with_capacity(text.len());
+    let mut marks: Vec<(u32, u32)> = Vec::new();
+    let mut rest = text;
+    while let Some(open) = rest.find('<') {
+        words.push_str(&rest[..open]);
+        rest = &rest[open..];
+        if let Some((at, length)) = stamp_within(rest, '<', '>') {
+            let from = words.trim_start().chars().count() as u32;
+            marks.push((at, from));
+            rest = &rest[length..];
+        } else {
+            words.push('<');
+            rest = &rest[1..];
+        }
+    }
+    words.push_str(rest);
+    let words = words.trim().to_string();
+    let length = words.chars().count() as u32;
+    if !marks.is_sorted() {
+        marks.clear();
+    }
+    // A stamp after the last word says where it ends.
+    for mark in &mut marks {
+        mark.1 = mark.1.min(length);
+    }
+    (words, marks)
+}
+
 /// A timestamp at the head of `text`: its milliseconds and its length.
 fn leading_stamp(text: &str) -> Option<(u32, usize)> {
-    let inner = text.strip_prefix('[')?;
-    let close = inner.find(']')?;
+    stamp_within(text, '[', ']')
+}
+
+fn stamp_within(text: &str, open: char, close: char) -> Option<(u32, usize)> {
+    let inner = text.strip_prefix(open)?;
+    let close = inner.find(close)?;
     let stamp = &inner[..close];
     let (minutes, seconds) = stamp.split_once(':')?;
     let (seconds, fraction) = match seconds.find(['.', ':']) {
@@ -731,7 +854,11 @@ fn leading_stamp(text: &str) -> Option<(u32, usize)> {
         Some(_) => return None,
         None => 0,
     };
-    Some((minutes * 60_000 + seconds * 1_000 + fraction_ms, close + 2))
+    let at = minutes
+        .checked_mul(60_000)?
+        .checked_add(seconds.checked_mul(1_000)?)?
+        .checked_add(fraction_ms)?;
+    Some((at, close + 2))
 }
 
 // ---- cache ------------------------------------------------------------------
@@ -741,7 +868,7 @@ struct Cached {
     found: Option<Lyrics>,
 }
 
-fn cache_key(query: &Query) -> String {
+pub(crate) fn cache_key(query: &Query) -> String {
     let digest = Sha1::digest(
         format!(
             "{}|{}|{}|{}",
@@ -1029,6 +1156,7 @@ mod tests {
             instrumental: false,
             synced_lyrics: synced.then(|| "[00:01.00] a".to_string()),
             plain_lyrics: Some("a".to_string()),
+            ..Record::default()
         }
     }
 
@@ -1067,11 +1195,48 @@ mod tests {
     }
 
     #[test]
+    fn an_offset_moves_the_lines_and_a_huge_stamp_is_no_stamp() {
+        let lines = parse_lrc("[offset:+500]\n[00:10.00]a\n[99999999:00]b");
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].at_ms, Some(9_500));
+        assert_eq!(parse_lrc("[offset:-250]\n[00:10]a")[0].at_ms, Some(10_250));
+    }
+
+    #[test]
+    fn word_stamps_leave_the_text() {
+        let lines = parse_lrc("[00:10.00] <00:10.00> I <00:10.40> <3 you <00:11.00>");
+        assert_eq!(lines[0].text, "I  <3 you");
+        assert_eq!(lines[0].marks, [(10_000, 0), (10_400, 2), (11_000, 9)]);
+    }
+
+    #[test]
+    fn spotify_silences_and_syllables_are_kept() {
+        let json = serde_json::json!({"lyrics": {"syncType": "SYLLABLE_SYNCED", "lines": [
+            {"startTimeMs": "1000", "words": "Hello you", "syllables": [
+                {"startTimeMs": "1000", "numChars": 2},
+                {"startTimeMs": "1300", "numChars": 4},
+                {"startTimeMs": "1700", "numChars": 3},
+            ]},
+            {"startTimeMs": "3000", "words": "\u{266a}", "syllables": []},
+            {"startTimeMs": "9000", "words": "Again"},
+            {"startTimeMs": "11000", "words": ""},
+        ]}});
+        let lyrics = from_spotify(&json).unwrap();
+        assert!(lyrics.synced);
+        assert_eq!(lyrics.lines[0].marks, [(1000, 0), (1300, 2), (1700, 6)]);
+        let words: Vec<_> = lyrics.lines.iter().map(|line| line.text.as_str()).collect();
+        assert_eq!(words, ["Hello you", "", "Again", ""]);
+        let empty = serde_json::json!({"lyrics": {"syncType": "LINE_SYNCED", "lines": [{"startTimeMs": "0", "words": ""}]}});
+        assert!(from_spotify(&empty).is_none());
+    }
+
+    #[test]
     fn the_active_line_is_the_last_one_started() {
         let lyrics = Lyrics {
             lines: parse_lrc("[00:05]a\n[00:10]b\n[00:15]c"),
             synced: true,
             instrumental: false,
+            ..Lyrics::default()
         };
         assert_eq!(lyrics.active_line(0), None);
         assert_eq!(lyrics.active_line(5_000), Some(0));
@@ -1081,6 +1246,7 @@ mod tests {
             lines: vec![Line::default()],
             synced: false,
             instrumental: false,
+            ..Lyrics::default()
         };
         assert_eq!(plain.active_line(5_000), None);
     }

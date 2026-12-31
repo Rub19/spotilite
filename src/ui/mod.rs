@@ -13,8 +13,9 @@ mod keys;
 pub mod library;
 mod line;
 pub mod login;
-mod lyrics;
+pub mod lyrics;
 pub(crate) mod lyrics_card;
+pub(crate) mod sound;
 mod mini_player;
 pub mod new_releases;
 pub mod player_bar;
@@ -88,14 +89,17 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         );
     }
     if app.lyrics_fullscreen.is_some() {
+        let whole = ui.max_rect();
         let shown = lyrics::before_player_bar(app, ui);
         player_bar::show_faded(app, ui, shown);
+        lyrics::fullscreen(app, ui);
+        let bar = Rect::from_min_max(
+            egui::pos2(whole.left(), whole.bottom() - theme::PLAYER_BAR_HEIGHT),
+            whole.max,
+        );
+        lyrics::resting_strip(app, ui, bar, shown);
     } else {
         player_bar::show(app, ui);
-    }
-    if app.lyrics_fullscreen.is_some() {
-        lyrics::fullscreen(app, ui);
-    } else {
         if app.settings.sidebar_shown() {
             sidebar::show(app, ui);
         }

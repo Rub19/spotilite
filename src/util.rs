@@ -286,18 +286,19 @@ pub fn open_spotify_url(uri: &str) -> Option<String> {
     Some(format!("https://open.spotify.com/{kind}/{id}"))
 }
 
-/// The menu-bar shape for macOS: the tile with the bars punched out. macOS template images use only the alpha channel and paint the
-/// shape themselves, black in a light menu bar and white in a dark one.
+/// The menu-bar shape for macOS: the tile with the letter punched out.
+/// macOS template images use only the alpha channel and paint the shape
+/// themselves, black in a light menu bar and white in a dark one.
 pub fn tray_template_rgba(size: usize) -> Vec<u8> {
-    let mut rgba = mark_rgba(size, false);
-    for pixel in rgba.as_chunks_mut::<4>().0 {
-        // The bars are the dark colour; make them holes instead.
-        if pixel[1] < 128 {
-            pixel[3] = 0;
+    let mut rgba = Vec::with_capacity(size * size * 4);
+    let unit = size as f32 / 128.0;
+    for y in 0..size {
+        for x in 0..size {
+            let at = ((x as f32 + 0.5) / unit, (y as f32 + 0.5) / unit);
+            let tile = (0.5 - tile_distance(at) * unit).clamp(0.0, 1.0);
+            let letter = (0.5 - (letter_distance(at) - LETTER_RADIUS) * unit).clamp(0.0, 1.0);
+            rgba.extend([0, 0, 0, ((tile - letter).max(0.0) * 255.0) as u8]);
         }
-        pixel[0] = 0;
-        pixel[1] = 0;
-        pixel[2] = 0;
     }
     rgba
 }
@@ -305,9 +306,64 @@ pub fn tray_template_rgba(size: usize) -> Vec<u8> {
 /// The mark rasterised to pixels: the window icon, the trays and the logo
 /// drawn in the app (`theme::logo`) all use this one picture.
 ///
-/// It is the polished mark at every size: dark bars on a green tile.
+/// A glowing S, from mint to violet, on a tile the colour of the night.
 pub fn app_icon_rgba(size: usize) -> Vec<u8> {
-    mark_rgba(size, true)
+    const NIGHT: [[f32; 3]; 2] = [[44.0, 40.0, 92.0], [11.0, 12.0, 32.0]];
+    /// The light runs down the letter through these.
+    const LIGHT: [[f32; 3]; 4] = [
+        [156.0, 255.0, 194.0],
+        [38.0, 228.0, 156.0],
+        [30.0, 194.0, 228.0],
+        [112.0, 128.0, 255.0],
+    ];
+    let mut rgba = vec![0u8; size * size * 4];
+    let unit = size as f32 / 128.0;
+    // The smallest have a stronger letter and less of a halo, which would
+    // only blur it.
+    let small = size <= 32;
+    let (radius, halo) = if small { (LETTER_RADIUS + 1.6, 0.2) } else { (LETTER_RADIUS, 0.36) };
+    for (index, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        // The pixel's centre in the mark's own units.
+        let at = (
+            ((index % size) as f32 + 0.5) / unit,
+            ((index / size) as f32 + 0.5) / unit,
+        );
+        let tile = tile_distance(at);
+        let coverage = (0.5 - tile * unit).clamp(0.0, 1.0);
+        if coverage <= 0.0 {
+            continue;
+        }
+        let night = mix(NIGHT[0], NIGHT[1], (at.0 + at.1) / 256.0);
+        // A thin rim keeps the tile's shape on a dark taskbar.
+        let night = mix(night, [150.0, 160.0, 230.0], (1.0 + tile / 2.2).clamp(0.0, 1.0) * 0.28);
+        let along = ((at.1 - 16.0) / 96.0).clamp(0.0, 0.999) * 3.0;
+        let light = mix(LIGHT[along as usize], LIGHT[along as usize + 1], along.fract());
+        let line = letter_distance(at);
+        let letter = line - radius;
+        let glow = (-letter.max(0.0) / 11.0).exp() * halo;
+        // Brighter along its middle, like a tube of light.
+        let tube = mix(light, [255.0; 3], (1.0 - line / radius).max(0.0) * 0.28);
+        let colour = mix(mix(night, light, glow), tube, (0.5 - letter * unit).clamp(0.0, 1.0));
+        // Pictures larger than the app shows are dithered: spread this far,
+        // the soft shades would show as bands.
+        let shade = |channel: usize| {
+            let dither = if size > 1024 {
+                let grain = 52.982_92 * (0.067_110_56 * (index % size + 47 * channel) as f32
+                    + 0.005_837_15 * (index / size) as f32).fract();
+                grain.fract() - 0.5
+            } else {
+                0.0
+            };
+            (colour[channel] + dither).round() as u8
+        };
+        *pixel = [
+            shade(0),
+            shade(1),
+            shade(2),
+            (coverage * 255.0) as u8,
+        ];
+    }
+    rgba
 }
 
 /// Mixes two colours, `t` of the way from `a` to `b`.
@@ -320,64 +376,39 @@ fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     ]
 }
 
-/// How far `p` is from a vertical bar with round ends, its centre line
-/// running from `top` to `bottom` at `x`, `radius` wide on each side: zero
-/// or less inside it.
-fn bar_distance(p: (f32, f32), x: f32, top: f32, bottom: f32, radius: f32) -> f32 {
-    let y = p.1.clamp(top, bottom);
-    ((p.0 - x).powi(2) + (p.1 - y).powi(2)).sqrt() - radius
-}
-
-/// Spotilite's mark on a 128-unit square: a rounded tile filling the
-/// square, holding three thick equalizer bars with round ends. The tile
-/// fills its box like other taskbar icons so it reads at 16-24 px.
-/// `polished` shades the tile green from top-left to bottom-right; plain is
-/// flat green, for the tray template. The bars are dark in both.
-fn mark_rgba(size: usize, polished: bool) -> Vec<u8> {
-    const INK: [f32; 3] = [10.0, 16.0, 12.0];
-    /// Each bar's centre x and the top and bottom of its centre line.
-    const BARS: [(f32, f32, f32); 3] = [(37.0, 54.0, 82.0), (64.0, 32.0, 96.0), (91.0, 44.0, 88.0)];
-    const BAR_RADIUS: f32 = 10.5;
-    /// The tile's half width and corner radius.
+/// How far `at`, on the mark's 128-unit square, is from the rounded tile that
+/// fills it: zero or less inside. It fills its box like other taskbar icons,
+/// so it reads at 16-24 px.
+fn tile_distance(at: (f32, f32)) -> f32 {
     const HALF: f32 = 62.0;
     const CORNER: f32 = 30.0;
-    let mut rgba = vec![0u8; size * size * 4];
-    let unit = size as f32 / 128.0;
-    for y in 0..size {
-        for x in 0..size {
-            // The pixel's centre in the mark's own units.
-            let u = (x as f32 + 0.5) / unit;
-            let v = (y as f32 + 0.5) / unit;
-            let qx = ((u - 64.0).abs() - (HALF - CORNER)).max(0.0);
-            let qy = ((v - 64.0).abs() - (HALF - CORNER)).max(0.0);
-            let tile = (qx * qx + qy * qy).sqrt() - CORNER;
-            let coverage = (0.5 - tile * unit).clamp(0.0, 1.0);
-            if coverage <= 0.0 {
-                continue;
-            }
-            let bar = BARS
-                .iter()
-                .map(|&(bx, top, bottom)| bar_distance((u, v), bx, top, bottom, BAR_RADIUS))
-                .fold(f32::MAX, f32::min);
-            let on_bar = (0.5 - bar * unit).clamp(0.0, 1.0);
-            let ground = if polished {
-                let t = ((u + v) / 256.0).clamp(0.0, 1.0);
-                let green = mix([120.0, 245.0, 160.0], [16.0, 168.0, 72.0], t);
-                // A soft sheen along the top edge.
-                let sheen = (1.0 - v / 40.0).clamp(0.0, 1.0) * 0.18;
-                mix(green, [255.0, 255.0, 255.0], sheen)
-            } else {
-                [30.0, 215.0, 96.0]
-            };
-            let colour = mix(ground, INK, on_bar);
-            let index = (y * size + x) * 4;
-            rgba[index] = colour[0].round() as u8;
-            rgba[index + 1] = colour[1].round() as u8;
-            rgba[index + 2] = colour[2].round() as u8;
-            rgba[index + 3] = (coverage * 255.0) as u8;
+    let past = |along: f32| ((along - 64.0).abs() - (HALF - CORNER)).max(0.0);
+    past(at.0).hypot(past(at.1)) - CORNER
+}
+
+/// Half the width of the letter's line.
+const LETTER_RADIUS: f32 = 9.8;
+
+/// How far `at` is from the line the S is drawn along: two arcs that meet in
+/// the middle of the square, the lower the upper turned half around.
+fn letter_distance(at: (f32, f32)) -> f32 {
+    const ARC: f32 = 20.5;
+    /// Where the upper arc ends, up and to the right of its centre.
+    const END: f32 = 0.62;
+    let distance = |x: f32, y: f32| {
+        // From the arc's centre, for the upper arc.
+        let y = y + ARC;
+        // It leaves out the quarter from its end round to the middle.
+        let beyond = x > 0.0 && y.atan2(x) > -END;
+        if beyond {
+            let end = (x - ARC * END.cos()).hypot(y + ARC * END.sin());
+            end.min(x.hypot(y - ARC))
+        } else {
+            (x.hypot(y) - ARC).abs()
         }
-    }
-    rgba
+    };
+    let (x, y) = (at.0 - 64.0, at.1 - 64.0);
+    distance(x, y).min(distance(-x, -y))
 }
 
 pub fn greeting(locale: Locale) -> Cow<'static, str> {
@@ -514,24 +545,27 @@ mod tests {
         ]
     }
 
-    /// The icon is dark bars on a green tile at every size, and the tray
-    /// template is the tile with the bars cut out.
+    /// The icon is a bright S on a dark tile at every size, and the tray
+    /// template is the tile with the letter cut out.
     #[test]
-    fn the_icon_is_dark_bars_on_a_green_tile() {
-        for size in [128, 24] {
+    fn the_icon_is_a_bright_letter_on_a_dark_tile() {
+        for size in [256, 128, 24] {
             let icon = app_icon_rgba(size);
-            // The middle bar, at the centre, is dark.
-            let bar = pixel(&icon, size, size / 2, size / 2);
-            assert!(bar[1] < 60 && bar[3] == 255, "bar at {size}: {bar:?}");
-            // Between the bars the tile is green and opaque.
-            let gap = pixel(&icon, size, size * 50 / 128, size / 2);
-            assert!(gap[1] > 150 && gap[1] > gap[0] + 50 && gap[3] == 255, "gap at {size}: {gap:?}");
+            let bright = |x: usize, y: usize| {
+                let [red, green, blue, alpha] = pixel(&icon, size, size * x / 128, size * y / 128);
+                assert_eq!(alpha, 255);
+                red.max(green).max(blue) > 180
+            };
+            // Its middle, and the outer side of each arc, but not the inner
+            // ones nor the openings.
+            assert!(bright(64, 64) && bright(44, 44) && bright(84, 84), "at {size}");
+            assert!(!bright(18, 64) && !bright(110, 64) && !bright(100, 50), "at {size}");
             // The rounded corners stay clear.
             assert_eq!(pixel(&icon, size, 0, 0)[3], 0);
         }
         let template = tray_template_rgba(44);
         assert_eq!(pixel(&template, 44, 22, 22)[3], 0);
-        assert_eq!(pixel(&template, 44, 22, 6), [0, 0, 0, 255]);
+        assert_eq!(pixel(&template, 44, 5, 22), [0, 0, 0, 255]);
     }
 
     #[test]
@@ -758,7 +792,7 @@ mod tests {
 fn write_icon_pngs() {
     let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target-icons");
     std::fs::create_dir_all(&out).unwrap();
-    for size in [16u32, 24, 32, 48, 64, 128, 256, 1024] {
+    for size in [16u32, 24, 32, 48, 64, 128, 256, 1024, 4096] {
         let rgba = app_icon_rgba(size as usize);
         image::RgbaImage::from_raw(size, size, rgba)
             .unwrap()

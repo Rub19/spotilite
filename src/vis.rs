@@ -146,6 +146,8 @@ pub struct Tapped {
     control: Arc<crate::sink::AudioControl>,
     tap: Arc<AudioTap>,
     eq: crate::eq::Processor,
+    /// The instruments and effects, before the equalizer.
+    studio: crate::sound::Processor,
     /// Player volume, used to calculate the limiter ceiling.
     volume: Box<dyn VolumeGetter + Send>,
     /// Whether this wrapper applies volume after the tap. Otherwise the inner
@@ -168,7 +170,9 @@ impl Tapped {
         eq: crate::eq::SharedEq,
         normalisation: Arc<std::sync::atomic::AtomicU64>,
     ) -> Self {
+        let meters = Arc::clone(&control.prefs().meters);
         Self {
+            studio: crate::sound::Processor::new(meters, SAMPLE_RATE),
             inner,
             control,
             tap,
@@ -209,11 +213,14 @@ impl Sink for Tapped {
     fn write(&mut self, packet: AudioPacket, converter: &mut Converter) -> SinkResult<()> {
         if self.control.take_processing_reset() {
             self.eq.reset();
+            self.studio.reset();
             self.limiter = crate::limiter::Limiter::new(f64::from(SAMPLE_RATE));
             self.tap.clear();
         }
         let packet = match packet {
             AudioPacket::Samples(mut samples) => {
+                let sound = self.control.prefs().sound();
+                self.studio.process(&mut samples, &sound);
                 self.eq.process(&mut samples);
                 // Post-EQ, pre-volume, pre-normalisation: the equalizer
                 // shapes what the bars show; the volume knob and the

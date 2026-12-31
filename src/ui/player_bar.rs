@@ -1211,6 +1211,11 @@ fn more_button(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>) {
             .filter(|(_, active)| *active)
             .map(|(label, _)| label.clone()),
     );
+    let studio = app.studio_available() && now.is_none_or(|now| now.local);
+    let studio_name = gettext(locale, "Sound studio").into_owned();
+    if studio && app.sound().works() {
+        working.push(studio_name.clone());
+    }
     let tip = if working.is_empty() {
         gettext(locale, "More").into_owned()
     } else {
@@ -1231,6 +1236,21 @@ fn more_button(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>) {
     fastframe_ui::Menu::new()
         .placement(fastframe_ui::PopoverPlacement::TopEnd)
         .show(&button, |menu| {
+            if studio
+                && super::widgets::menu_item(menu, &palette, Some(Icon::AudioLines), &studio_name)
+            {
+                app.actions.push(Action::ShowDialog(crate::model::Dialog::Sound));
+            }
+            if now.is_some_and(|now| !now.is_episode)
+                && super::widgets::menu_item(
+                    menu,
+                    &palette,
+                    Some(Icon::Mic),
+                    &gettext(locale, "Karaoke"),
+                )
+            {
+                app.actions.push(Action::ToggleKaraoke);
+            }
             super::widgets::menu_submenu(menu, &palette, Some(Icon::Moon), &sleep, |menu| {
                 sleep_items(app, menu);
             });

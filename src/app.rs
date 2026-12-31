@@ -803,6 +803,16 @@ pub struct App {
     pub command_bar: crate::ui::command_bar::CommandBar,
     /// The lyrics being made into an image, while its dialog is open.
     pub lyrics_card: Option<crate::ui::lyrics_card::Draft>,
+    /// The sound studio's open page.
+    pub studio_page: usize,
+    /// Singing along: big words in full screen, the voice turned down.
+    pub karaoke: bool,
+    /// How many semitones karaoke moves the song.
+    pub karaoke_key: i8,
+    /// The playing song's lines in the listener's language.
+    pub translation: Option<Translation>,
+    /// How far the sound is from the position shown, in milliseconds, eased.
+    heard_lead: std::cell::Cell<f64>,
     /// The category the Settings page shows, kept until the app closes.
     pub settings_tab: crate::ui::settings::Tab,
     /// The line the panel last positioned itself for (`Some(None)` before
@@ -1282,6 +1292,13 @@ fn link_recording(
     recording_uris.entry(key).or_default().insert(uri);
 }
 
+/// The playing song's lines in another language.
+pub struct Translation {
+    pub uri: String,
+    pub to: &'static str,
+    pub lines: crate::translation::Lines,
+}
+
 impl App {
     pub fn new(waker: &Waker, dirs: AppDirs, mut settings: Settings, options: AppOptions) -> Self {
         // The legacy password file has no endpoint of its own. Keep the old
@@ -1298,6 +1315,8 @@ impl App {
             settings.crossfade_secs,
             settings.pause_on_device_disconnect,
         );
+        settings.sound = settings.sound.clamped();
+        audio_prefs.set_sound(settings.sound);
         let applied_proxy_preferences = settings.proxy_preferences();
         let applied_proxy = match settings.proxy_config() {
             Ok(proxy) => proxy,
@@ -1614,6 +1633,11 @@ impl App {
             studio: None,
             command_bar: Default::default(),
             lyrics_card: None,
+            studio_page: 0,
+            karaoke: false,
+            karaoke_key: 0,
+            translation: None,
+            heard_lead: std::cell::Cell::new(-300.0),
             settings_tab: Default::default(),
             lyrics_line_shown: None,
             show_devices: false,
@@ -3498,10 +3522,39 @@ impl App {
                 },
                 Event::Lyrics { uri, result } => {
                     if self.lyrics_uri.as_deref() == Some(uri.as_str()) {
+                        // Better timed lines may count differently.
+                        self.lyrics_line_shown = None;
                         self.lyrics = match result {
-                            Ok(found) => Loadable::Loaded(found),
+                            Ok(mut found) => {
+                                if let Some(lyrics) = &mut found {
+                                    lyrics.prepare();
+                                }
+                                Loadable::Loaded(found)
+                            }
                             Err(error) => self.lyrics_failed(error, Instant::now()),
                         };
+                    }
+                }
+                Event::LyricsTranslated { uri, result } => {
+                    if let Some(translation) =
+                        self.translation.as_mut().filter(|translation| translation.uri == uri)
+                    {
+                        match result {
+                            Ok(lines) => translation.lines = lines,
+                            Err(failure) => {
+                                let message = match failure {
+                                    crate::translation::Failure::Quota => gettext(
+                                        self.locale,
+                                        "The free translation service is used up for today. It works again tomorrow.",
+                                    ),
+                                    crate::translation::Failure::Unreachable => gettext(
+                                        self.locale,
+                                        "The translation service did not answer.",
+                                    ),
+                                };
+                                self.toast(message);
+                            }
+                        }
                     }
                 }
                 Event::PlaylistCache {
@@ -5500,7 +5553,9 @@ impl App {
             {
                 self.refresh_devices();
             }
-            if (self.show_queue_panel || matches!(self.page(), Page::Queue))
+            if (self.show_queue_panel
+                || matches!(self.page(), Page::Queue)
+                || self.next_song_wanted())
                 && !self.queue.is_loading()
                 && self
                     .queue_fetched_at
@@ -5683,6 +5738,88 @@ impl App {
             .set_crossfade_secs(self.settings.crossfade_secs);
         self.audio_prefs
             .set_pause_on_disconnect(self.settings.pause_on_device_disconnect);
+    }
+
+    /// Whether the sound studio reaches the sound: only this app's own
+    /// player goes through it.
+    pub fn studio_available(&self) -> bool {
+        !self.settings.soloist_enabled
+    }
+
+    /// What the studio does now, karaoke included. Karaoke changes nothing
+    /// in the settings, so leaving it brings the song back as it was.
+    pub fn sound(&self) -> crate::sound::Sound {
+        use crate::sound::{MOST_SEMITONES, PARTS, Sound, VOICE};
+        let mut sound = self.settings.sound;
+        if self.karaoke {
+            if !sound.on {
+                sound = Sound::default();
+            }
+            sound.solo = [false; PARTS];
+            sound.muted[VOICE] = false;
+            sound.levels[VOICE] = self.settings.karaoke_voice.clamp(0.0, 1.0);
+            sound.semitones =
+                (sound.semitones + self.karaoke_key).clamp(-MOST_SEMITONES, MOST_SEMITONES);
+        }
+        sound
+    }
+
+    fn push_sound(&mut self) {
+        self.audio_prefs.set_sound(self.sound());
+        self.settings_dirty = true;
+    }
+
+    /// The place in `now`'s song the lyrics follow: what is heard, which on
+    /// this computer trails what is decoded, then the shifts chosen for
+    /// every song and for this one.
+    pub fn lyrics_position(&self, now: &NowPlaying) -> u32 {
+        let mut position = f64::from(now.position_ms);
+        if now.local {
+            // Jumps and changes of song settle before they are measured.
+            if now.playing
+                && let Some(heard) = self.audio_prefs.heard_ms()
+                && (-1_200.0..200.0).contains(&(heard - position))
+            {
+                let lead = self.heard_lead.get();
+                self.heard_lead.set(lead + (heard - position - lead) * 0.08);
+            }
+            position += self.heard_lead.get();
+        }
+        let own = self.settings.lyrics_offsets.get(&now.uri).copied().unwrap_or(0);
+        (position + f64::from(own) + f64::from(self.settings.lyrics_delay_ms)).max(0.0) as u32
+    }
+
+    /// Asks for the playing song's translation once it is wanted.
+    pub fn request_translation(&mut self) {
+        if !self.settings.lyrics_translate {
+            return;
+        }
+        let (Some(uri), Loadable::Loaded(Some(lyrics))) = (&self.lyrics_uri, &self.lyrics) else {
+            return;
+        };
+        let to = crate::translation::target(&self.settings.lyrics_translate_to, self.locale.tag());
+        if self
+            .translation
+            .as_ref()
+            .is_some_and(|translation| translation.uri == *uri && translation.to == to)
+        {
+            return;
+        }
+        let lines = lyrics.lines.iter().map(|line| line.text.clone()).collect();
+        self.backend.send(Command::TranslateLyrics { uri: uri.clone(), lines, to });
+        self.translation = Some(Translation {
+            uri: uri.clone(),
+            to,
+            lines: Default::default(),
+        });
+    }
+
+    /// `line` in the listener's language, where it differs.
+    pub fn translated(&self, line: &str) -> Option<&str> {
+        let translation = self.translation.as_ref().filter(|translation| {
+            self.settings.lyrics_translate && self.lyrics_uri.as_ref() == Some(&translation.uri)
+        })?;
+        translation.lines.get(line.trim()).map(String::as_str)
     }
 
     /// Sends equalizer settings to the player and marks them for saving.
@@ -7891,6 +8028,29 @@ impl App {
         }
         self.devices_loading = true;
         self.backend.api(ApiRequest::Devices);
+    }
+
+    /// Whether full screen is about to show, or shows, what plays next: near
+    /// the end of a song, unless that song repeats.
+    fn next_song_wanted(&self) -> bool {
+        self.lyrics_fullscreen.is_some()
+            && self.now_playing().is_some_and(|now| {
+                now.playing
+                    && now.repeat != RepeatMode::Track
+                    && crate::ui::lyrics::near_the_end(now.position_ms, now.duration_ms, 10_000)
+            })
+    }
+
+    /// The song after the playing one, once full screen should show it. Only
+    /// from a queue that knows the playing song, so it is never a guess.
+    pub fn next_song(&self) -> Option<&PlayableItem> {
+        if !self.next_song_wanted() {
+            return None;
+        }
+        let playing = self.now_playing()?;
+        let queue = self.queue.get()?;
+        let known = queue.currently_playing.as_ref()?.uri() == playing.uri;
+        queue.queue.first().filter(|_| known)
     }
 
     fn refresh_queue(&mut self, force: bool) {
@@ -13486,6 +13646,10 @@ impl App {
     }
 
     fn leave_lyrics_fullscreen(&mut self, ctx: &egui::Context) {
+        if std::mem::take(&mut self.karaoke) {
+            self.karaoke_key = 0;
+            self.push_sound();
+        }
         if let Some(was_fullscreen) = self.lyrics_fullscreen.take() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(was_fullscreen));
             if self.lyrics_restore_maximized {
@@ -15320,6 +15484,62 @@ impl App {
             Action::SetBalance(balance) => {
                 self.settings.balance = balance.clamp(-1.0, 1.0);
                 self.push_eq();
+            }
+            Action::SetSound(sound) => {
+                self.settings.sound = sound.clamped();
+                self.push_sound();
+            }
+            Action::ApplyMood(index) => {
+                if let Some(mood) = crate::sound::MOODS.get(index) {
+                    mood.apply(&mut self.settings.sound);
+                    self.push_sound();
+                    self.apply(Action::SetPlaybackSpeed(mood.speed), ctx);
+                }
+            }
+            Action::ToggleKaraoke => {
+                self.karaoke = !self.karaoke;
+                self.karaoke_key = 0;
+                if self.karaoke {
+                    // The words need the whole window.
+                    self.show_queue_panel = false;
+                    self.show_lyrics_panel = true;
+                    self.settings.lyrics_free = false;
+                    if self.lyrics_fullscreen.is_none() {
+                        self.apply(Action::SetLyricsFullscreen(true), ctx);
+                    }
+                    if !self.studio_available()
+                        || self.now_playing().is_some_and(|now| !now.local)
+                    {
+                        self.toast(gettext(
+                            self.locale,
+                            "The voice can only be turned down for music playing on this computer.",
+                        ));
+                    }
+                }
+                self.lyrics_following = true;
+                self.lyrics_line_shown = None;
+                self.push_sound();
+            }
+            Action::SetKaraokeVoice(level) => {
+                self.settings.karaoke_voice = level.clamp(0.0, 1.0);
+                self.push_sound();
+            }
+            Action::SetKaraokeKey(key) => {
+                self.karaoke_key =
+                    key.clamp(-crate::sound::MOST_SEMITONES, crate::sound::MOST_SEMITONES);
+                self.push_sound();
+            }
+            Action::ToggleTranslation => {
+                self.settings.lyrics_translate = !self.settings.lyrics_translate;
+                self.translation = None;
+                self.lyrics_line_shown = None;
+                self.mark_settings_dirty();
+            }
+            Action::SetTranslationLanguage(language) => {
+                self.settings.lyrics_translate_to = language;
+                self.settings.lyrics_translate = true;
+                self.translation = None;
+                self.mark_settings_dirty();
             }
             Action::ToggleMono => {
                 self.settings.mono = !self.settings.mono;
@@ -18738,6 +18958,69 @@ mod tests {
             app.show_queue_panel,
             "entering fullscreen keeps the open queue as its column"
         );
+    }
+
+    /// Karaoke turns the voice down for as long as it lasts, and never in
+    /// the settings.
+    #[test]
+    fn karaoke_leaves_the_sound_as_it_found_it() {
+        let mut app = headless_app();
+        let ctx = egui::Context::default();
+        let mut sound = app.settings.sound;
+        sound.levels[crate::sound::BASS] = 1.2;
+        app.apply(Action::SetSound(sound), &ctx);
+        app.show_queue_panel = true;
+        app.apply(Action::ToggleKaraoke, &ctx);
+        assert!(app.karaoke && app.lyrics_fullscreen.is_some() && !app.show_queue_panel);
+        app.apply(Action::SetKaraokeKey(2), &ctx);
+        let heard = app.audio_prefs.sound();
+        assert!(heard.is_karaoke());
+        assert_eq!((heard.levels[crate::sound::BASS], heard.semitones), (1.2, 2));
+        assert_eq!(app.settings.sound, sound);
+        app.apply(Action::SetKaraokeVoice(0.2), &ctx);
+        assert_eq!(app.audio_prefs.sound().levels[crate::sound::VOICE], 0.2);
+        app.apply(Action::SetLyricsFullscreen(false), &ctx);
+        assert!(!app.karaoke);
+        assert_eq!(app.audio_prefs.sound(), sound);
+    }
+
+    /// The lyrics follow what is heard, which trails the decoder.
+    #[test]
+    fn lyrics_wait_for_the_sound_and_take_every_shift() {
+        let mut app = headless_app();
+        let ctx = egui::Context::default();
+        let mut now = NowPlaying {
+            local: true,
+            device_name: None,
+            device_kind: None,
+            uri: "spotify:track:one".into(),
+            id: None,
+            title: String::new(),
+            artists: Vec::new(),
+            subtitle: String::new(),
+            album_name: String::new(),
+            album_id: None,
+            show_id: None,
+            art_url: None,
+            art_small: None,
+            duration_ms: 2_400_000,
+            position_ms: 10_000,
+            playing: false,
+            loading: false,
+            shuffle: false,
+            repeat: RepeatMode::Off,
+            volume_percent: 50,
+            can_control: true,
+            can_set_volume: true,
+            is_episode: false,
+            resuming: false,
+        };
+        assert_eq!(app.lyrics_position(&now), 9_700);
+        app.settings.lyrics_delay_ms = 100;
+        app.settings.lyrics_offsets.insert(now.uri.clone(), -300);
+        assert_eq!(app.lyrics_position(&now), 9_500);
+        now.local = false;
+        assert_eq!(app.lyrics_position(&now), 9_800);
     }
 
     /// Entering fullscreen never leaves both side panels open: the

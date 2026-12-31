@@ -386,6 +386,17 @@ pub struct Settings {
     pub lyrics_free: bool,
     /// Full screen gives the whole window to the words, without the cover.
     pub lyrics_big: bool,
+    /// How much sooner every song's lyrics show, in milliseconds, for a
+    /// screen or speakers that are late.
+    pub lyrics_delay_ms: i32,
+    /// Show each line's translation beneath it.
+    pub lyrics_translate: bool,
+    /// The language it is in, empty for the interface's.
+    pub lyrics_translate_to: String,
+    /// The instruments' levels and the sound effects.
+    pub sound: crate::sound::Sound,
+    /// How much of the voice karaoke leaves as a guide, 0 to 1.
+    pub karaoke_voice: f32,
     /// Songs whose lyrics are shifted, by URI, in milliseconds: above zero
     /// shows the words sooner.
     pub lyrics_offsets: std::collections::BTreeMap<String, i32>,
@@ -549,6 +560,11 @@ impl Default for Settings {
             lyrics_scale: 1.0,
             lyrics_free: false,
             lyrics_big: false,
+            lyrics_delay_ms: 0,
+            lyrics_translate: false,
+            lyrics_translate_to: String::new(),
+            sound: crate::sound::Sound::default(),
+            karaoke_voice: 0.0,
             lyrics_offsets: std::collections::BTreeMap::new(),
             queue_width: 360.0,
             tracklist_compact: false,
@@ -719,6 +735,7 @@ impl Settings {
                 settings.proxy_password_legacy = !settings.proxy_password.is_empty();
                 settings.playback_speed = settings.playback_speed.clamp(0.5, 2.0);
                 settings.crossfade_secs = settings.crossfade_secs.min(12);
+        settings.sound = settings.sound.clamped();
                 settings
             }
             Err(_) => Self::default(),
@@ -794,6 +811,7 @@ impl Settings {
         settings.proxy_password_legacy = false;
         settings.playback_speed = settings.playback_speed.clamp(0.5, 2.0);
         settings.crossfade_secs = settings.crossfade_secs.min(12);
+        settings.sound = settings.sound.clamped();
         let eq_range = -crate::eq::RANGE_DB..=crate::eq::RANGE_DB;
         settings.eq_preamp_db = settings.eq_preamp_db.clamp(*eq_range.start(), *eq_range.end());
         for band in &mut settings.eq_bands_db {

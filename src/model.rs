@@ -1186,6 +1186,8 @@ pub enum Dialog {
     CommandBar,
     /// Chosen lines of the song made into an image to share.
     LyricsCard,
+    /// The instruments' levels and the sound effects.
+    Sound,
     /// The signed-in account is not Premium, so nothing will play.
     PremiumNeeded,
     /// Introduce personal Spotify apps to eligible listeners once.
@@ -1581,6 +1583,20 @@ pub enum Action {
     /// The balance, -1 all left to 1 all right.
     SetBalance(f32),
     ToggleMono,
+    /// The sound studio's levels and effects.
+    SetSound(crate::sound::Sound),
+    /// A ready-made set of effects, by its place in the list, with its speed.
+    ApplyMood(usize),
+    /// Sing along in full screen: big words, the voice turned down.
+    ToggleKaraoke,
+    /// How much of the voice stays in karaoke, 0 to 1.
+    SetKaraokeVoice(f32),
+    /// How many semitones karaoke moves the song.
+    SetKaraokeKey(i8),
+    /// Show or hide the lyrics' translation.
+    ToggleTranslation,
+    /// The translation's language, empty for the interface's.
+    SetTranslationLanguage(String),
     /// Local playback speed (0.5 to 2.0).
     SetPlaybackSpeed(f32),
     /// Mark point A of an A-B loop at the current track position (or `Some(ms)`).

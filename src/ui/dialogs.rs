@@ -18,6 +18,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     match dialog {
         Dialog::CommandBar => return super::command_bar::show(app, ctx),
         Dialog::LyricsCard => return super::lyrics_card::show(app, ctx),
+        Dialog::Sound => return super::sound::show(app, ctx),
         _ => {}
     }
     let palette = app.palette;
@@ -54,7 +55,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             ui.set_width(420.0);
             match dialog {
                 // Drawn above.
-                Dialog::CoverArt { .. } | Dialog::CommandBar | Dialog::LyricsCard => {}
+                Dialog::CoverArt { .. } | Dialog::CommandBar | Dialog::LyricsCard | Dialog::Sound => {}
                 Dialog::PersonalAppIntro => {
                     theme::text(ui, gettext(locale, "Register Spotilite with Spotify"), theme::bold(20.0), palette.text);
                     ui.add_space(12.0);

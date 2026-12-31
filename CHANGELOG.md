@@ -2,6 +2,31 @@
 
 Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 
+## 0.22.0 — 31 décembre 2026
+
+### Ajouté
+- **Studio son** : dans le menu « … » du lecteur ou avec `Ctrl+K`. Trois pages : une table de mixage, des cartes d’ambiance et les réglages fins, chacun avec une explication. Il marche avec le lecteur intégré, pour la musique jouée sur ce PC.
+  - Voix, basse, batterie et autres instruments ont chacun leur niveau, un bouton pour les couper et un pour les écouter seuls.
+  - Huit réglages prêts : karaoké, voix seule, voix claire, sans batterie, sans basse, batterie et basse, gros rythme, original.
+  - Neuf ambiances : ralenti et écho, nightcore, concert, nuit, lo-fi, son qui tourne, casque, grosses basses, aucun effet.
+  - À régler soi-même : basses renforcées, clarté, largeur stéréo, réverbération, mode nuit, chaleur, son étouffé, son qui tourne, confort au casque et hauteur de la musique.
+  - La séparation se fait en direct et reste approximative : il reste un peu de chaque instrument dans les autres.
+- **Mode karaoké** : un bouton dans le grand lecteur, ou la touche `K`. La voix baisse, les paroles passent en grand, la phrase à chanter prend une couleur et trois points comptent avant qu'elle commence. Le niveau de la voix guide et la tonalité se règlent.
+- **Traduction des paroles** : sous chaque phrase, en 15 langues, avec la touche `T` ou le menu du grand lecteur. Les paroles sont envoyées à MyMemory pour être traduites, puis gardées sur le PC. Le service gratuit a une limite par jour.
+- **Titre suivant** : une carte l'annonce à la fin de la chanson en plein écran, et un fin trait montre l'avancée.
+- **Décalage pour toutes les chansons**, en plus de celui de chaque titre.
+- **Nouveau logo** : un S lumineux, du vert au violet, sur fond nuit.
+
+### Amélioré
+- **Syllabes au bon moment** : quand LRCLIB connaît le moment exact de chaque mot, l'app le suit. Sinon elle l'estime, avec le rythme de la chanson, les « e » muets, les voyelles tenues et les respirations.
+- **Plus d'écritures** : cyrillique, grec, japonais, et arabe ou hébreu qui se remplissent de droite à gauche.
+- **Grand lecteur** : couleurs de fond plus vives, passage en fondu d'une pochette à l'autre, halo plus doux, bord de remplissage adouci, et points de départ pendant l'introduction.
+
+### Corrigé
+- **Paroles en avance sur le son** : elles suivaient la musique décodée, environ 0,3 s avant qu'on l'entende. Elles suivent maintenant ce qu'on entend.
+- **Phrase qui traîne pendant un solo** : la dernière phrase se remplissait pendant tout le passage sans paroles. Elle se termine maintenant au bon moment.
+- Le décalage écrit dans certaines paroles est respecté, et un temps invalide ne ferme plus l'app.
+
 ## 0.21.0 — 31 décembre 2026
 
 ### Ajouté

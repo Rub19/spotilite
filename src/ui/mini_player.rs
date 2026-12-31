@@ -94,7 +94,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             lines.spacing_mut().item_spacing.y = 2.0;
             theme::text(&mut lines, subtitle, theme::regular(12.0), palette.secondary);
             if let Some(now) = &now
-                && let Some(lyric) = current_lyric_line(app, &now.uri, now.position_ms)
+                && let Some(lyric) = current_lyric_line(app, app.lyrics_position(&now))
             {
                 theme::text(&mut lines, lyric, theme::regular(12.0), palette.accent);
             }
@@ -239,17 +239,14 @@ fn controls(app: &mut App, ui: &mut egui::Ui, now: Option<&crate::app::NowPlayin
     }
 }
 
-fn current_lyric_line<'a>(app: &'a App, uri: &str, position_ms: u32) -> Option<&'a str> {
+fn current_lyric_line(app: &App, position: u32) -> Option<&str> {
     let crate::model::Loadable::Loaded(Some(lyrics)) = &app.lyrics else {
         return None;
     };
     if !lyrics.synced || lyrics.instrumental || lyrics.lines.is_empty() {
         return None;
     }
-    let offset = app.settings.lyrics_offsets.get(uri).copied().unwrap_or(0);
-    let shifted = (i64::from(position_ms) + i64::from(offset))
-        .clamp(0, i64::from(u32::MAX)) as u32;
-    let idx = lyrics.active_line(shifted)?;
+    let idx = lyrics.active_line(position)?;
     lyrics
         .lines
         .get(idx)

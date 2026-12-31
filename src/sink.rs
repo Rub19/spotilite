@@ -48,6 +48,12 @@ pub struct AudioPrefs {
     speed_bits: AtomicU32,
     crossfade_ms: AtomicU32,
     pause_on_disconnect: AtomicBool,
+    /// What the sound studio does.
+    sound: Mutex<crate::sound::Sound>,
+    /// How loud each instrument is, for the studio.
+    pub meters: crate::sound::SharedMeters,
+    /// The place in the song that leaves the speaker, and when it did.
+    heard: Mutex<Option<(f64, Instant)>>,
 }
 
 pub type SharedAudioPrefs = Arc<AudioPrefs>;
@@ -58,6 +64,9 @@ impl Default for AudioPrefs {
             speed_bits: AtomicU32::new(1.0f32.to_bits()),
             crossfade_ms: AtomicU32::new(0),
             pause_on_disconnect: AtomicBool::new(true),
+            sound: Mutex::default(),
+            meters: Arc::default(),
+            heard: Mutex::default(),
         }
     }
 }
@@ -82,6 +91,28 @@ impl AudioPrefs {
             1.0
         };
         self.speed_bits.store(clamped.to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn sound(&self) -> crate::sound::Sound {
+        *self.sound.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn set_sound(&self, sound: crate::sound::Sound) {
+        *self.sound.lock().unwrap_or_else(PoisonError::into_inner) = sound;
+    }
+
+    /// Where in the song the sound leaving the speaker is, in milliseconds:
+    /// the decoder is some 300 ms ahead of it. `None` unless it was playing
+    /// a moment ago.
+    pub fn heard_ms(&self) -> Option<f64> {
+        const FRESH: Duration = Duration::from_millis(1_500);
+        let (at, when) = (*self.heard.lock().unwrap_or_else(PoisonError::into_inner))?;
+        let since = when.elapsed();
+        (since < FRESH).then(|| at + since.as_secs_f64() * 1_000.0 * f64::from(self.speed()))
+    }
+
+    fn set_heard(&self, at_ms: f64) {
+        *self.heard.lock().unwrap_or_else(PoisonError::into_inner) = Some((at_ms, Instant::now()));
     }
 
     pub fn crossfade_ms(&self) -> u32 {
@@ -341,6 +372,22 @@ impl AudioControl {
 
     fn is_crossfade_draining(&self) -> bool {
         self.crossfade_draining.load(Ordering::SeqCst)
+    }
+
+    /// The live preferences the studio reads.
+    pub(crate) fn prefs(&self) -> &AudioPrefs {
+        &self.prefs
+    }
+
+    /// Notes what the speaker plays with `queued_ms` of the song still
+    /// waiting in front of it.
+    fn note_heard(&self, queued_ms: f64) {
+        let written = self.written_frames.load(Ordering::Relaxed) as f64 * 1_000.0 / f64::from(SAMPLE_RATE);
+        let decoded = f64::from(self.track_pos_ms.load(Ordering::Relaxed)) + written;
+        let speed = f64::from(self.prefs.speed());
+        let studio = if self.prefs.sound().mixes() { crate::sound::DELAY_MS } else { 0.0 };
+        let device = f64::from(self.buffer_ms) * speed;
+        self.prefs.set_heard(decoded - queued_ms * speed - device - studio);
     }
 
     /// Whether the decoder has handed over the current track to its end.
@@ -680,6 +727,7 @@ struct Output {
     sample_rate: u32,
     resampler: Option<Resampler>,
     stretcher: Option<TimeStretcher>,
+    reader: Option<crate::sound::Reader>,
     envelope: Arc<Envelope>,
     /// The Play and Pause ramp, kept across track changes so a skip during a
     /// fade does not snap the level back.
@@ -1091,6 +1139,7 @@ impl Sink for RodioSink {
             output.resampler =
                 Resampler::new(SAMPLE_RATE, output.sample_rate, NUM_CHANNELS as usize);
             output.stretcher = None;
+            output.reader = None;
             output.fed = false;
             output.last_write = None;
             self.applied_volume = -1.0;
@@ -1137,14 +1186,27 @@ impl Sink for RodioSink {
                 .envelope
                 .fade_out_with_duration(output.sample_rate, Duration::from_millis(u64::from(crossfade_ms)));
         }
-        let samples = if (speed - 1.0).abs() >= 0.01 {
+        // The pitch is moved by stretching the song and reading it back
+        // faster, which leaves its length as the speed wants it.
+        let pitch = self.control.prefs.sound().pitch();
+        let stretch = speed / pitch;
+        let samples = if (stretch - 1.0).abs() >= 0.001 {
             let stretcher = output
                 .stretcher
                 .get_or_insert_with(|| TimeStretcher::new(NUM_CHANNELS as usize));
-            stretcher.process(&samples, speed)
+            stretcher.process(&samples, stretch)
         } else {
             output.stretcher = None;
             samples
+        };
+        let samples = if pitch == 1.0 {
+            output.reader = None;
+            samples
+        } else {
+            output
+                .reader
+                .get_or_insert_with(crate::sound::Reader::new)
+                .process(&samples, f64::from(pitch))
         };
         let samples = match &mut output.resampler {
             Some(resampler) => resampler.process(&samples),
@@ -1180,6 +1242,9 @@ impl Sink for RodioSink {
         }
         output.fed = true;
         output.last_write = Some(now);
+        self.control.note_heard(
+            output.queued.frames() as f64 * 1_000.0 / f64::from(output.sample_rate.max(1)),
+        );
         // Let rodio drain a little; without this the whole track would be
         // decoded into memory at once. During a crossfade tail we allow up to
         // `crossfade_ms + 1.5 s` so librespot finishes Track 1 promptly and
@@ -1279,7 +1344,7 @@ impl TimeStretcher {
 
     fn process(&mut self, samples: &[f32], speed: f32) -> Vec<f32> {
         self.input.extend_from_slice(samples);
-        let speed = f64::from(speed.clamp(0.5, 2.0));
+        let speed = f64::from(speed.clamp(0.3, 3.0));
         let mut out = Vec::with_capacity((samples.len() as f64 / speed) as usize + Self::HS * self.channels);
         let ha = Self::HS as f64 * speed;
         loop {
@@ -1540,6 +1605,7 @@ fn open_output(
         sample_rate,
         resampler: None,
         stretcher: None,
+        reader: None,
         envelope: Envelope::open(sample_rate, INTERRUPT_FADE),
         transport: Envelope::closed(sample_rate, TRANSPORT_FADE),
         queued: Queued::new(),
