@@ -1,6 +1,6 @@
 # Reste à faire : publier la 0.22.0
 
-Le code de la 0.22.0 est sur `main` et ses tests passent (1682, aucun échec). La 0.21.0 n'a pas été publiée : la 0.22.0 contient tout. Il manque seulement la version officielle, à publier depuis le PC qui a la clé de signature.
+Le code de la 0.22.0 est sur `main` et ses tests passent (1691, aucun échec). La 0.21.0 n'a pas été publiée : la 0.22.0 contient tout. Il manque seulement la version officielle, à publier depuis le PC qui a la clé de signature.
 
 ## Sur le PC qui a la clé
 

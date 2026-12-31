@@ -10,6 +10,7 @@ Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
   - Huit réglages prêts : karaoké, voix seule, voix claire, sans batterie, sans basse, batterie et basse, gros rythme, original.
   - Neuf ambiances : ralenti et écho, nightcore, concert, nuit, lo-fi, son qui tourne, casque, grosses basses, aucun effet.
   - À régler soi-même : basses renforcées, clarté, largeur stéréo, réverbération, mode nuit, chaleur, son étouffé, son qui tourne, confort au casque et hauteur de la musique.
+  - Il s’allume et s’éteint en fondu, sans couper la musique.
   - La séparation se fait en direct et reste approximative : il reste un peu de chaque instrument dans les autres.
 - **Mode karaoké** : un bouton dans le grand lecteur, ou la touche `K`. La voix baisse, les paroles passent en grand, la phrase à chanter prend une couleur et trois points comptent avant qu'elle commence. Le niveau de la voix guide et la tonalité se règlent.
 - **Traduction des paroles** : sous chaque phrase, en 15 langues, avec la touche `T` ou le menu du grand lecteur. Les paroles sont envoyées à MyMemory pour être traduites, puis gardées sur le PC. Le service gratuit a une limite par jour.

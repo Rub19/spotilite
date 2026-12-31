@@ -302,9 +302,13 @@ impl Meters {
 const WINDOW: usize = 2048;
 const HOP: usize = WINDOW / 4;
 const BINS: usize = WINDOW / 2 + 1;
-/// How many windows the held part of a sound is looked for in: a fifth of a
-/// second.
-const HELD: usize = 9;
+/// How many windows the held part of a sound is looked for in, and how many
+/// of them are still to be heard: a strike is only told from the start of a
+/// note by what follows.
+const HELD: usize = 19;
+const AHEAD: usize = 7;
+/// How many frames later the separated sound comes out.
+const LATE: usize = WINDOW + AHEAD * HOP;
 /// How many neighbouring bins a strike is looked for in.
 const SPREAD: usize = 15;
 
@@ -375,9 +379,9 @@ fn middle<const N: usize>(mut values: [f32; N]) -> f32 {
 }
 
 /// How much later the instruments come out than they went in.
-pub const DELAY_MS: f64 = WINDOW as f64 * 1_000.0 / 44_100.0;
+pub const DELAY_MS: f64 = LATE as f64 * 1_000.0 / 44_100.0;
 
-/// Tells the parts of a song apart and plays each at its level, [`WINDOW`]
+/// Tells the parts of a song apart and plays each at its level, [`LATE`]
 /// frames late.
 struct Separator {
     fourier: Fourier,
@@ -397,6 +401,8 @@ struct Separator {
     out_right: Vec<f32>,
     re: Vec<f32>,
     im: Vec<f32>,
+    /// The windows that wait for what follows them.
+    waiting: VecDeque<(Vec<f32>, Vec<f32>)>,
     /// The loudness of each bin over the last windows, and now.
     held: Vec<[f32; HELD]>,
     turn: usize,
@@ -432,6 +438,7 @@ impl Separator {
             out_right: vec![0.0; WINDOW],
             re: vec![0.0; WINDOW],
             im: vec![0.0; WINDOW],
+            waiting: (0..AHEAD).map(|_| (vec![0.0; WINDOW], vec![0.0; WINDOW])).collect(),
             held: vec![[0.0; HELD]; BINS],
             turn: 0,
             loud: vec![0.0; BINS],
@@ -465,7 +472,20 @@ impl Separator {
         }
         self.fourier.run(&mut self.re, &mut self.im);
 
-        // How loud each bin is, and how far both sides agree on it.
+        // How loud each bin is.
+        for (bin, held) in self.held.iter_mut().enumerate() {
+            let mirror = (WINDOW - bin) % WINDOW;
+            let (a, b) = (self.re[bin], self.im[bin]);
+            let (c, d) = (self.re[mirror], self.im[mirror]);
+            held[self.turn] = (0.5 * (a * a + b * b + c * c + d * d)).sqrt();
+        }
+        self.turn = (self.turn + 1) % HELD;
+        // The window to hear now is one from a moment ago.
+        self.waiting.push_back((std::mem::take(&mut self.re), std::mem::take(&mut self.im)));
+        (self.re, self.im) = self.waiting.pop_front().unwrap_or_default();
+        let current = (self.turn + HELD - 1 - AHEAD) % HELD;
+
+        // How far both sides agree on each bin.
         let mut centred = [0.0f32; BINS];
         for bin in 0..BINS {
             let mirror = (WINDOW - bin) % WINDOW;
@@ -475,11 +495,9 @@ impl Separator {
             let (right_re, right_im) = (0.5 * (b - d), 0.5 * (c - a));
             let power = left_re * left_re + left_im * left_im + right_re * right_re + right_im * right_im;
             let shared = 2.0 * (left_re * right_re + left_im * right_im);
-            self.loud[bin] = power.sqrt();
-            centred[bin] = smooth(0.72, 0.96, shared / (power + 1e-9));
-            self.held[bin][self.turn] = self.loud[bin];
+            self.loud[bin] = self.held[bin][current];
+            centred[bin] = smooth(0.85, 0.99, shared / (power + 1e-9));
         }
-        self.turn = (self.turn + 1) % HELD;
 
         let mut heard = [0.0f32; PARTS];
         for bin in 0..BINS {
@@ -487,9 +505,13 @@ impl Separator {
             let held = middle(self.held[bin]);
             let first = bin.saturating_sub(SPREAD / 2).min(BINS - SPREAD);
             let struck = middle::<SPREAD>(std::array::from_fn(|near| self.loud[first + near]));
+            // Low strikes stand on too few bins to be told by their neighbours,
+            // only by how soon they are gone.
+            let gone = (self.loud[bin] - held).max(0.0) * self.low[bin] * 1.4;
+            let struck = struck * (1.0 - self.low[bin]) + gone;
             let (held, struck) = (held * held, struck * struck);
             let strike = struck / (held + struck + 1e-9);
-            let drums = smooth(0.35, 0.8, strike);
+            let drums = smooth(0.4, 0.85, strike);
             let bass = self.low[bin] * (1.0 - drums);
             let left = 1.0 - drums - bass;
             let voice = left * centred[bin] * self.vocal[bin];
@@ -776,13 +798,17 @@ pub struct Processor {
     applied: Sound,
     separator: Option<Separator>,
     effects: Option<Effects>,
-    /// Frames still rising from silence after a stage came or went, which
-    /// moves the song by a window.
-    rising: u32,
+    /// Whether nothing has played yet, so there is nothing to blend with.
+    fresh: bool,
+    /// The frames since the separator came. The song goes on without it until
+    /// it has something to play, then turns into its sound.
+    joined: usize,
+    /// The frames left before it goes, while its sound turns back.
+    leaving: usize,
 }
 
-/// How long the sound takes to rise after such a move.
-const RISE: u32 = 900;
+/// How long one sound takes to turn into the other.
+const BLEND: usize = 1_800;
 
 impl Processor {
     pub fn new(meters: SharedMeters, rate: u32) -> Self {
@@ -792,7 +818,9 @@ impl Processor {
             applied: Sound::default(),
             separator: None,
             effects: None,
-            rising: 0,
+            fresh: true,
+            joined: 0,
+            leaving: 0,
         }
     }
 
@@ -801,6 +829,8 @@ impl Processor {
         self.separator = None;
         self.effects = None;
         self.applied = Sound::default();
+        self.fresh = true;
+        self.leaving = 0;
         self.meters.write([0.0; PARTS]);
     }
 
@@ -809,36 +839,51 @@ impl Processor {
         if *sound != self.applied || (sound.shapes() && self.effects.is_none()) {
             self.take_up(sound);
         }
+        self.fresh = false;
         if let Some(separator) = &mut self.separator {
             let levels = sound.heard();
+            let goes = !sound.mixes();
             for frame in samples.as_chunks_mut::<2>().0 {
+                let song = *frame;
                 separator.frame(frame, &levels);
+                let share = if goes {
+                    self.leaving = self.leaving.saturating_sub(1);
+                    self.leaving as f64 / BLEND as f64
+                } else if self.joined < LATE + BLEND {
+                    self.joined += 1;
+                    self.joined.saturating_sub(LATE) as f64 / BLEND as f64
+                } else {
+                    1.0
+                };
+                if share < 1.0 {
+                    for (heard, song) in frame.iter_mut().zip(song) {
+                        *heard = *heard * share + song * (1.0 - share);
+                    }
+                }
+            }
+            if goes && self.leaving == 0 {
+                self.separator = None;
+                self.meters.write([0.0; PARTS]);
             }
         }
         if let Some(effects) = &mut self.effects {
             effects.run(samples, sound);
         }
-        if self.rising > 0 {
-            for frame in samples.as_chunks_mut::<2>().0 {
-                if self.rising == 0 {
-                    break;
-                }
-                let gain = 1.0 - f64::from(self.rising) / f64::from(RISE);
-                frame[0] *= gain;
-                frame[1] *= gain;
-                self.rising -= 1;
-            }
-        }
     }
 
     fn take_up(&mut self, sound: &Sound) {
         self.applied = *sound;
-        if sound.mixes() != self.separator.is_some() {
-            self.separator = sound
-                .mixes()
-                .then(|| Separator::new(Arc::clone(&self.meters), self.rate as f32));
-            self.rising = RISE;
-            self.meters.write([0.0; PARTS]);
+        if !sound.mixes() {
+            if self.separator.is_some() && self.leaving == 0 {
+                self.leaving = self.joined.saturating_sub(LATE).min(BLEND);
+            }
+        } else if self.separator.is_none() {
+            self.separator = Some(Separator::new(Arc::clone(&self.meters), self.rate as f32));
+            self.joined = if self.fresh { LATE + BLEND } else { 0 };
+        } else if self.leaving > 0 {
+            // Back before it was gone.
+            self.joined = LATE + self.leaving;
+            self.leaving = 0;
         }
         if sound.shapes() {
             self.effects
@@ -952,7 +997,7 @@ mod tests {
         };
         let out = play(mix([0.5; 4]), 40_000, made);
         for at in 12_000..39_000 {
-            let was = made((at - WINDOW) as f64 / RATE, at - WINDOW);
+            let was = made((at - LATE) as f64 / RATE, at - LATE);
             assert!((out[at][0] - was[0] * 0.5).abs() < 0.002, "{at}");
             assert!((out[at][1] - was[1] * 0.5).abs() < 0.002, "{at}");
         }
@@ -991,6 +1036,27 @@ mod tests {
         let alone = loudness(&play(mix([0.0, 0.0, 1.0, 0.0]), 120_000, strikes));
         assert!(without < whole * 0.5, "{without} of {whole}");
         assert!(alone > whole * 0.7, "{alone} of {whole}");
+    }
+
+    #[test]
+    fn coming_and_going_leaves_no_hole() {
+        let mut processor = Processor::new(Arc::default(), RATE as u32);
+        let noise = |at: usize| f64::from((at as u32).wrapping_mul(2_654_435_761) >> 16) / 32_768.0 - 1.0;
+        let mut heard = Vec::new();
+        for packet in 0..120 {
+            // On, off, and on again before it is gone.
+            let on = (30..60).contains(&packet) || packet >= 61;
+            let sound = if on { mix([1.0, 1.0, 1.0, 0.9]) } else { Sound::default() };
+            let mut samples: Vec<f64> =
+                (0..1_000).map(|at| noise(packet * 500 + at / 2) * 0.3).collect();
+            processor.process(&mut samples, &sound);
+            heard.extend(samples.as_chunks::<2>().0.to_vec());
+        }
+        let usual = loudness(&heard[..14_000]);
+        for (block, frames) in heard.chunks(441).enumerate() {
+            let level = loudness(frames);
+            assert!(level > usual * 0.5 && level < usual * 1.4, "block {block}: {level} of {usual}");
+        }
     }
 
     #[test]
