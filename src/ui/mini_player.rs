@@ -10,13 +10,26 @@ use crate::util;
 
 use super::widgets::{SliderEvent, thin_slider_at};
 
+/// How strongly the cover's colour shows at the top of the window.
+const TINT_STRENGTH: f32 = 0.38;
+
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let locale = app.locale;
     let now = app.now_playing();
 
+    app.ask_playing_tint();
+    // The cover's colour comes from the top and settles into the window's.
+    let glow = app
+        .now_playing_tint()
+        .map_or(palette.window, |tint| super::blend(palette.window, tint, TINT_STRENGTH));
+    let glow = super::player_bar::eased(ui.ctx(), "mini-player-tint", glow);
+    let whole = ui.max_rect();
+    ui.painter().rect_filled(whole, 0.0, palette.window);
+    if glow != palette.window {
+        super::widgets::paint_vertical_gradient(ui, whole, glow, palette.window);
+    }
     Frame::new()
-        .fill(palette.window)
         .stroke(egui::Stroke::new(1.0, palette.outline))
         .inner_margin(Margin::same(12))
         .show(ui, |ui| {
@@ -98,8 +111,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             {
                 let mut heard = now.clone();
                 heard.position_ms = app.lyrics_position(now);
-                if let Some(lyric) = current_lyric_line(lyrics, heard.position_ms) {
-                    theme::text(&mut lines, lyric, theme::regular(12.0), palette.accent);
+                if let Some(index) = current_lyric_line(lyrics, heard.position_ms) {
+                    super::lyrics::sung_line(app, &mut lines, lyrics, index, &heard, &palette);
                 }
                 super::lyrics::wake_for_next_line(app, ui, &heard, lyrics);
             }
@@ -253,7 +266,8 @@ fn timed_lyrics<'a>(app: &'a App, uri: &str) -> Option<&'a crate::lyrics::Lyrics
         .then_some(lyrics.as_ref())
 }
 
-fn current_lyric_line(lyrics: &crate::lyrics::Lyrics, position: u32) -> Option<&str> {
-    let line = lyrics.lines.get(lyrics.active_line(position)?)?;
-    Some(line.text.trim()).filter(|text| !text.is_empty())
+/// The line being sung, `None` between lines.
+fn current_lyric_line(lyrics: &crate::lyrics::Lyrics, position: u32) -> Option<usize> {
+    let index = lyrics.active_line(position)?;
+    (!lyrics.lines.get(index)?.text.trim().is_empty()).then_some(index)
 }

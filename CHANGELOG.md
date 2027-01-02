@@ -9,7 +9,12 @@ Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 - **Le titre glisse dans le bon sens** : vers la gauche pour la chanson suivante, vers la droite pour la précédente.
 - **Visualiseur plein écran** : des barres ou une onde bougent avec le vrai son, derrière les paroles, aux couleurs de la pochette. Bouton à côté de « … » en plein écran, ou touche `V`. Il marche avec la musique jouée sur ce PC et s'arrête en pause et en mode éco.
 - **Fond des pages** : uni, pochette floutée du titre en cours, ou une image à vous (Paramètres → Apparence). L'image choisie est copiée en plus petit ; l'original n'est jamais modifié.
+- **Minuteur en douceur** : la musique baisse pendant les 30 dernières secondes avant la pause, puis retrouve son volume à la lecture suivante (lecteur intégré).
+- **Mini-lecteur** : il prend la couleur de la pochette, la phrase chantée se remplit au fil du chant, et une phrase trop longue défile au lieu d'être coupée.
 - Les transitions durent environ un quart de seconde et se coupent en mode éco, ou si Windows demande moins d'animations.
+
+### Corrigé
+- **Couleur de la pochette** : en mini-lecteur et en plein écran, l'app ne la redemandait pas quand la première lecture échouait.
 
 ## 0.23.0 — 2 janvier 2027
 

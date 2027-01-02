@@ -54,6 +54,24 @@ pub struct AudioPrefs {
     pub meters: crate::sound::SharedMeters,
     /// The place in the song that leaves the speaker, and when it did.
     heard: Mutex<Option<(f64, Instant)>>,
+    /// When the sleep timer pauses the music, which fades away before it.
+    sleep_at: Mutex<Option<Instant>>,
+}
+
+/// How long the music takes to fade away before the sleep timer pauses it.
+const SLEEP_FADE: Duration = Duration::from_secs(30);
+
+/// How long past its time the music stays silent, waiting for the pause.
+/// Were the pause never to come, the sound returns rather than stay lost.
+const SLEEP_SILENCE: Duration = Duration::from_secs(5);
+
+fn sleep_gain(at: Instant, now: Instant) -> f32 {
+    if now >= at {
+        return if now - at < SLEEP_SILENCE { 0.0 } else { 1.0 };
+    }
+    let left = ((at - now).as_secs_f32() / SLEEP_FADE.as_secs_f32()).min(1.0);
+    // Ears hear the square as an even descent.
+    left * left
 }
 
 pub type SharedAudioPrefs = Arc<AudioPrefs>;
@@ -67,6 +85,7 @@ impl Default for AudioPrefs {
             sound: Mutex::default(),
             meters: Arc::default(),
             heard: Mutex::default(),
+            sleep_at: Mutex::default(),
         }
     }
 }
@@ -99,6 +118,26 @@ impl AudioPrefs {
 
     pub fn set_sound(&self, sound: crate::sound::Sound) {
         *self.sound.lock().unwrap_or_else(PoisonError::into_inner) = sound;
+    }
+
+    /// Has the music fade away before `at`, when the sleep timer pauses it,
+    /// or play on as usual.
+    pub fn set_sleep_at(&self, at: Option<Instant>) {
+        *self.sleep_at.lock().unwrap_or_else(PoisonError::into_inner) = at;
+    }
+
+    /// How much of its volume the music keeps at `now`, from 1 to 0.
+    fn sleep_gain(&self, now: Instant) -> f32 {
+        let at = *self.sleep_at.lock().unwrap_or_else(PoisonError::into_inner);
+        at.map_or(1.0, |at| sleep_gain(at, now))
+    }
+
+    /// Forgets a timer that is over: what plays next is at full volume.
+    fn slept(&self, now: Instant) {
+        let mut at = self.sleep_at.lock().unwrap_or_else(PoisonError::into_inner);
+        if at.is_some_and(|at| now >= at) {
+            *at = None;
+        }
     }
 
     /// Where in the song the sound leaving the speaker is, in milliseconds:
@@ -991,7 +1030,8 @@ impl RodioSink {
     }
 
     fn apply_volume(&mut self) {
-        let factor = self.volume.attenuation_factor() as f32;
+        let factor = self.volume.attenuation_factor() as f32
+            * self.control.prefs.sleep_gain(Instant::now());
         if let Some(output) = &self.output
             && factor != self.applied_volume
         {
@@ -1103,6 +1143,7 @@ impl Sink for RodioSink {
             output.fed = false;
             output.last_write = None;
         }
+        self.control.prefs.slept(Instant::now());
         Ok(())
     }
 
@@ -1657,6 +1698,31 @@ mod tests {
                 assert_eq!(ramp.remaining, 0);
             }
         }
+    }
+
+    #[test]
+    fn the_sleep_timer_fades_the_music_away_and_gives_the_volume_back() {
+        let prefs = AudioPrefs::default();
+        let now = Instant::now();
+        let secs = Duration::from_secs;
+        assert_eq!(prefs.sleep_gain(now), 1.0);
+        prefs.set_sleep_at(Some(now + secs(60)));
+        assert_eq!(prefs.sleep_gain(now), 1.0, "not yet");
+        let falling: Vec<f32> =
+            (30..=60).map(|at| prefs.sleep_gain(now + secs(at))).collect();
+        assert!(falling.windows(2).all(|pair| pair[1] < pair[0]), "{falling:?}");
+        assert_eq!(falling[30], 0.0);
+        // Ten more minutes, asked for meanwhile, bring it back at once.
+        prefs.set_sleep_at(Some(now + secs(660)));
+        assert_eq!(prefs.sleep_gain(now + secs(55)), 1.0);
+        // Another pause before its time leaves the timer alone.
+        prefs.slept(now + secs(100));
+        assert_eq!(prefs.sleep_gain(now + secs(660)), 0.0);
+        prefs.slept(now + secs(661));
+        assert_eq!(prefs.sleep_gain(now + secs(661)), 1.0);
+        // A pause that never came does not leave it silent for good.
+        prefs.set_sleep_at(Some(now));
+        assert_eq!(prefs.sleep_gain(now + secs(6)), 1.0);
     }
 
     #[test]

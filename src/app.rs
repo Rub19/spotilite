@@ -2939,6 +2939,16 @@ impl App {
         self.art_palettes.get(&url).map(Vec::as_slice)
     }
 
+    /// Asks for the playing cover's colour where no page is there to do it,
+    /// again when it could not be read the first time.
+    pub fn ask_playing_tint(&mut self) {
+        if self.settings.accent_from_art
+            && let Some(now) = self.now_playing()
+        {
+            self.tint_for(now.art_small.or(now.art_url).as_deref());
+        }
+    }
+
     pub fn tint_for(&mut self, url: Option<&str>) -> Option<Color32> {
         let url = url?;
         if let Some(color) = self.accents.get(url) {
@@ -5380,8 +5390,21 @@ impl App {
             self.next_song_at = None;
             if playing.is_some_and(|song| song.playing) {
                 self.actions.push(Action::TogglePlay);
+            } else {
+                // Already paused by hand: Play is at full volume.
+                self.audio_prefs.set_sleep_at(None);
             }
         }
+    }
+
+    /// Tells the built-in player when the sleep timer is due, so the music
+    /// fades away before it. One that waits for the end of a song needs no
+    /// fading.
+    fn fade_to_sleep(&self) {
+        self.audio_prefs.set_sleep_at(match &self.sleep {
+            Some(Sleep::At(at)) => Some(*at),
+            _ => None,
+        });
     }
 
     /// Starts a list again once Soloist has stopped at its end: it goes back
@@ -14269,16 +14292,19 @@ impl App {
                         Instant::now() + Duration::from_secs(u64::from(minutes) * 60),
                     )),
                 };
+                self.fade_to_sleep();
             }
             Action::SetSleepAfterSongs(count) => {
                 self.sleep = self
                     .now_playing()
                     .map(|now| Sleep::after_songs(now.uri, count));
+                self.fade_to_sleep();
             }
             Action::ExtendSleepTimer(minutes) => {
                 if let Some(Sleep::At(at)) = &mut self.sleep {
                     *at += Duration::from_secs(u64::from(minutes) * 60);
                 }
+                self.fade_to_sleep();
             }
             Action::ToggleRemainingTime => {
                 self.settings.show_remaining = !self.settings.show_remaining;

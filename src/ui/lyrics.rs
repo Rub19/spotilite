@@ -231,6 +231,84 @@ fn filled(
     galley
 }
 
+/// How long the mini player's new line takes to appear.
+const SMALL_LINE_SECONDS: f32 = 0.2;
+
+/// How wide the end of a line too long for its row fades, in points.
+const SMALL_LINE_FADE: f32 = 18.0;
+
+/// The line being sung on one row of its own, as the mini player shows it:
+/// it fills with the singing, and a line too long for the row slides along
+/// with it instead of being cut.
+pub(super) fn sung_line(
+    app: &App,
+    ui: &mut egui::Ui,
+    lyrics: &crate::lyrics::Lyrics,
+    index: usize,
+    now: &crate::app::NowPlaying,
+    palette: &theme::Palette,
+) {
+    let text = &lyrics.lines[index].text;
+    let font = theme::medium(12.5);
+    if crate::bidi::is_rtl(text) {
+        theme::text(ui, text.as_str(), font, palette.text);
+        return;
+    }
+    let galley = crate::bidi::layout_line(ui.painter(), text.as_str(), font, palette.text);
+    let room = ui.available_width();
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(room, galley.size().y), Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
+    let (progress, lit) = sung(lyrics, index, now);
+    let come = crate::motion::change(
+        ui.ctx(),
+        egui::Id::unique("mini-sung-line"),
+        &format!("{index} {}", now.uri),
+        SMALL_LINE_SECONDS,
+    );
+    let bright = palette.text.gamma_multiply(come);
+    let quiet = palette.text.gamma_multiply(0.5 * come);
+    let along = slid(&galley, lit, room);
+    let mut words = filled(&galley, lit, bright, quiet);
+    // Where the line runs on past the row, it fades out at that end.
+    let seen = along..=along + room;
+    for placed in &mut Arc::make_mut(&mut words).rows {
+        for vertex in &mut Arc::make_mut(&mut placed.row).visuals.mesh.vertices {
+            let before = if along > 0.0 { vertex.pos.x - seen.start() } else { f32::MAX };
+            let after = if along + room < galley.size().x {
+                seen.end() - vertex.pos.x
+            } else {
+                f32::MAX
+            };
+            let shown = before.min(after) / SMALL_LINE_FADE;
+            if shown < 1.0 {
+                vertex.color = vertex.color.gamma_multiply(shown.max(0.0));
+            }
+        }
+    }
+    ui.painter()
+        .with_clip_rect(rect.expand2(vec2(0.0, 2.0)).intersect(ui.clip_rect()))
+        .galley(rect.min - vec2(along, 0.0), words, quiet);
+    if now.playing && still_filling(ui, rect, progress) {
+        next_fill_frame(app, ui, lyrics, index, now);
+    }
+}
+
+/// How far a one-row `galley` has slid left in a `room` too narrow for it,
+/// with its first `lit` characters sung: the singing stays past the middle
+/// until the end of the line shows.
+fn slid(galley: &egui::Galley, lit: f32, room: f32) -> f32 {
+    let over = galley.size().x - room;
+    let Some(row) = galley.rows.first().filter(|_| over > 0.0) else {
+        return 0.0;
+    };
+    let edge = match row.row.glyphs.get(lit as usize) {
+        Some(glyph) => glyph.pos.x + glyph.advance_width * lit.fract(),
+        None => galley.size().x,
+    };
+    (edge - room * 0.55).clamp(0.0, over)
+}
+
 /// A faint halo around the `lit` characters of the sung line, `strength` of
 /// its full light: the same letters around their place, so faint that they
 /// blur into one another.
@@ -1000,6 +1078,7 @@ pub fn hide_resting_pointer(ctx: &egui::Context) {
 /// What full screen does before the player bar is drawn: the backdrop, which
 /// runs on beneath it, and how much of the controls shows.
 pub fn before_player_bar(app: &mut App, ui: &mut egui::Ui) -> f32 {
+    app.ask_playing_tint();
     let ctx = ui.ctx().clone();
     let playing = app.now_playing().is_some_and(|now| now.playing);
     let busy = !playing
@@ -2309,6 +2388,36 @@ mod tests {
                 let scaled = super::scaled(laid_out.clone(), scale);
                 assert!(letters_in_place(&scaled), "scaled by {scale}");
             }
+        });
+        output.textures_delta.clear();
+    }
+
+    /// A line too long for the mini player's row starts at its beginning,
+    /// slides with the singing and stops at its end; one that fits stays.
+    #[test]
+    fn a_long_line_slides_along_with_the_singing() {
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        ctx.run_ui(egui::RawInput::default(), |_| {})
+            .textures_delta
+            .clear();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let text = "a line with far more words than the small window holds";
+            let galley = crate::bidi::layout_line(
+                ui.painter(),
+                text,
+                crate::theme::medium(12.5),
+                egui::Color32::WHITE,
+            );
+            let width = galley.size().x;
+            let room = width / 2.0;
+            let count = text.chars().count();
+            let places: Vec<f32> =
+                (0..=count).map(|lit| super::slid(&galley, lit as f32, room)).collect();
+            assert_eq!(places[0], 0.0);
+            assert!(places.windows(2).all(|pair| pair[0] <= pair[1]), "{places:?}");
+            assert!((places[count] - (width - room)).abs() < 0.01);
+            assert_eq!(super::slid(&galley, 20.0, width + 1.0), 0.0);
         });
         output.textures_delta.clear();
     }
