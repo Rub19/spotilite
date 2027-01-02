@@ -15,8 +15,12 @@ Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 - **Moins de travail pour le PC** : la phrase chantée se dessine en une seule fois, les lignes hors de l'écran ne sont plus dessinées, et l'app attend sans rien redessiner pendant une syllabe tenue. En plein écran, le fond et les paroles partagent leurs images au lieu d'en demander chacun de leur côté.
 - **Remplissage plus doux** : la lumière glisse d'une lettre à l'autre au lieu d'avancer par petits crans.
 - **Boucle A-B** : elle revient au point A pile au point B, au lieu d'un quart de seconde trop tard.
+- **Interface plus soignée** : titres mieux espacés dans la file d'attente, nombres d'écoutes alignés sur la page d'un artiste, accueil sans case vide, filtres de la bibliothèque qui s'effacent en douceur sous la flèche.
+- **Textes en français** : vouvoiement et apostrophes partout pareils dans le studio son et les paroles.
 
 ### Corrigé
+- **Trait d'union** : il était trop large et faisait lire « après - midi » au lieu de « après-midi », dans toute l'app.
+- **Pastille de l'appareil en cours** : son texte touchait le bord droit.
 - **Mini-lecteur** : il pouvait montrer les paroles de la chanson précédente, ou aucune tant que le panneau des paroles n'avait pas été ouvert.
 - **Arabe et hébreu** : les syllabes se remplissaient dans le mauvais ordre. Les lignes sont maintenant alignées à droite.
 - **Vitesse de lecture** : à 2×, la phrase suivante pouvait s'allumer en retard.

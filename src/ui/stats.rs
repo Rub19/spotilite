@@ -573,7 +573,11 @@ fn comparison(
         .replace("{time}", &time);
         let artists = gettext(locale, "Artists played here for the first time: {count}")
             .replace("{count}", &earlier.new_artists.to_string());
-        format!("{change}\n{artists}")
+        if earlier.new_artists == 0 {
+            change
+        } else {
+            format!("{change}\n{artists}")
+        }
     };
     ui.add(
         egui::Label::new(

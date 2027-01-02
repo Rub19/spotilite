@@ -500,8 +500,30 @@ fn install_fonts(ctx: &egui::Context) {
         .primary(fastframe_fonts::Primary::Inter)
         .companion("noto_emoji", std::sync::Arc::new(emoji))
         .definitions();
+    add_hyphen(&mut fonts);
     text_rendering().apply_to(&mut fonts);
     ctx.set_fonts(fonts);
+}
+
+/// Puts Inter's own hyphen ahead of the bundled one. That one is as wide as a
+/// plus sign, to line up in columns of figures, and reads as a dash with
+/// spaces around it inside a word. The face holds this one letter.
+fn add_hyphen(fonts: &mut egui::FontDefinitions) {
+    for weight in fastframe_fonts::Weight::ALL {
+        let Some(inter) = fonts.font_data.get(weight.name()) else {
+            continue;
+        };
+        let mut hyphen =
+            egui::FontData::from_static(include_bytes!("../assets/fonts/InterHyphen.ttf"));
+        hyphen.tweak = inter.tweak.clone();
+        let name = format!("{}-hyphen", weight.name());
+        for family in fonts.families.values_mut() {
+            if family.first().is_some_and(|first| first == weight.name()) {
+                family.insert(0, name.clone());
+            }
+        }
+        fonts.font_data.insert(name, std::sync::Arc::new(hyphen));
+    }
 }
 
 fastframe_icons::icons! {
@@ -1709,7 +1731,21 @@ pub(crate) mod tests {
         let fonts = ctx.fonts(|fonts| fonts.definitions().clone());
         for weight in fastframe_fonts::Weight::ALL {
             let family = &fonts.families[&weight.family()];
-            assert_eq!(family[..2], [weight.name(), "noto_emoji"], "{weight:?}");
+            let hyphen = format!("{}-hyphen", weight.name());
+            assert_eq!(family[..3], [&*hyphen, weight.name(), "noto_emoji"], "{weight:?}");
+            // The letter's own hyphen, not the one as wide as a plus sign,
+            // and the lines keep their height.
+            let font = egui::FontId::new(28.0, weight.family());
+            ctx.fonts_mut(|fonts| {
+                assert!(fonts.glyph_width(&font, '-') < 0.8 * fonts.glyph_width(&font, '+'));
+                let height = |fonts: &mut egui::epaint::text::FontsView<'_>, text: &str| {
+                    fonts
+                        .layout_no_wrap(text.to_owned(), font.clone(), Color32::WHITE)
+                        .size()
+                        .y
+                };
+                assert_eq!(height(fonts, "apres-midi"), height(fonts, "apres midi"));
+            });
         }
         assert_eq!(
             fonts.families[&egui::FontFamily::Monospace][1],

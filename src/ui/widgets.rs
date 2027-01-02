@@ -1738,7 +1738,7 @@ fn columns(width: f32, row: &TrackRow<'_>) -> Columns {
             if row.featured {
                 FEATURED_COVER_SIZE + 12.0
             } else if row.compact {
-                44.0
+                50.0
             } else {
                 52.0
             }
@@ -1965,7 +1965,7 @@ fn track_row_contents(
     // Plays.
     if cols.plays > 0.0 {
         let cell = Rect::from_min_size(pos2(x, rect.top()), vec2(cols.plays, row_height));
-        plays_cell(ui, app, &row, cell);
+        plays_cell(ui, app, &row, cell, true);
         x += cols.plays;
     }
 
@@ -2521,12 +2521,18 @@ pub(crate) fn added_cell(ui: &Ui, app: &App, row: &TrackRow<'_>, cell: Rect) {
     }
 }
 
-/// The play-count cell.
-pub(crate) fn plays_cell(ui: &Ui, app: &App, row: &TrackRow<'_>, cell: Rect) {
+/// The play-count cell. Under no heading the figures end together, so their
+/// digits line up; under one they start where it does.
+pub(crate) fn plays_cell(ui: &Ui, app: &App, row: &TrackRow<'_>, cell: Rect, end: bool) {
     if let Some(plays) = app.play_counts.get(row.item.uri()) {
+        let (x, align) = if end {
+            (cell.right() - 24.0, egui::Align2::RIGHT_CENTER)
+        } else {
+            (cell.left(), egui::Align2::LEFT_CENTER)
+        };
         ui.painter().text(
-            pos2(cell.left(), cell.center().y),
-            egui::Align2::LEFT_CENTER,
+            pos2(x, cell.center().y),
+            align,
             util::format_count(app.locale, *plays),
             theme::regular(13.0),
             app.palette.secondary,

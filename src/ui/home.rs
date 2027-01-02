@@ -209,7 +209,11 @@ fn quick_access(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let tiles = quick_access_tiles(app);
     let available = ui.available_width();
-    let columns = ((available / 300.0).floor() as usize).clamp(2, 4);
+    // Three columns only where they leave no hole in the last row.
+    let columns = match ((available / 300.0).floor() as usize).clamp(2, 4) {
+        3 if !tiles.len().is_multiple_of(3) => 4,
+        columns => columns,
+    };
     let gap = 10.0;
     let tile_width = (available - gap * (columns as f32 - 1.0)) / columns as f32;
     let rows = tiles.len().div_ceil(columns);

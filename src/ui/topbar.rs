@@ -21,10 +21,10 @@ const SPINNER_SIZE: f32 = 15.0;
 /// A badge is as tall as its text plus this, and as wide as its text plus
 /// the padding its own label needs.
 const BADGE_PADDING_Y: f32 = 12.0;
-const DEVICE_BADGE_PADDING: f32 = 28.0;
-/// The text starts 24 px in; leave 8 px after it to match the space before
-/// the icon.
-const UPDATE_BADGE_PADDING: f32 = 32.0;
+const DEVICE_BADGE_PADDING: f32 = 36.0;
+/// The text starts 24 px in; leave 12 px after it, so the round end
+/// does not crowd the last letter.
+const UPDATE_BADGE_PADDING: f32 = 36.0;
 /// The width the search field aims for, the most it ever takes, and the
 /// least it shrinks to before the badges give up their labels instead.
 const SEARCH_IDEAL: f32 = 200.0;
@@ -646,8 +646,8 @@ mod topbar_fit_tests {
 
     // What the badges measure on a bar showing "Playing on MacBook de Luis"
     // and "Update to 0.7.1", each including the spacing before it.
-    const DEVICE: f32 = ITEM_SPACING + 176.0;
-    const UPDATE: f32 = ITEM_SPACING + 152.0;
+    const DEVICE: f32 = ITEM_SPACING + 184.0;
+    const UPDATE: f32 = ITEM_SPACING + 156.0;
     // Collapsed, a badge is a square chip as tall as its text.
     const CHIP: f32 = ITEM_SPACING + 15.0 + BADGE_PADDING_Y;
 

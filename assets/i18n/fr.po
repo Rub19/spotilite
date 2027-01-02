@@ -325,7 +325,7 @@ msgstr "Paroles"
 
 #: src/ui/player_bar.rs:1144 src/ui/friends.rs:53
 msgid "Listening activity"
-msgstr "Activité d'écoute"
+msgstr "Activité d’écoute"
 
 #: src/ui/player_bar.rs:1194
 msgid "Format"
@@ -341,7 +341,7 @@ msgstr "Profondeur de bits"
 
 #: src/ui/player_bar.rs:1206
 msgid "Sample rate"
-msgstr "Fréquence d'échantillonnage"
+msgstr "Fréquence d’échantillonnage"
 
 #: src/ui/player_bar.rs:1212
 msgid "Bitrate"
@@ -497,12 +497,12 @@ msgstr "Connectez Spotify pour voir les écoutes de vos amis."
 
 #: src/ui/friends.rs:129
 msgid "No listening activity"
-msgstr "Aucune activité d'écoute"
+msgstr "Aucune activité d’écoute"
 
 #: src/ui/friends.rs:132
 msgid "What the people you follow play on Spotify shows here."
 msgstr ""
-"Ce qu'écoutent sur Spotify les personnes que vous suivez s'affiche ici."
+"Ce qu’écoutent sur Spotify les personnes que vous suivez s’affiche ici."
 
 #: src/ui/friends.rs:210
 #, rust-format
@@ -511,7 +511,7 @@ msgstr "Lire {song}"
 
 #: src/ui/friends.rs:239
 msgid "Listening now"
-msgstr "En train d'écouter"
+msgstr "En train d’écouter"
 
 #: src/ui/widgets.rs:639 src/ui/widgets.rs:1125
 msgid "Play next"
@@ -819,7 +819,7 @@ msgid ""
 "Soloist could not download its renewal. It will retry tomorrow; the current "
 "build is still installed."
 msgstr ""
-"Soloist n'a pas pu télécharger la nouvelle version. Il réessaiera demain ; "
+"Soloist n’a pas pu télécharger la nouvelle version. Il réessaiera demain ; "
 "la version actuelle reste installée."
 
 #: src/app.rs:3498
@@ -836,8 +836,8 @@ msgid ""
 "Secret portal backend answered. Enable one, such as GNOME Keyring or "
 "KWallet, to keep the key."
 msgstr ""
-"Soloist utilisera cette clé jusqu'à la fermeture de Spotilite, mais ne peut "
-"pas l'enregistrer : aucun backend du portail Secret n'a répondu. Activez-en "
+"Soloist utilisera cette clé jusqu’à la fermeture de Spotilite, mais ne peut "
+"pas l’enregistrer : aucun backend du portail Secret n’a répondu. Activez-en "
 "un, comme GNOME Keyring ou KWallet, pour conserver la clé."
 
 #: src/app.rs:3511
@@ -845,8 +845,8 @@ msgid ""
 "Soloist will use this key until Spotilite quits, but can't save it: the "
 "system credential store is unavailable. Unlock or enable it to keep the key."
 msgstr ""
-"Soloist utilisera cette clé jusqu'à la fermeture de Spotilite, mais ne peut "
-"pas l'enregistrer : le gestionnaire d’identifiants du système est indisponible. "
+"Soloist utilisera cette clé jusqu’à la fermeture de Spotilite, mais ne peut "
+"pas l’enregistrer : le gestionnaire d’identifiants du système est indisponible. "
 "Déverrouillez-le ou activez-le pour conserver la clé."
 
 #: src/app.rs:3794
@@ -1933,7 +1933,7 @@ msgid ""
 "skin on either window to add it."
 msgstr ""
 "Utilisez un skin Winamp ou Windows Media Player. Appuyez sur Ctrl+M pour "
-"revenir. Déposez un skin sur l'une des fenêtres pour l'ajouter."
+"revenir. Déposez un skin sur l’une des fenêtres pour l’ajouter."
 
 #: src/ui/settings.rs:1788
 msgid ""
@@ -1941,12 +1941,12 @@ msgid ""
 "a skin on either window to add it."
 msgstr ""
 "Utilisez un skin Winamp ou Windows Media Player. Appuyez sur Cmd+Maj+M pour "
-"revenir. Déposez un skin sur l'une des fenêtres pour l'ajouter."
+"revenir. Déposez un skin sur l’une des fenêtres pour l’ajouter."
 
 #: src/ui/settings.rs:1799 src/ui/settings.rs:1886
 msgid "Classic .wsz skins. Find more at the Winamp Skin Museum."
 msgstr ""
-"Skins classiques .wsz. Vous en trouverez d'autres au Winamp Skin Museum."
+"Skins classiques .wsz. Vous en trouverez d’autres au Winamp Skin Museum."
 
 #: src/ui/settings.rs:1810 src/ui/settings.rs:1939
 msgid ""
@@ -2010,7 +2010,7 @@ msgstr "Collection de skins Windows Media Player"
 msgid "Installed skins are in {folder}. None of this kind yet."
 msgstr ""
 "Les skins installés se trouvent dans {folder}. Aucun de ce type pour "
-"l'instant."
+"l’instant."
 
 #: src/ui/settings.rs:2059
 msgid "MilkDrop window"
@@ -2613,7 +2613,7 @@ msgstr "Soloist redémarre pour appliquer une modification."
 msgid ""
 "Keep songs at a similar loudness. Off plays each one as it was mastered."
 msgstr ""
-"Garde les morceaux à un volume similaire. Désactivé, chacun est lu tel qu'il "
+"Garde les morceaux à un volume similaire. Désactivé, chacun est lu tel qu’il "
 "a été masterisé."
 
 #: src/ui/soloist.rs:869
@@ -2678,7 +2678,7 @@ msgid ""
 "Spotify has not published Soloist for this platform. The built-in player "
 "remains available."
 msgstr ""
-"Spotify n'a pas publié Soloist pour cette plateforme. Le lecteur intégré "
+"Spotify n’a pas publié Soloist pour cette plateforme. Le lecteur intégré "
 "reste disponible."
 
 #: src/soloist/mod.rs:83
@@ -3524,7 +3524,7 @@ msgstr "Les épisodes enregistrés s’affichent ici."
 msgid "The latest releases from artists you follow, newest first."
 msgstr ""
 "Les dernières sorties des artistes que vous suivez, les plus récentes "
-"d'abord."
+"d’abord."
 
 #: src/ui/new_releases.rs:59
 msgid "No new releases"
@@ -4654,7 +4654,7 @@ msgstr "Fondu enchaîné"
 
 #: src/ui/settings.rs
 msgid "Blend the end of one song into the start of the next (built-in player only)."
-msgstr "Fondre la fin d'un titre dans le début du suivant (lecteur intégré uniquement)."
+msgstr "Fondre la fin d’un titre dans le début du suivant (lecteur intégré uniquement)."
 
 #: src/ui/settings.rs
 msgid "Speed up podcasts or slow down songs without changing pitch."
@@ -4686,7 +4686,7 @@ msgstr "{count} titres exportés vers {file}"
 
 #: src/app.rs
 msgid "Couldn't export the playlist: {error}"
-msgstr "Impossible d'exporter la playlist : {error}"
+msgstr "Impossible d’exporter la playlist : {error}"
 
 #: src/app.rs
 msgid "No duplicates found in {count} loaded tracks"
@@ -4734,7 +4734,7 @@ msgstr "Réglages exportés vers {file}"
 
 #: src/app.rs
 msgid "Couldn't export settings: {error}"
-msgstr "Impossible d'exporter les paramètres : {error}"
+msgstr "Impossible d’exporter les paramètres : {error}"
 
 #: src/app.rs
 msgid "Settings imported"
@@ -4742,7 +4742,7 @@ msgstr "Réglages importés"
 
 #: src/app.rs
 msgid "Couldn't import settings: {error}"
-msgstr "Impossible d'importer les paramètres : {error}"
+msgstr "Impossible d’importer les paramètres : {error}"
 
 #: src/app.rs
 msgid "Settings reset to defaults"
@@ -4890,7 +4890,7 @@ msgstr "Toujours au premier plan : Désactivé"
 
 #: src/app.rs
 msgid "Export Wrapped image"
-msgstr "Exporter l'image Wrapped"
+msgstr "Exporter l’image Wrapped"
 
 #: src/ui/stats.rs
 msgid "Monthly Wrapped"
@@ -5761,15 +5761,15 @@ msgstr "Réglages fins"
 
 #: src/ui/sound.rs
 msgid "Raise or lower each instrument. A little of each stays in the others."
-msgstr "Monte ou baisse chaque instrument. Il reste un peu de chacun dans les autres."
+msgstr "Montez ou baissez chaque instrument. Il reste un peu de chacun dans les autres."
 
 #: src/ui/sound.rs
 msgid "Pick a mood: it changes the sound in one click."
-msgstr "Choisis une ambiance : elle change le son en un clic."
+msgstr "Choisissez une ambiance : elle change le son en un clic."
 
 #: src/ui/sound.rs
 msgid "Adjust each detail. Double-click a name to put it back."
-msgstr "Règle chaque détail. Double-clique sur un nom pour le remettre à zéro."
+msgstr "Réglez chaque détail. Double-cliquez sur un nom pour le remettre à zéro."
 
 #: src/ui/sound.rs
 msgid "Solo"
@@ -5797,7 +5797,7 @@ msgstr "Plus rapide et plus aigu"
 
 #: src/ui/sound.rs
 msgid "As if you were in the hall"
-msgstr "Comme si tu étais dans la salle"
+msgstr "Comme si vous étiez dans la salle"
 
 #: src/ui/sound.rs
 msgid "Quiet and loud parts closer together"
@@ -5809,7 +5809,7 @@ msgstr "Doux et chaud, comme une vieille cassette"
 
 #: src/ui/sound.rs
 msgid "The music goes around your head"
-msgstr "La musique tourne autour de ta tête"
+msgstr "La musique tourne autour de votre tête"
 
 #: src/ui/sound.rs
 msgid "Easier on the ears for long listening"
@@ -5845,7 +5845,7 @@ msgstr "L’écho d’une grande salle"
 
 #: src/ui/sound.rs
 msgid "Goes around you, with headphones"
-msgstr "Tourne autour de toi, au casque"
+msgstr "Tourne autour de vous, au casque"
 
 #: src/ui/sound.rs
 msgid "Less tiring for the ears"
@@ -5889,7 +5889,7 @@ msgstr "Centrer les paroles"
 
 #: src/app.rs
 msgid "That line is too far from here. Play closer to it first."
-msgstr "Cette phrase est trop loin d’ici. Rapproche-toi d’elle d’abord."
+msgstr "Cette phrase est trop loin d’ici. Rapprochez-vous d’elle d’abord."
 
 #: src/ui/keys.rs
 msgid "Full screen lyrics: previous or next line"

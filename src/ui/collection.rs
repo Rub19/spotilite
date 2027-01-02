@@ -1633,7 +1633,7 @@ impl fastframe_ui::TableDelegate for SongRows<'_, '_> {
             column::ALBUM => widgets::album_cell(ui, cell.id, app, &track_row, &look, trimmed),
             column::ADDED_BY => widgets::added_by_cell(ui, &palette, &track_row, trimmed),
             column::ADDED => widgets::added_cell(ui, app, &track_row, full),
-            column::PLAYS => widgets::plays_cell(ui, app, &track_row, full),
+            column::PLAYS => widgets::plays_cell(ui, app, &track_row, full, false),
             // Centred in the cell, drawn without a Ui (`Button::show_at`):
             // a row moving aside for a drop only moves the rect.
             column::HEART => {

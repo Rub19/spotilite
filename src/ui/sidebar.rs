@@ -1208,6 +1208,24 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
         let rect = Rect::from_center_size(pos2(x, ends.center().y), Vec2::splat(24.0));
         let arrow = ui.interact(rect, turn_id.with(to_end), Sense::click());
         arrow.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &*label));
+        // The chip under the arrow fades out before it, not cut by its rim.
+        let toward = if to_end { 1.0 } else { -1.0 };
+        let (clear, solid) = (x - toward * 40.0, x - toward * 12.0);
+        let (top, bottom) = (ends.top() - 1.0, ends.bottom() + 1.0);
+        let mut mesh = egui::Mesh::default();
+        for (x, colour) in [
+            (clear, egui::Color32::TRANSPARENT),
+            (solid, palette.panel),
+            (x + toward * 12.0, palette.panel),
+        ] {
+            mesh.colored_vertex(pos2(x, top), colour);
+            mesh.colored_vertex(pos2(x, bottom), colour);
+        }
+        for start in [0, 2] {
+            mesh.add_triangle(start, start + 1, start + 2);
+            mesh.add_triangle(start + 1, start + 2, start + 3);
+        }
+        ui.painter().add(mesh);
         theme::focus_ring(ui, &arrow);
         let fill = if arrow.hovered() {
             palette.surface_hover
