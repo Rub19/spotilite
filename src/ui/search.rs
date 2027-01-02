@@ -369,6 +369,7 @@ fn top_result(
             if round { Icon::User } else { Icon::Music },
             Some(app.backend.art()),
         );
+        super::flight::leave(ui, &response, image_rect, if round { 48.0 } else { 6.0 }, image);
         let text_clip = Rect::from_min_max(
             pos2(rect.left() + 20.0, image_rect.bottom() + 12.0),
             pos2(rect.right() - 20.0, rect.bottom()),

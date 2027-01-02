@@ -2,6 +2,13 @@
 
 Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 
+## Prochaine version
+
+### Ajouté
+- **La pochette s'envole** : un clic sur une playlist, un album ou un artiste fait grandir sa pochette jusqu'en haut de la page qui s'ouvre.
+- **Le titre glisse dans le bon sens** : vers la gauche pour la chanson suivante, vers la droite pour la précédente.
+- Ces animations durent environ un quart de seconde et se coupent en mode éco, ou si Windows demande moins d'animations.
+
 ## 0.23.0 — 2 janvier 2027
 
 ### Ajouté

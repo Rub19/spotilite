@@ -508,6 +508,8 @@ pub struct App {
     pub screen_hz: u32,
     /// Whether the desktop asks for less motion.
     pub motion: crate::motion::Motion,
+    /// When the song before was last asked for, for [`App::song_way`].
+    went_back: Option<Instant>,
     /// macOS: whether the Dock shows Spotilite as this window last made it,
     /// or `None` until the window applies it (winit puts an unbundled run
     /// back in the Dock as it launches).
@@ -1455,6 +1457,7 @@ impl App {
             recorder: (false, None),
             screen_hz: 0,
             motion: crate::motion::Motion::default(),
+            went_back: None,
             #[cfg(target_os = "macos")]
             dock_icon_shown: None,
             window_hidden: false,
@@ -8263,6 +8266,14 @@ impl App {
         self.lyrics_fullscreen.is_some() && self.ending_song(10_000).is_some()
     }
 
+    /// Which way the songs go: 1 on to the next, -1 back to the one before.
+    pub fn song_way(&self) -> f32 {
+        let back = self
+            .went_back
+            .is_some_and(|at| at.elapsed() < Duration::from_secs(3));
+        if back { -1.0 } else { 1.0 }
+    }
+
     /// The song after the playing one, once full screen should show it. Only
     /// from a queue that knows the playing song, so it is never a guess.
     pub fn next_song(&self) -> Option<&PlayableItem> {
@@ -14172,6 +14183,7 @@ impl App {
                 self.step_resume(true);
             }
             Action::Next => {
+                self.went_back = None;
                 self.resume_load = None;
                 // Move the queue head to the playing row immediately. Do not
                 // pop when there is no active playback target.
@@ -14195,6 +14207,7 @@ impl App {
                 }
             }
             Action::Previous => {
+                self.went_back = Some(Instant::now());
                 self.resume_load = None;
                 // Next names its expected destination so the row moves before
                 // the engine does. Previous has no forward queue row to name;

@@ -139,12 +139,15 @@ pub(super) fn hero(app: &mut App, ui: &mut egui::Ui, hero: Hero<'_>) {
             }
         }
         let radius = if hero.round { cover_size / 2.0 } else { 6.0 };
-        widgets::paint_shadow(ui, &palette, rect, radius);
+        let flying = super::flight::arriving(ui, hero.title, rect, radius);
+        let under = flying.is_some().then(|| super::flight::under(ui));
+        let page = under.as_ref().unwrap_or(ui);
+        widgets::paint_shadow(page, &palette, rect, radius);
         if hero.liked {
-            super::sidebar::liked_cover(ui, rect, radius);
+            super::sidebar::liked_cover(page, rect, radius);
         } else {
             widgets::paint_cover_with_thumbnail(
-                ui,
+                page,
                 &palette,
                 widgets::CoverSources {
                     requested: hero.images.image,
@@ -158,6 +161,23 @@ pub(super) fn hero(app: &mut App, ui: &mut egui::Ui, hero: Hero<'_>) {
                 if hero.round { Icon::User } else { Icon::Music },
                 Some(app.backend.art()),
             );
+        }
+        if let Some(at) = flying {
+            let above = super::flight::above(ui);
+            widgets::paint_shadow(&above, &palette, at.rect, at.radius);
+            if hero.liked {
+                super::sidebar::liked_cover(&above, at.rect, at.radius);
+            } else {
+                widgets::paint_moving_cover(
+                    &above,
+                    &palette,
+                    [hero.images.image, at.url.as_deref()],
+                    at.rect,
+                    at.radius,
+                    if hero.round { Icon::User } else { Icon::Music },
+                    app.backend.art(),
+                );
+            }
         }
         ui.vertical(|ui| {
             let width = ui.available_width();

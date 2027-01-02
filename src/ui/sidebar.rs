@@ -1719,6 +1719,13 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
                                 Some(app.backend.art()),
                             );
                         }
+                        super::flight::leave(
+                            ui,
+                            &response,
+                            cover_rect,
+                            if entry.round { 22.0 } else { 6.0 },
+                            entry.image.as_deref(),
+                        );
                         let text_left = cover_rect.right() + 12.0;
                         let text_right = rect.right()
                             - if playing || pinned {
@@ -2002,6 +2009,17 @@ fn library_grid(
                                 );
                             }
 
+                            super::flight::leave(
+                                ui,
+                                &response,
+                                cover_rect,
+                                if entry.round {
+                                    layout.card_width / 2.0
+                                } else {
+                                    6.0
+                                },
+                                entry.grid_image.as_deref().or(entry.image.as_deref()),
+                            );
                             cover_took_click = grid_play_button(
                                 app,
                                 ui,

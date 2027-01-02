@@ -7,6 +7,7 @@ pub mod collection;
 pub(crate) mod command_bar;
 pub(crate) mod devices;
 mod dialogs;
+mod flight;
 pub(crate) mod friends;
 pub mod home;
 mod keys;

@@ -68,6 +68,32 @@ pub fn paint_cover(
     );
 }
 
+/// Paints the best copy of `urls`' artwork already on the GPU, the first
+/// that has one, or the placeholder: nothing is made for it, so its size may
+/// change on every frame.
+pub(super) fn paint_moving_cover(
+    ui: &Ui,
+    palette: &Palette,
+    urls: [Option<&str>; 2],
+    rect: Rect,
+    radius: f32,
+    fallback: Icon,
+    art: &crate::images::ArtLoader,
+) {
+    let painted = urls.into_iter().flatten().any(|url| {
+        let cover = CoverAt {
+            url,
+            rect,
+            corner: CornerRadius::same(radius.min(127.0) as u8),
+            tint: Color32::WHITE,
+        };
+        paint_nearest_copy(ui, cover, Some(art))
+    });
+    if !painted {
+        paint_cover(ui, palette, None, rect, radius, fallback, None);
+    }
+}
+
 /// Paints the requested cover, keeping a softened thumbnail visible until it
 /// is ready.
 pub(super) fn paint_cover_with_thumbnail(
@@ -270,15 +296,23 @@ fn take_over(
 /// song's. Call it with those lines right before adding them to `ui`: the
 /// last song's are painted fading out where they were, as paint only, and
 /// what `ui` draws from then on fades in. `key` tells apart the places that
-/// show them.
-pub(super) fn playing_words(ui: &mut Ui, key: &str, lines: [(&str, egui::FontId, Color32); 2]) {
+/// show them. Both slide the way the songs go, `way` being 1 on to the next
+/// and -1 back to the one before; hand the answer to [`words_slid`] once the
+/// lines are added.
+pub(super) fn playing_words(
+    ui: &mut Ui,
+    key: &str,
+    way: f32,
+    lines: [(&str, egui::FontId, Color32); 2],
+) -> Option<WordsSlide> {
     let id = egui::Id::unique(("playing-words", key));
     let now = ui.input(|input| input.time);
     let shown = ui.ctx().data(|data| data.get_temp::<ShownCover>(id));
     let words = format!("{}\n{}", lines[0].0, lines[1].0);
     let Some((last, left)) = take_over(ui.ctx(), id, shown, &words, now) else {
-        return;
+        return None;
     };
+    let come = egui::emath::easing::cubic_out(1.0 - left);
     let mut painter = ui.painter().clone();
     painter.multiply_opacity(left);
     let room = ui.available_rect_before_wrap();
@@ -300,11 +334,42 @@ pub(super) fn playing_words(ui: &mut Ui, key: &str, lines: [(&str, egui::FontId,
         } else {
             room.left()
         };
-        let line = Rect::from_min_size(pos2(left, top), size);
+        let line = Rect::from_min_size(pos2(left - way * WORDS_SLIDE * come, top), size);
         painter.galley(crate::bidi::galley_pos(line, &galley), galley, color);
         top += size.y + ui.spacing().item_spacing.y;
     }
     ui.multiply_opacity((1.0 - left).max(WORDS_FAINTEST));
+    Some(WordsSlide {
+        layer: ui.layer_id(),
+        start: ui.painter().add(egui::Shape::Noop),
+        by: way * WORDS_SLIDE * (1.0 - come),
+    })
+}
+
+/// How far a song's words slide in and out, in points.
+const WORDS_SLIDE: f32 = 14.0;
+
+/// The new song's words on their way to their place.
+pub(super) struct WordsSlide {
+    layer: egui::LayerId,
+    start: egui::layers::ShapeIdx,
+    by: f32,
+}
+
+/// Moves what `ui` drew since [`playing_words`] to where it is on its way.
+/// Only the paint moves, a few points for a moment.
+pub(super) fn words_slid(ui: &Ui, slide: Option<WordsSlide>) {
+    let Some(WordsSlide { layer, start, by }) = slide else {
+        return;
+    };
+    let end = ui.painter().add(egui::Shape::Noop);
+    ui.ctx().graphics_mut(|graphics| {
+        graphics.entry(layer).transform_range(
+            start,
+            end,
+            egui::emath::TSTransform::from_translation(vec2(by, 0.0)),
+        );
+    });
 }
 
 /// The cover that stands in for `url`'s while it loads: the last one shown,
@@ -3086,6 +3151,7 @@ pub fn card(
             if circular { Icon::User } else { Icon::Music },
             Some(app.backend.art()),
         );
+        super::flight::leave(ui, &response, image_rect, radius, image);
         let text_left = rect.left() + PAD;
         let title_galley = ellipsized(ui, title, title_font, palette.text, text_width, 1);
         let title_rect = Rect::from_min_size(
@@ -4025,6 +4091,50 @@ pub fn proxy_scope_note(
         .wrap(),
     );
 }
+
+    /// The new song's words come from the side the songs go to, the last
+    /// one's leave by the other, and both rest where they always stood.
+    #[test]
+    fn a_songs_words_slide_the_way_the_songs_go() {
+        for way in [1.0, -1.0] {
+            let ctx = egui::Context::default();
+            crate::look::apply(&ctx, &Palette::dark());
+            let frame = |time: f64, title: &str| {
+                let mut output = ctx.run_ui(
+                    egui::RawInput {
+                        time: Some(time),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let font = theme::regular(14.0);
+                        let lines = [(title, font.clone(), Color32::WHITE), ("", font, Color32::WHITE)];
+                        let slide = playing_words(ui, "test", way, lines);
+                        theme::text(ui, title, theme::regular(14.0), Color32::WHITE);
+                        words_slid(ui, slide);
+                    },
+                );
+                output.textures_delta.clear();
+                let mut at = std::collections::HashMap::new();
+                for clipped in output.shapes {
+                    if let egui::Shape::Text(text) = clipped.shape {
+                        at.insert(text.galley.text().to_owned(), text.pos.x);
+                    }
+                }
+                at
+            };
+            let rest = frame(0.0, "Otomo")["Otomo"];
+            frame(0.05, "Rosewood");
+            let moving = frame(0.1, "Rosewood");
+            assert!((moving["Rosewood"] - rest) * way > 1.0, "{way}: {moving:?}");
+            assert!((moving["Otomo"] - rest) * way < -1.0, "{way}: {moving:?}");
+            let mut landed = moving;
+            for step in 0..8 {
+                landed = frame(0.15 + f64::from(step) * 0.05, "Rosewood");
+            }
+            assert_eq!(landed["Rosewood"], rest);
+            assert!(!landed.contains_key("Otomo"));
+        }
+    }
 
 #[cfg(test)]
 mod playing_cover_tests {

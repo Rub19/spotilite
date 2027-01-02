@@ -1396,9 +1396,10 @@ fn big_cover(app: &mut App, ui: &mut egui::Ui, column: Rect, align: Align) {
             .layout(Layout::top_down(align)),
     );
     text.spacing_mut().item_spacing.y = 4.0;
-    widgets::playing_words(
+    let slide = widgets::playing_words(
         &mut text,
         "fullscreen-lyrics",
+        app.song_way(),
         [
             (&now.title, title.clone(), Color32::WHITE),
             (&now.subtitle, artists.clone(), Color32::from_gray(225)),
@@ -1420,6 +1421,7 @@ fn big_cover(app: &mut App, ui: &mut egui::Ui, column: Rect, align: Align) {
         )
         .truncate(),
     );
+    widgets::words_slid(&text, slide);
 }
 
 /// How long the cover takes to step back on pause and to return.
@@ -1750,9 +1752,10 @@ fn track_heading(app: &mut App, ui: &mut egui::Ui, big: bool) {
                 4.0,
             );
             ui.vertical(|ui| {
-                widgets::playing_words(
+                let slide = widgets::playing_words(
                     ui,
                     "lyrics-heading",
+                    app.song_way(),
                     [
                         (&now.title, title.clone(), Color32::WHITE),
                         (&now.subtitle, artists.clone(), Color32::from_gray(235)),
@@ -1774,6 +1777,7 @@ fn track_heading(app: &mut App, ui: &mut egui::Ui, big: bool) {
                     )
                     .truncate(),
                 );
+                widgets::words_slid(ui, slide);
             });
         });
     }
