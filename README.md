@@ -48,7 +48,7 @@ Ensuite, plus rien à télécharger à la main : Spotilite repère les nouvelles
 | **Studio son** *(lecteur intégré)* | Voix, basse, batterie et autres instruments réglables séparément, effets, ambiances et hauteur de la musique |
 | **Égaliseur** | 10 bandes, préréglages prêts à l'emploi (basses, aigus, voix…), tes propres préréglages, balance et mono |
 | **Karaoké et traduction** | Voix baissée, paroles en grand, tonalité réglable, traduction en 15 langues sous chaque phrase |
-| **Paroles** | Synchronisées ou en lecture libre, décalage réglable par titre, copie en un clic, plein écran, carte de paroles à partager en image |
+| **Paroles** | Synchronisées ou en lecture libre, recalage en un geste, phrase répétée en boucle, centrées ou non, plein écran, carte de paroles à partager en image |
 | **Mini-lecteur** | Petite fenêtre toujours au premier plan, avec la pochette et la ligne chantée |
 | **Raccourcis** | Tous personnalisables, plus des raccourcis globaux qui marchent en jeu |
 | **Playlists** | Export en M3U8, CSV, TXT ou JSON, recherche des doublons, retour au titre en cours |
@@ -78,6 +78,8 @@ Ensuite, plus rien à télécharger à la main : Spotilite repère les nouvelles
 | Barre de commandes : tout lancer par son nom | `Ctrl+K` |
 | Mini-lecteur | `Ctrl+M`, ou l'icône de la barre de lecture |
 | Paroles, grand lecteur | `L`, `F`, ou un clic sur la pochette en cours |
+| Phrase précédente / suivante *(paroles en plein écran)* | `↑` / `↓` |
+| Recaler les paroles : une phrase commence maintenant *(plein écran)* | `C` |
 | Aimer le titre en cours | `B` |
 | Voir et changer les raccourcis | Paramètres → Lecture → **Configurer les raccourcis** |
 

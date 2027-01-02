@@ -314,6 +314,21 @@ impl Lyrics {
         let through = (position_ms - from_ms) as f32 / time;
         (progress, from as f32 + lit(&word, through.min(1.0)))
     }
+
+    /// How long after `position_ms` line `index` is seen to fill further,
+    /// looked for every `step` milliseconds: one step while it fills, more
+    /// while a syllable is held or the singer breathes.
+    pub fn still_ms(&self, index: usize, position_ms: u32, duration_ms: u32, step: u32) -> u32 {
+        const LONGEST_MS: u32 = 500;
+        let lit = |position| self.sung(index, position, duration_ms).1;
+        let now = lit(position_ms);
+        let step = step.max(1);
+        let mut wait = step;
+        while wait < LONGEST_MS && lit(position_ms.saturating_add(wait)) == now {
+            wait += step;
+        }
+        wait
+    }
 }
 
 #[cfg(test)]
@@ -410,6 +425,16 @@ mod tests {
         assert_eq!(lyrics.sung(0, 13_050, 60_000).1.floor(), 4.0);
         assert_eq!(lyrics.sung(0, 13_500, 60_000).1, 8.0);
         assert_eq!(lyrics.sung(0, 14_990, 60_000).1, 13.0);
+    }
+
+    #[test]
+    fn a_held_word_needs_no_frames_until_the_next() {
+        let lyrics = song("[00:10.00]<00:10.00>One <00:13.00>two <00:13.50>three\n[00:15]Next");
+        // It fills at first, a step at a time.
+        assert_eq!(lyrics.still_ms(0, 10_050, 60_000, 33), 33);
+        // Then "One" is held until "two" starts at 13 s.
+        let wait = lyrics.still_ms(0, 12_800, 60_000, 33);
+        assert!((200..=233).contains(&wait), "{wait}");
     }
 
     #[test]

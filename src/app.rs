@@ -778,8 +778,10 @@ pub struct App {
     lyrics_retries: usize,
     /// When to ask again for lyrics a busy service didn't answer for.
     lyrics_retry_at: Option<Instant>,
+    /// The coming song whose lyrics were already looked for.
+    lyrics_ahead: Option<String>,
     /// `Loaded(None)` when no lyrics are available.
-    pub lyrics: Loadable<Option<crate::lyrics::Lyrics>>,
+    pub lyrics: Loadable<Option<Arc<crate::lyrics::Lyrics>>>,
     /// Whether the panel follows the current line. Manual scrolling disables
     /// it until Follow is used or the track changes.
     pub lyrics_following: bool,
@@ -1622,6 +1624,7 @@ impl App {
             lyrics_uri: None,
             lyrics_retries: 0,
             lyrics_retry_at: None,
+            lyrics_ahead: None,
             lyrics: Loadable::NotLoaded,
             lyrics_following: true,
             sleep: None,
@@ -3529,7 +3532,7 @@ impl App {
                                 if let Some(lyrics) = &mut found {
                                     lyrics.prepare();
                                 }
-                                Loadable::Loaded(found)
+                                Loadable::Loaded(found.map(Arc::new))
                             }
                             Err(error) => self.lyrics_failed(error, Instant::now()),
                         };
@@ -4069,7 +4072,7 @@ impl App {
                         }
                         if matches!(self.lyrics, Loadable::Loaded(None) | Loadable::Failed(_)) {
                             self.lyrics = Loadable::NotLoaded;
-                            if self.show_lyrics_panel || self.lyrics_fullscreen.is_some() {
+                            if self.lyrics_wanted() {
                                 self.request_lyrics();
                             }
                         }
@@ -4992,9 +4995,10 @@ impl App {
         {
             self.refresh_queue(true);
         }
-        if self.show_lyrics_panel || self.lyrics_fullscreen.is_some() {
+        if self.lyrics_wanted() {
             // Fullscreen shows lyrics without the panel flag when the
-            // queue column is open; a track change must refresh them.
+            // queue column is open, and the mini player shows the sung line;
+            // a track change must refresh them.
             self.request_lyrics();
         }
     }
@@ -5041,7 +5045,7 @@ impl App {
         &mut self,
         error: String,
         now: Instant,
-    ) -> Loadable<Option<crate::lyrics::Lyrics>> {
+    ) -> Loadable<Option<Arc<crate::lyrics::Lyrics>>> {
         let Some(wait) = LYRICS_RETRIES.get(self.lyrics_retries) else {
             return Loadable::Failed(error);
         };
@@ -5085,6 +5089,7 @@ impl App {
         self.lyrics = Loadable::Loading;
         let local_file = self.local_file(&now.uri).map(std::path::Path::to_path_buf);
         self.backend.send(Command::Lyrics(Box::new(LyricsRequest {
+            ahead: false,
             uri: now.uri,
             query: crate::lyrics::Query {
                 artist: now
@@ -5098,6 +5103,207 @@ impl App {
             },
             local_file,
         })));
+    }
+
+    /// Whether the song's words show somewhere.
+    fn lyrics_wanted(&self) -> bool {
+        self.show_lyrics_panel || self.lyrics_fullscreen.is_some() || self.mini_player
+    }
+
+    /// The playing song when another follows within [`look_ahead_for_lyrics`]'s
+    /// last seconds and `more` milliseconds.
+    ///
+    /// [`look_ahead_for_lyrics`]: Self::look_ahead_for_lyrics
+    fn ending_song(&self, more: u32) -> Option<NowPlaying> {
+        self.now_playing().filter(|now| {
+            now.playing
+                && now.repeat != RepeatMode::Track
+                && crate::ui::lyrics::near_the_end(now.position_ms, now.duration_ms, more)
+        })
+    }
+
+    /// Whether the queue has to be read to know whose lyrics come next.
+    fn next_lyrics_need_the_queue(&self) -> bool {
+        self.lyrics_wanted()
+            && self
+                .ending_song(10_000)
+                .is_some_and(|now| self.queued_after(&now.uri).is_none())
+    }
+
+    /// Looks for the next song's lyrics during the last seconds of this one,
+    /// so they are there with its first note. Once for each song.
+    fn look_ahead_for_lyrics(&mut self) {
+        if !self.lyrics_wanted() || self.offline || self.downloads_wait() {
+            return;
+        }
+        let Some(now) = self.ending_song(0) else {
+            return;
+        };
+        let Some(PlayableItem::Track(next)) = self.queued_after(&now.uri) else {
+            return;
+        };
+        if self.lyrics_ahead.as_ref() == Some(&next.uri) || self.local_file(&next.uri).is_some() {
+            return;
+        }
+        let request = LyricsRequest {
+            ahead: true,
+            uri: next.uri.clone(),
+            query: crate::lyrics::Query {
+                artist: next
+                    .artists
+                    .first()
+                    .map(|artist| artist.name.clone())
+                    .unwrap_or_default(),
+                title: next.name.clone(),
+                album: next
+                    .album
+                    .as_ref()
+                    .map(|album| album.name.clone())
+                    .unwrap_or_default(),
+                duration_ms: next.duration_ms,
+            },
+            local_file: None,
+        };
+        self.lyrics_ahead = Some(next.uri.clone());
+        self.backend.send(Command::Lyrics(Box::new(request)));
+    }
+
+    /// How much sooner the lyrics of the song `uri` show than they say, in
+    /// milliseconds: the shift of every song and its own.
+    pub fn lyrics_shift(&self, uri: &str) -> i32 {
+        self.settings.lyrics_offsets.get(uri).copied().unwrap_or(0) + self.settings.lyrics_delay_ms
+    }
+
+    /// The playing song and its lyrics, when they are timed.
+    fn timed_lyrics(&self) -> Option<(NowPlaying, Arc<crate::lyrics::Lyrics>)> {
+        let now = self.now_playing()?;
+        let Loadable::Loaded(Some(lyrics)) = &self.lyrics else {
+            return None;
+        };
+        (lyrics.synced && self.lyrics_uri.as_ref() == Some(&now.uri))
+            .then(|| (now, Arc::clone(lyrics)))
+    }
+
+    /// Plays from the sung line after this one (1) or before it (-1). Going
+    /// back first returns to the start of a line that is well under way.
+    fn step_lyrics_line(&mut self, step: i8) {
+        /// A line just begun counts as the one before it, and the sound
+        /// trails a jump a little.
+        const UNDER_WAY_MS: u32 = 1_500;
+        const JUST_REACHED_MS: u32 = 400;
+        let Some((now, lyrics)) = self.timed_lyrics() else {
+            return;
+        };
+        let position = self.lyrics_position(&now);
+        let mut starts = lyrics
+            .lines
+            .iter()
+            .filter(|line| !line.text.is_empty())
+            .filter_map(|line| line.at_ms);
+        let at = if step > 0 {
+            starts.find(|at| *at > position + JUST_REACHED_MS)
+        } else {
+            starts.take_while(|at| at + UNDER_WAY_MS <= position).last()
+        };
+        if let Some(at) = at {
+            let at = at.saturating_add_signed(-self.lyrics_shift(&now.uri));
+            self.actions.push(Action::Seek(at));
+            self.actions.push(Action::FollowLyrics);
+        }
+    }
+
+    /// Where line `index` starts and ends in the playing song, for a loop.
+    fn lyrics_line_span(
+        &self,
+        now: &NowPlaying,
+        lyrics: &crate::lyrics::Lyrics,
+        index: usize,
+    ) -> Option<(u32, u32)> {
+        let shift = -self.lyrics_shift(&now.uri);
+        let start = lyrics.lines.get(index)?.at_ms?;
+        let end = lyrics.lines[index + 1..].iter().find_map(|line| line.at_ms);
+        // The player is ahead of the sound: its last moments are still to
+        // be heard when it reaches the line's end.
+        let trail = if now.local { -self.heard_lead.get() } else { 0.0 };
+        let end = end.map_or(now.duration_ms, |end| {
+            end.saturating_add_signed(shift + trail as i32)
+        });
+        let start = start.saturating_add_signed(shift);
+        let end = end.min(now.duration_ms.saturating_sub(300));
+        (start < end).then_some((start, end))
+    }
+
+    /// Whether line `index` is the one that repeats.
+    pub fn repeats_lyrics_line(&self, lyrics: &crate::lyrics::Lyrics, index: usize) -> bool {
+        self.ab_loop.as_ref().is_some_and(|ab| {
+            ab.b_ms.is_some()
+                && self.lyrics_uri.as_ref() == Some(&ab.uri)
+                && lyrics.lines[index].at_ms.is_some_and(|at| {
+                    ab.a_ms == Some(at.saturating_add_signed(-self.lyrics_shift(&ab.uri)))
+                })
+        })
+    }
+
+    fn repeat_lyrics_line(&mut self, index: usize) {
+        let Some((now, lyrics)) = self.timed_lyrics() else {
+            return;
+        };
+        let Some((start, end)) = self.lyrics_line_span(&now, &lyrics, index) else {
+            return;
+        };
+        if self.repeats_lyrics_line(&lyrics, index) {
+            self.ab_loop = None;
+            return;
+        }
+        self.ab_loop = Some(AbLoop {
+            uri: now.uri,
+            a_ms: Some(start),
+            b_ms: Some(end),
+            last_seek: None,
+        });
+        if !(start..end).contains(&now.position_ms) {
+            self.actions.push(Action::Seek(start));
+        }
+        self.actions.push(Action::FollowLyrics);
+    }
+
+    /// Shifts the playing song's lyrics so that a line starts now.
+    fn sync_lyrics_line(&mut self, index: Option<usize>) {
+        const MOST_MS: i64 = 10_000;
+        let Some((now, lyrics)) = self.timed_lyrics() else {
+            return;
+        };
+        let position = self.lyrics_position(&now);
+        let at = match index {
+            Some(index) => lyrics.lines.get(index).and_then(|line| line.at_ms),
+            None => lyrics
+                .lines
+                .iter()
+                .filter(|line| !line.text.is_empty())
+                .filter_map(|line| line.at_ms)
+                .min_by_key(|at| at.abs_diff(position)),
+        };
+        let Some(at) = at else {
+            return;
+        };
+        let own = self.settings.lyrics_offsets.get(&now.uri).copied().unwrap_or(0);
+        let shift = i64::from(own) + i64::from(at) - i64::from(position);
+        if shift.abs() > MOST_MS {
+            self.toast(gettext(self.locale, "That line is too far from here. Play closer to it first."));
+            return;
+        }
+        let shift = shift as i32;
+        if shift == 0 {
+            self.settings.lyrics_offsets.remove(&now.uri);
+        } else {
+            self.settings.lyrics_offsets.insert(now.uri, shift);
+        }
+        self.lyrics_following = true;
+        self.lyrics_line_shown = None;
+        self.settings_dirty = true;
+        let message = gettext(self.locale, "Shift: {seconds} s")
+            .replace("{seconds}", &format!("{:+.2}", shift as f32 / 1000.0));
+        self.toast(message);
     }
 
     /// Asks for a newer release of Spotilite (see [`crate::updates::CONFIG`]).
@@ -5393,6 +5599,13 @@ impl App {
         }
     }
 
+    /// How long until the A-B loop's end, so it turns back right there.
+    fn ab_loop_wait(&self) -> Option<Duration> {
+        let end = self.ab_loop.as_ref()?.b_ms?;
+        let now = self.now_playing().filter(|now| now.playing)?;
+        Some(self.song_time(&now, end.checked_sub(now.position_ms)?))
+    }
+
     fn tick(&mut self, ctx: &egui::Context) {
         let tick_now = Instant::now();
         if tick_now.duration_since(self.memory_logged_at) >= MEMORY_LOG_GAP {
@@ -5402,6 +5615,10 @@ impl App {
         self.check_sleep(tick_now);
         self.continue_ended_list(tick_now);
         self.check_ab_loop(tick_now);
+        if let Some(wait) = self.ab_loop_wait() {
+            ctx.request_repaint_after(wait);
+        }
+        self.look_ahead_for_lyrics();
         self.load_whole_playlist();
         self.poll_custom_themes(ctx);
         self.retry_soloist_when_due(ctx);
@@ -5555,7 +5772,8 @@ impl App {
             }
             if (self.show_queue_panel
                 || matches!(self.page(), Page::Queue)
-                || self.next_song_wanted())
+                || self.next_song_wanted()
+                || self.next_lyrics_need_the_queue())
                 && !self.queue.is_loading()
                 && self
                     .queue_fetched_at
@@ -5694,6 +5912,16 @@ impl App {
             .map(|rate| Duration::from_secs(1) / rate)
     }
 
+    /// How fast `now`'s song runs against the clock.
+    pub fn song_speed(&self, now: &NowPlaying) -> f32 {
+        if now.local { self.local_speed() } else { 1.0 }
+    }
+
+    /// How long the song takes to get `ms` milliseconds further.
+    pub fn song_time(&self, now: &NowPlaying, ms: u32) -> Duration {
+        Duration::from_millis(u64::from(ms)).div_f32(self.song_speed(now))
+    }
+
     /// The screen rate the visualizers' frame-rate dial offers: the one
     /// showing the main window, or the one MilkDrop last saw until that
     /// has said; 0 while neither is known.
@@ -5785,8 +6013,7 @@ impl App {
             }
             position += self.heard_lead.get();
         }
-        let own = self.settings.lyrics_offsets.get(&now.uri).copied().unwrap_or(0);
-        (position + f64::from(own) + f64::from(self.settings.lyrics_delay_ms)).max(0.0) as u32
+        (position + f64::from(self.lyrics_shift(&now.uri))).max(0.0) as u32
     }
 
     /// Asks for the playing song's translation once it is wanted.
@@ -8033,12 +8260,7 @@ impl App {
     /// Whether full screen is about to show, or shows, what plays next: near
     /// the end of a song, unless that song repeats.
     fn next_song_wanted(&self) -> bool {
-        self.lyrics_fullscreen.is_some()
-            && self.now_playing().is_some_and(|now| {
-                now.playing
-                    && now.repeat != RepeatMode::Track
-                    && crate::ui::lyrics::near_the_end(now.position_ms, now.duration_ms, 10_000)
-            })
+        self.lyrics_fullscreen.is_some() && self.ending_song(10_000).is_some()
     }
 
     /// The song after the playing one, once full screen should show it. Only
@@ -8047,9 +8269,13 @@ impl App {
         if !self.next_song_wanted() {
             return None;
         }
-        let playing = self.now_playing()?;
+        self.queued_after(&self.now_playing()?.uri)
+    }
+
+    /// What the queue has after the playing song `uri`, when it knows it.
+    fn queued_after(&self, uri: &str) -> Option<&PlayableItem> {
         let queue = self.queue.get()?;
-        let known = queue.currently_playing.as_ref()?.uri() == playing.uri;
+        let known = queue.currently_playing.as_ref()?.uri() == uri;
         queue.queue.first().filter(|_| known)
     }
 
@@ -14768,6 +14994,9 @@ impl App {
                 self.lyrics_line_shown = None;
             }
             Action::PauseLyricsFollow => self.lyrics_following = false,
+            Action::StepLyricsLine(step) => self.step_lyrics_line(step),
+            Action::RepeatLyricsLine(index) => self.repeat_lyrics_line(index),
+            Action::SyncLyricsLine(index) => self.sync_lyrics_line(index),
             Action::RetryLyrics => {
                 self.lyrics_retries = 0;
                 self.request_lyrics();
@@ -15446,6 +15675,9 @@ impl App {
             }
             Action::ToggleMiniPlayer => {
                 self.mini_player = !self.mini_player;
+                if self.mini_player {
+                    self.request_lyrics();
+                }
                 self.switch_intent = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
@@ -18958,6 +19190,76 @@ mod tests {
             app.show_queue_panel,
             "entering fullscreen keeps the open queue as its column"
         );
+    }
+
+    /// Steps, loops and shifts by the line, each from what is heard.
+    #[test]
+    fn the_lyrics_are_handled_line_by_line() {
+        let mut app = headless_app();
+        let ctx = egui::Context::default();
+        let uri = "spotify:track:a";
+        app.local.track = Some(crate::player::LocalTrack {
+            uri: uri.into(),
+            duration_ms: 60_000,
+            ..Default::default()
+        });
+        app.local.playback = Playback::Paused;
+        app.heard_lead.set(0.0);
+        app.lyrics_uri = Some(uri.into());
+        let lyrics = crate::lyrics::from_text("[00:10]One\n[00:20]Two\n[00:30]Three");
+        app.lyrics = Loadable::Loaded(lyrics.map(Arc::new));
+        let at = |app: &mut App, position: u32| {
+            app.local.position_ms = position;
+            app.local.position_at = None;
+            app.actions.clear();
+            assert_eq!(app.now_playing().unwrap().position_ms, position);
+        };
+        let seek = |app: &App| {
+            app.actions.iter().find_map(|action| match action {
+                Action::Seek(at) => Some(*at),
+                _ => None,
+            })
+        };
+        for (position, step, wanted) in [
+            (5_000, 1, Some(10_000)),
+            (12_000, 1, Some(20_000)),
+            (12_000, -1, Some(10_000)),
+            (20_500, -1, Some(10_000)),
+            (5_000, -1, None),
+            (35_000, 1, None),
+        ] {
+            at(&mut app, position);
+            app.apply(Action::StepLyricsLine(step), &ctx);
+            assert_eq!(seek(&app), wanted, "{step} from {position}");
+        }
+
+        at(&mut app, 50_000);
+        app.apply(Action::RepeatLyricsLine(1), &ctx);
+        assert_eq!(seek(&app), Some(20_000));
+        let span = app.ab_loop.as_ref().map(|ab| (ab.a_ms, ab.b_ms));
+        assert_eq!(span, Some((Some(20_000), Some(30_000))));
+        app.apply(Action::RepeatLyricsLine(1), &ctx);
+        assert!(app.ab_loop.is_none(), "asked again, it stops");
+
+        // Half a second late: the nearest line starts now.
+        at(&mut app, 20_500);
+        app.apply(Action::SyncLyricsLine(None), &ctx);
+        assert_eq!(app.settings.lyrics_offsets.get(uri), Some(&-500));
+        let now = app.now_playing().unwrap();
+        assert_eq!(app.lyrics_position(&now), 20_000);
+        // Jumps to a line land where it is now heard.
+        at(&mut app, 12_000);
+        app.apply(Action::StepLyricsLine(1), &ctx);
+        assert_eq!(seek(&app), Some(20_500));
+        // A line half a song away is a slip, not a shift.
+        app.apply(Action::SyncLyricsLine(Some(2)), &ctx);
+        assert_eq!(app.settings.lyrics_offsets.get(uri), Some(&-500));
+        // Another song's words are left alone.
+        app.lyrics_uri = Some("spotify:track:b".into());
+        at(&mut app, 12_000);
+        app.apply(Action::StepLyricsLine(1), &ctx);
+        assert_eq!(seek(&app), None);
+        app.backend.shutdown();
     }
 
     /// Karaoke turns the voice down for as long as it lasts, and never in

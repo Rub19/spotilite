@@ -5461,3 +5461,35 @@ msgstr ""
 #: src/ui/sound.rs
 msgid "Surroundings"
 msgstr ""
+
+#: src/ui/lyrics.rs
+msgid "Repeat this line"
+msgstr ""
+
+#: src/ui/lyrics.rs
+msgid "Stop repeating this line"
+msgstr ""
+
+#: src/ui/lyrics.rs
+msgid "This line starts now"
+msgstr ""
+
+#: src/ui/lyrics.rs
+msgid "Copy this line"
+msgstr ""
+
+#: src/ui/lyrics.rs
+msgid "Centre the lyrics"
+msgstr ""
+
+#: src/app.rs
+msgid "That line is too far from here. Play closer to it first."
+msgstr ""
+
+#: src/ui/keys.rs
+msgid "Full screen lyrics: previous or next line"
+msgstr ""
+
+#: src/ui/keys.rs
+msgid "Full screen lyrics: a line starts now"
+msgstr ""

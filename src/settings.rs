@@ -386,6 +386,8 @@ pub struct Settings {
     pub lyrics_free: bool,
     /// Full screen gives the whole window to the words, without the cover.
     pub lyrics_big: bool,
+    /// Each line in the middle rather than along the edge.
+    pub lyrics_centered: bool,
     /// How much sooner every song's lyrics show, in milliseconds, for a
     /// screen or speakers that are late.
     pub lyrics_delay_ms: i32,
@@ -560,6 +562,7 @@ impl Default for Settings {
             lyrics_scale: 1.0,
             lyrics_free: false,
             lyrics_big: false,
+            lyrics_centered: false,
             lyrics_delay_ms: 0,
             lyrics_translate: false,
             lyrics_translate_to: String::new(),

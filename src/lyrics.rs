@@ -396,7 +396,7 @@ impl Record {
             .filter(|text| !text.trim().is_empty())
     }
 
-    fn lyrics(&self) -> Option<Lyrics> {
+    pub(crate) fn lyrics(&self) -> Option<Lyrics> {
         if self.instrumental {
             return Some(Lyrics {
                 instrumental: true,

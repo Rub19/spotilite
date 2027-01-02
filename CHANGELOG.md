@@ -2,6 +2,25 @@
 
 Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 
+## 0.23.0 — 2 janvier 2027
+
+### Ajouté
+- **Clic droit sur une phrase des paroles** : la répéter en boucle, la copier, ou dire « cette phrase commence maintenant » pour recaler toute la chanson d'un coup.
+- **Au clavier, en plein écran** : `↑` et `↓` passent d'une phrase à l'autre, `C` recale les paroles sur la phrase la plus proche.
+- **Paroles centrées** : dans le menu « … » des paroles, pour le panneau et le plein écran.
+
+### Amélioré
+- **Paroles du titre suivant déjà prêtes** : l'app les cherche pendant les 20 dernières secondes de la chanson en cours.
+- **Plus de chansons synchronisées** : quand la source n'a que le texte, l'app prend les temps d'une autre transcription de LRCLIB, si les paroles et la durée correspondent.
+- **Moins de travail pour le PC** : la phrase chantée se dessine en une seule fois, les lignes hors de l'écran ne sont plus dessinées, et l'app attend sans rien redessiner pendant une syllabe tenue. En plein écran, le fond et les paroles partagent leurs images au lieu d'en demander chacun de leur côté.
+- **Remplissage plus doux** : la lumière glisse d'une lettre à l'autre au lieu d'avancer par petits crans.
+- **Boucle A-B** : elle revient au point A pile au point B, au lieu d'un quart de seconde trop tard.
+
+### Corrigé
+- **Mini-lecteur** : il pouvait montrer les paroles de la chanson précédente, ou aucune tant que le panneau des paroles n'avait pas été ouvert.
+- **Arabe et hébreu** : les syllabes se remplissaient dans le mauvais ordre. Les lignes sont maintenant alignées à droite.
+- **Vitesse de lecture** : à 2×, la phrase suivante pouvait s'allumer en retard.
+
 ## 0.22.0 — 31 décembre 2026
 
 ### Ajouté

@@ -168,14 +168,14 @@ fn moved(mut lyrics: Lyrics, by: i64) -> Lyrics {
 }
 
 /// The transcription of `records` that times the words of this recording.
-fn pick(records: Vec<Record>, query: &Query, known: Option<&Lyrics>) -> Option<Lyrics> {
+fn pick(records: &[Record], query: &Query, known: Option<&Lyrics>) -> Option<Lyrics> {
     let length = f64::from(query.duration_ms) / 1_000.0;
     let mut best: Option<(f32, Lyrics)> = None;
     for record in records {
         let drift = record.duration.map(|duration| (duration - length).abs());
         if !record.has_word_sync
             || drift.is_none_or(|drift| drift > MAX_DRIFT_SECS)
-            || !lyrics::same_song(&record, query)
+            || !lyrics::same_song(record, query)
         {
             continue;
         }
@@ -195,6 +195,23 @@ fn pick(records: Vec<Record>, query: &Query, known: Option<&Lyrics>) -> Option<L
         }
     }
     best.map(|(_, lyrics)| lyrics)
+}
+
+/// The transcription of `records` that times the lines of this recording,
+/// for words that came without any times.
+fn pick_lines(records: &[Record], query: &Query, known: &Lyrics) -> Option<Lyrics> {
+    let length = f64::from(query.duration_ms) / 1_000.0;
+    records
+        .iter()
+        .filter(|record| lyrics::same_song(record, query))
+        .filter_map(|record| {
+            let drift = (record.duration? - length).abs();
+            let timed = record.lyrics().filter(|lyrics| lyrics.synced && drift <= MAX_DRIFT_SECS)?;
+            let (share, _) = fit(&timed, known)?;
+            Some((share - drift as f32 / 10.0, timed))
+        })
+        .max_by(|(a, _), (b, _)| a.total_cmp(b))
+        .map(|(_, lyrics)| lyrics)
 }
 
 fn cache_path(cache_dir: &Path, query: &Query) -> PathBuf {
@@ -223,7 +240,11 @@ pub async fn fetch(
             return None;
         }
     };
-    let found = pick(records, query, known);
+    let found = pick(&records, query, known).or_else(|| {
+        known
+            .filter(|known| !known.synced)
+            .and_then(|known| pick_lines(&records, query, known))
+    });
     lyrics::store(&cache_path(cache_dir, query), &found);
     found
 }
@@ -299,7 +320,7 @@ plain: |-
     #[test]
     fn it_moves_onto_the_lines_already_known() {
         let known = known("[00:28.38]I've been tryna\n[00:31.10]On my own\n[00:33.52]Again!");
-        let found = pick(vec![record(201.0)], &query(), Some(&known)).unwrap();
+        let found = pick(&[record(201.0)], &query(), Some(&known)).unwrap();
         assert_eq!(found.lines[0].at_ms, Some(28_380));
         assert_eq!(found.lines[0].marks[1].0, 28_808);
     }
@@ -307,11 +328,31 @@ plain: |-
     #[test]
     fn another_recording_is_left_alone() {
         let other_words = known("[00:28]Nothing\n[00:31]Like\n[00:33]It");
-        assert!(pick(vec![record(200.0)], &query(), Some(&other_words)).is_none());
+        assert!(pick(&[record(200.0)], &query(), Some(&other_words)).is_none());
         let other_times = known("[00:28]I've been tryna\n[00:36]On my own\n[00:52]Again");
-        assert!(pick(vec![record(200.0)], &query(), Some(&other_times)).is_none());
-        assert!(pick(vec![record(230.0)], &query(), None).is_none());
-        assert!(pick(vec![record(200.0)], &query(), None).is_some());
+        assert!(pick(&[record(200.0)], &query(), Some(&other_times)).is_none());
+        assert!(pick(&[record(230.0)], &query(), None).is_none());
+        assert!(pick(&[record(200.0)], &query(), None).is_some());
+    }
+
+    #[test]
+    fn words_without_times_take_the_lines_of_another_transcription() {
+        let timed = |duration: f64, words: &str| -> Record {
+            serde_json::from_value(serde_json::json!({
+                "trackName": "Song", "artistName": "Someone", "duration": duration,
+                "syncedLyrics": words,
+            }))
+            .unwrap()
+        };
+        let words = "[00:28]I've been tryna\n[00:31]On my own\n[00:33]Again";
+        let plain = known("I've been tryna\nOn my own\nAgain");
+        assert!(!plain.synced);
+        let found = pick_lines(&[timed(202.0, words), timed(200.5, words)], &query(), &plain);
+        assert_eq!(found.unwrap().lines[1].at_ms, Some(31_000));
+        // Another length is another recording, and other words another song.
+        assert!(pick_lines(&[timed(210.0, words)], &query(), &plain).is_none());
+        let other = known("Nothing\nLike\nIt");
+        assert!(pick_lines(&[timed(200.0, words)], &query(), &other).is_none());
     }
 
     /// Asks the real services, for `cargo test -- --ignored live`.

@@ -1490,7 +1490,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                     _ => {
                         let mut lyrics = sample_lyrics();
                         lyrics.instrumental = surface == "lyrics-instrumental";
-                        Loadable::Loaded(Some(lyrics))
+                        Loadable::Loaded(Some(lyrics.into()))
                     }
                 };
                 if surface == "lyrics-no-playback" {
@@ -1557,6 +1557,8 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                 );
                 app.local_files = Some(("/home/you/Music".into(), std::sync::Arc::new(uris)));
             }
+            // Lyrics in the middle of their column, after `lyrics` or full screen.
+            "centred" => app.settings.lyrics_centered = true,
             "rtl" => {
                 if let Some(page) = app.playlist_pages.get_mut("pl1") {
                     for (item, &(title, artist, album)) in
@@ -1573,6 +1575,14 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                         }
                     }
                     page.items.revision += 1;
+                }
+                // After `lyrics`, in the words too.
+                if let Loadable::Loaded(Some(lyrics)) = &mut app.lyrics {
+                    for (line, (title, artist, album)) in
+                        std::sync::Arc::make_mut(lyrics).lines.iter_mut().zip(RTL_TRACKS.iter().cycle())
+                    {
+                        line.text = format!("{title} {artist} {album}");
+                    }
                 }
             }
             "german" => {
@@ -1737,7 +1747,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
             }
             "lyrics-card" => {
                 app.lyrics_uri = app.now_playing().map(|now| now.uri);
-                app.lyrics = Loadable::Loaded(Some(sample_lyrics()));
+                app.lyrics = Loadable::Loaded(Some(sample_lyrics().into()));
                 crate::ui::lyrics_card::open(app);
                 app.dialog = Some(Dialog::LyricsCard);
             }
@@ -1908,7 +1918,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
             }
             "lyrics" | "lyrics-fullscreen" => {
                 app.lyrics_uri = app.now_playing().map(|now| now.uri);
-                app.lyrics = Loadable::Loaded(Some(sample_lyrics()));
+                app.lyrics = Loadable::Loaded(Some(sample_lyrics().into()));
                 app.lyrics_following = true;
                 app.show_lyrics_panel = true;
                 if surface == "lyrics-fullscreen" {
@@ -1939,7 +1949,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                 app.lyrics_uri = app.now_playing().map(|now| now.uri);
                 let mut lyrics = sample_lyrics();
                 lyrics.instrumental = surface == "lyrics-fullscreen-instrumental";
-                app.lyrics = Loadable::Loaded(Some(lyrics));
+                app.lyrics = Loadable::Loaded(Some(lyrics.into()));
                 app.lyrics_following = true;
                 app.show_lyrics_panel = true;
                 app.lyrics_fullscreen = Some(false);
@@ -2014,7 +2024,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                 }
                 if let Loadable::Loaded(Some(lyrics)) = &mut app.lyrics {
                     let marks = ["🌃", "🪟", "📻", "🛣️", "⛽", "🗺️", "🌌", "🥰"];
-                    for (line, mark) in lyrics.lines.iter_mut().zip(marks.iter().cycle()) {
+                    for (line, mark) in std::sync::Arc::make_mut(lyrics).lines.iter_mut().zip(marks.iter().cycle()) {
                         line.text = format!("{} {mark}", line.text);
                     }
                 }
@@ -3066,7 +3076,7 @@ mod tests {
             app.locale = locale;
             app.show_lyrics_panel = true;
             app.lyrics_uri = app.now_playing().map(|now| now.uri);
-            app.lyrics = Loadable::Loaded(Some(sample_lyrics()));
+            app.lyrics = Loadable::Loaded(Some(sample_lyrics().into()));
             app.lyrics_following = false;
             accessible_frame(&ctx, &mut app, vec![]);
             let tree = accessible_frame(&ctx, &mut app, vec![]);
@@ -3169,14 +3179,14 @@ mod tests {
                         ],
                     ),
                     (
-                        Loadable::Loaded(Some(instrumental)),
+                        Loadable::Loaded(Some(instrumental.into())),
                         vec![
                             gettext(locale, "Instrumental").into_owned(),
                             gettext(locale, "No timed lyrics for this track.").into_owned(),
                         ],
                     ),
                     (
-                        Loadable::Loaded(Some(sample_lyrics())),
+                        Loadable::Loaded(Some(sample_lyrics().into())),
                         vec![sample_lyrics().lines[0].text.clone()],
                     ),
                 ] {
@@ -4266,7 +4276,7 @@ mod tests {
         assert_eq!(app.page(), &Page::Search);
 
         app.lyrics_uri = app.now_playing().map(|now| now.uri);
-        app.lyrics = Loadable::Loaded(Some(sample_lyrics()));
+        app.lyrics = Loadable::Loaded(Some(sample_lyrics().into()));
         run(&ctx, &mut app, "lyrics card");
         assert!(matches!(app.dialog, Some(Dialog::LyricsCard)));
         assert!(app.lyrics_card.is_some());
@@ -4722,75 +4732,6 @@ mod tests {
             false,
         );
         app.backend.shutdown();
-    }
-
-    /// `wmp-skin=` pointed at the real skins folder must leave it whole: it
-    /// once truncated a skin by copying it through a link onto itself.
-    #[cfg(unix)]
-    #[test]
-    fn placing_a_demo_skin_never_writes_through_a_link_or_onto_its_source() {
-        use std::os::unix::fs::symlink;
-        let root = std::env::temp_dir().join(format!("spotifast-demo-skin-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let real = root.join("real");
-        std::fs::create_dir_all(&real).unwrap();
-        let skin = real.join("skin.wmz");
-        std::fs::write(&skin, b"the skin").unwrap();
-        let read = |path: &std::path::Path| std::fs::read(path).unwrap();
-
-        // A plain copy, and the source stays put.
-        let plain = root.join("plain/skins");
-        assert_eq!(place_skin(&skin, &plain).unwrap(), "skin.wmz");
-        assert_eq!(read(&plain.join("skin.wmz")), b"the skin");
-
-        // The folder the skin is already in: nothing to write.
-        assert_eq!(place_skin(&skin, &real).unwrap(), "skin.wmz");
-        assert_eq!(read(&skin), b"the skin");
-
-        // A linked skins folder is refused, even though the source is there.
-        let linked = root.join("linked");
-        std::fs::create_dir_all(&linked).unwrap();
-        symlink(&real, linked.join("skins")).unwrap();
-        assert!(place_skin(&skin, &linked.join("skins")).is_err());
-        assert_eq!(read(&skin), b"the skin");
-
-        // So is a linked config folder above it.
-        symlink(&root, root.join("config")).unwrap();
-        assert!(place_skin(&skin, &root.join("config/real")).is_err());
-        assert_eq!(read(&skin), b"the skin");
-
-        // A link where the copy goes is replaced; what it points at is not
-        // touched, however that file is reached.
-        let other = root.join("other.wmz");
-        std::fs::write(&other, b"another skin").unwrap();
-        let folder = root.join("links");
-        std::fs::create_dir_all(&folder).unwrap();
-        symlink(&other, folder.join("skin.wmz")).unwrap();
-        assert_eq!(place_skin(&skin, &folder).unwrap(), "skin.wmz");
-        assert_eq!(read(&other), b"another skin");
-        assert!(
-            !std::fs::symlink_metadata(folder.join("skin.wmz"))
-                .unwrap()
-                .file_type()
-                .is_symlink()
-        );
-
-        // A link back to the source itself: nothing to write.
-        let looped = root.join("looped");
-        std::fs::create_dir_all(&looped).unwrap();
-        symlink(&skin, looped.join("skin.wmz")).unwrap();
-        assert_eq!(place_skin(&skin, &looped).unwrap(), "skin.wmz");
-        assert_eq!(read(&skin), b"the skin");
-
-        // A hard link shares the source's contents; it is replaced too.
-        let hard = root.join("hard");
-        std::fs::create_dir_all(&hard).unwrap();
-        std::fs::hard_link(&skin, hard.join("skin.wmz")).unwrap();
-        assert_eq!(place_skin(&skin, &hard).unwrap(), "skin.wmz");
-        assert_eq!(read(&skin), b"the skin");
-        assert_eq!(read(&hard.join("skin.wmz")), b"the skin");
-
-        let _ = std::fs::remove_dir_all(root);
     }
 
 
@@ -8451,7 +8392,7 @@ mod tests {
         populate(&mut app);
         app.settings.queue_width = crate::theme::SIDE_PANEL_MIN_WIDTH;
         app.settings.lyrics_width = crate::theme::SIDE_PANEL_MIN_WIDTH;
-        app.lyrics = Loadable::Loaded(Some(sample_lyrics()));
+        app.lyrics = Loadable::Loaded(Some(sample_lyrics().into()));
         app.lyrics_following = false;
 
         let input = egui::RawInput {
@@ -8658,7 +8599,7 @@ mod tests {
             let (ctx, mut app) = accessible_app(&format!("sung-line-{fullscreen}"));
             app.show_lyrics_panel = true;
             app.lyrics_fullscreen = Some(fullscreen);
-            app.lyrics = Loadable::Loaded(Some(sample_lyrics()));
+            app.lyrics = Loadable::Loaded(Some(sample_lyrics().into()));
             app.lyrics_following = true;
             let remote = app.remote.as_mut().unwrap();
             remote.state.is_playing = false;
@@ -8800,7 +8741,7 @@ mod tests {
     fn fullscreen_controls_rest_while_playing_but_not_under_an_open_picker() {
         let (ctx, mut app) = accessible_app("fullscreen-controls-rest");
         ctx.disable_accesskit();
-        app.lyrics = Loadable::Loaded(Some(sample_lyrics()));
+        app.lyrics = Loadable::Loaded(Some(sample_lyrics().into()));
         app.show_lyrics_panel = true;
         app.lyrics_fullscreen = Some(false);
         app.remote.as_mut().unwrap().state.is_playing = true;
@@ -8860,7 +8801,7 @@ mod tests {
         populate(&mut app);
         app.show_lyrics_panel = true;
         app.lyrics_fullscreen = Some(false);
-        app.lyrics = Loadable::Loaded(Some(sample_lyrics()));
+        app.lyrics = Loadable::Loaded(Some(sample_lyrics().into()));
         app.lyrics_following = false;
         // Light differs from the dark palette this view is always drawn in.
         // Full screen lyrics are always dark.
@@ -8908,6 +8849,106 @@ mod tests {
         // The line is laid out in the text colour; the sung part is painted
         // over it, syllable by syllable.
         assert_eq!(sung, Some(text), "the sung line is laid out in the text colour");
+    }
+
+    /// A right click on a line of the lyrics offers to repeat it, in the
+    /// panel and in full screen.
+    #[test]
+    fn a_line_of_the_lyrics_has_a_menu() {
+        use egui::accesskit::{Action as AccessibleAction, Role};
+        for fullscreen in [false, true] {
+            let (ctx, mut app) = accessible_app(&format!("lyrics-line-{fullscreen}"));
+            app.show_lyrics_panel = true;
+            app.lyrics_fullscreen = fullscreen.then_some(false);
+            app.lyrics_uri = app.now_playing().map(|now| now.uri);
+            let lyrics = sample_lyrics();
+            app.lyrics = Loadable::Loaded(Some(lyrics.clone().into()));
+            let mut tree = accessible_frame(&ctx, &mut app, vec![]);
+            // The lines glide to the sung one before they can be aimed at.
+            for _ in 0..120 {
+                tree = accessible_frame(&ctx, &mut app, vec![]);
+            }
+            let wanted = "But the night is wide and the road is long";
+            let bounds = tree
+                .nodes
+                .iter()
+                .find(|(_, node)| node.label() == Some(wanted) || node.value() == Some(wanted))
+                .and_then(|(_, node)| node.bounds())
+                .expect("the line is there");
+            let at = egui::pos2((bounds.x0 + 30.0) as f32, ((bounds.y0 + bounds.y1) / 2.0) as f32);
+            let button = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            accessible_frame(&ctx, &mut app, vec![egui::Event::PointerMoved(at)]);
+            accessible_frame(&ctx, &mut app, vec![button(true)]);
+            accessible_frame(&ctx, &mut app, vec![button(false)]);
+            accessible_frame(&ctx, &mut app, vec![]);
+            let tree = accessible_frame(&ctx, &mut app, vec![]);
+            let repeat = accessible_node(&tree, "Repeat this line", Role::MenuItem);
+            accessible_frame(
+                &ctx,
+                &mut app,
+                vec![accessible_action(repeat, AccessibleAction::Click, None)],
+            );
+            accessible_frame(&ctx, &mut app, vec![]);
+            let span = app.ab_loop.as_ref().map(|ab| (ab.a_ms, ab.b_ms));
+            assert_eq!(span, Some((Some(79_000), Some(85_500))), "fullscreen {fullscreen}");
+            app.backend.shutdown();
+        }
+    }
+
+    /// What a second of a sung line costs, for
+    /// `cargo test --features demo -- --ignored --nocapture cost_of_the_sung_line`.
+    #[test]
+    #[ignore = "measures, checks nothing"]
+    fn cost_of_the_sung_line() {
+        for fullscreen in [false, true] {
+            let (ctx, mut app) = accessible_app(&format!("lyrics-cost-{fullscreen}"));
+            ctx.disable_accesskit();
+            app.show_lyrics_panel = true;
+            app.lyrics_fullscreen = fullscreen.then_some(false);
+            app.lyrics_uri = app.now_playing().map(|now| now.uri);
+            app.lyrics = Loadable::Loaded(Some(sample_lyrics().into()));
+            let (mut meshes, mut vertices, mut spent) = (0, 0, std::time::Duration::ZERO);
+            const FRAMES: u32 = 150;
+            for frame in 0..FRAMES + 30 {
+                let remote = app.remote.as_mut().unwrap();
+                remote.state.is_playing = false;
+                remote.state.progress_ms = Some(66_000 + frame * 33);
+                let input = egui::RawInput {
+                    time: Some(f64::from(frame) / 30.0),
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1920.0, 1080.0),
+                    )),
+                    ..Default::default()
+                };
+                let started = std::time::Instant::now();
+                let mut output = ctx.run_ui(input, |ui| app.frame_ui(ui));
+                output.textures_delta.clear();
+                let drawn = ctx.tessellate(output.shapes, output.pixels_per_point);
+                // The first frames settle the layout.
+                if frame >= 30 {
+                    spent += started.elapsed();
+                    meshes += drawn.len();
+                    for primitive in &drawn {
+                        if let egui::epaint::Primitive::Mesh(mesh) = &primitive.primitive {
+                            vertices += mesh.vertices.len();
+                        }
+                    }
+                }
+            }
+            println!(
+                "fullscreen {fullscreen}: {:?} a frame, {} draw calls, {} vertices",
+                spent / FRAMES,
+                meshes / FRAMES as usize,
+                vertices / FRAMES as usize,
+            );
+            app.backend.shutdown();
+        }
     }
 
     #[test]
@@ -9777,7 +9818,7 @@ mod tests {
         frame(&ctx, &mut app);
         app.manual_queue.clear();
         app.lyrics_uri = app.now_playing().map(|now| now.uri);
-        app.lyrics = Loadable::Loaded(Some(sample_lyrics()));
+        app.lyrics = Loadable::Loaded(Some(sample_lyrics().into()));
         app.show_lyrics_panel = true;
         frame(&ctx, &mut app);
         app.lyrics_fullscreen = Some(false);

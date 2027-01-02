@@ -1482,6 +1482,13 @@ pub enum Action {
     FollowLyrics,
     PauseLyricsFollow,
     RetryLyrics,
+    /// Play from the line after the one being sung, or before it for -1.
+    StepLyricsLine(i8),
+    /// Play this line of the lyrics over and over, or stop doing so.
+    RepeatLyricsLine(usize),
+    /// Shift the song's lyrics so that this line starts now: without one,
+    /// the line whose start is nearest.
+    SyncLyricsLine(Option<usize>),
     ToggleDevicesPopup,
     /// Ask GitHub for the latest release and report the result to the user.
     CheckForUpdates,

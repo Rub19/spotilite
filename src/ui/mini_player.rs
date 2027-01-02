@@ -94,9 +94,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             lines.spacing_mut().item_spacing.y = 2.0;
             theme::text(&mut lines, subtitle, theme::regular(12.0), palette.secondary);
             if let Some(now) = &now
-                && let Some(lyric) = current_lyric_line(app, app.lyrics_position(&now))
+                && let Some(lyrics) = timed_lyrics(app, &now.uri)
             {
-                theme::text(&mut lines, lyric, theme::regular(12.0), palette.accent);
+                let mut heard = now.clone();
+                heard.position_ms = app.lyrics_position(now);
+                if let Some(lyric) = current_lyric_line(lyrics, heard.position_ms) {
+                    theme::text(&mut lines, lyric, theme::regular(12.0), palette.accent);
+                }
+                super::lyrics::wake_for_next_line(app, ui, &heard, lyrics);
             }
 
             let mut transport = row(
@@ -239,17 +244,16 @@ fn controls(app: &mut App, ui: &mut egui::Ui, now: Option<&crate::app::NowPlayin
     }
 }
 
-fn current_lyric_line(app: &App, position: u32) -> Option<&str> {
+/// The timed lyrics of the song `uri`, never those of the one before it.
+fn timed_lyrics<'a>(app: &'a App, uri: &str) -> Option<&'a crate::lyrics::Lyrics> {
     let crate::model::Loadable::Loaded(Some(lyrics)) = &app.lyrics else {
         return None;
     };
-    if !lyrics.synced || lyrics.instrumental || lyrics.lines.is_empty() {
-        return None;
-    }
-    let idx = lyrics.active_line(position)?;
-    lyrics
-        .lines
-        .get(idx)
-        .map(|line| line.text.trim())
-        .filter(|text| !text.is_empty())
+    (lyrics.synced && !lyrics.instrumental && app.lyrics_uri.as_deref() == Some(uri))
+        .then_some(lyrics.as_ref())
+}
+
+fn current_lyric_line(lyrics: &crate::lyrics::Lyrics, position: u32) -> Option<&str> {
+    let line = lyrics.lines.get(lyrics.active_line(position)?)?;
+    Some(line.text.trim()).filter(|text| !text.is_empty())
 }

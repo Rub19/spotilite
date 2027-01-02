@@ -1069,6 +1069,8 @@ pub enum Command {
 }
 
 pub struct LyricsRequest {
+    /// Only to have them at hand when the song starts: no answer is sent.
+    pub ahead: bool,
     /// The track the answer is for, so a stale one is ignored.
     pub uri: String,
     pub query: crate::lyrics::Query,
@@ -5309,6 +5311,12 @@ impl Worker {
         let cache_dir = self.dirs.lyrics_cache_dir();
         let engine = self.engine.clone();
         tokio::spawn(async move {
+            let answer = |result| {
+                if !request.ahead {
+                    let _ = events.send(Event::Lyrics { uri: request.uri.clone(), result });
+                    waker.wake();
+                }
+            };
             // A local file's own words go first, then Spotify's: they
             // follow the recording exactly. Everything else, a signed-out
             // session included, falls back to LRCLIB.
@@ -5316,12 +5324,11 @@ impl Worker {
             if request.local_file.is_none()
                 && let Some(Some(timed)) = crate::word_sync::cached(&cache_dir, &request.query)
             {
-                let _ = events.send(Event::Lyrics { uri: request.uri, result: Ok(Some(timed)) });
-                waker.wake();
+                answer(Ok(Some(timed)));
                 return;
             }
             let streamed = request.local_file.is_none();
-            let own = match request.local_file {
+            let own = match request.local_file.clone() {
                 Some(file) => tokio::task::spawn_blocking(move || crate::local_tags::lyrics(&file))
                     .await
                     .ok()
@@ -5344,19 +5351,14 @@ impl Worker {
             // The words show at once; their own times follow when there are
             // any for this recording.
             let known = result.as_ref().ok().cloned().flatten();
-            let _ = events.send(Event::Lyrics {
-                uri: request.uri.clone(),
-                result,
-            });
-            waker.wake();
+            answer(result);
             if streamed
                 && let Ok(http) = http
                 && crate::word_sync::cached(&cache_dir, &request.query).is_none()
                 && let Some(timed) =
                     crate::word_sync::fetch(&http, &cache_dir, &request.query, known.as_ref()).await
             {
-                let _ = events.send(Event::Lyrics { uri: request.uri, result: Ok(Some(timed)) });
-                waker.wake();
+                answer(Ok(Some(timed)));
             }
         });
     }

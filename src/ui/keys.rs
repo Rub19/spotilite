@@ -232,6 +232,11 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
             if is_fullscreen_lyrics {
                 key(Modifiers::NONE, Key::K, Action::ToggleKaraoke);
                 key(Modifiers::NONE, Key::T, Action::ToggleTranslation);
+                key(Modifiers::NONE, Key::C, Action::SyncLyricsLine(None));
+                if !app.show_queue_panel {
+                    key(Modifiers::NONE, Key::ArrowUp, Action::StepLyricsLine(-1));
+                    key(Modifiers::NONE, Key::ArrowDown, Action::StepLyricsLine(1));
+                }
             }
             // As in a video player: 3 goes to 30% of the song.
             if let Some(length) = length {
@@ -391,6 +396,14 @@ pub fn shortcuts(locale: Locale) -> Vec<(Cow<'static, str>, Cow<'static, str>)> 
         (keys("L"), gettext(locale, "Show the lyrics")),
         (keys("F"), gettext(locale, "Full screen lyrics")),
         (keys("Esc"), gettext(locale, "Lyrics: leave full screen")),
+        (
+            keys("↑  /  ↓"),
+            gettext(locale, "Full screen lyrics: previous or next line"),
+        ),
+        (
+            keys("C"),
+            gettext(locale, "Full screen lyrics: a line starts now"),
+        ),
         (
             keys("0 – 9"),
             gettext(locale, "Go to 0% – 90% of the song"),

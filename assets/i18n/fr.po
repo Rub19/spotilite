@@ -5866,3 +5866,35 @@ msgstr "Un volume plus régulier"
 #: src/ui/sound.rs
 msgid "Surroundings"
 msgstr "Espace"
+
+#: src/ui/lyrics.rs
+msgid "Repeat this line"
+msgstr "Répéter cette phrase"
+
+#: src/ui/lyrics.rs
+msgid "Stop repeating this line"
+msgstr "Ne plus répéter cette phrase"
+
+#: src/ui/lyrics.rs
+msgid "This line starts now"
+msgstr "Cette phrase commence maintenant"
+
+#: src/ui/lyrics.rs
+msgid "Copy this line"
+msgstr "Copier cette phrase"
+
+#: src/ui/lyrics.rs
+msgid "Centre the lyrics"
+msgstr "Centrer les paroles"
+
+#: src/app.rs
+msgid "That line is too far from here. Play closer to it first."
+msgstr "Cette phrase est trop loin d’ici. Rapproche-toi d’elle d’abord."
+
+#: src/ui/keys.rs
+msgid "Full screen lyrics: previous or next line"
+msgstr "Paroles en plein écran : phrase précédente ou suivante"
+
+#: src/ui/keys.rs
+msgid "Full screen lyrics: a line starts now"
+msgstr "Paroles en plein écran : une phrase commence maintenant"
