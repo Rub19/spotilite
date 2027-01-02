@@ -2,7 +2,9 @@
 
 Toutes les nouveautés de Spotilite, de la plus récente à la plus ancienne.
 
-## Prochaine version
+## 0.24.0 — 2 janvier 2027
+
+Cette version contient aussi tout ce que décrivent les 0.21.0, 0.22.0 et 0.23.0, qui n'avaient pas été publiées.
 
 ### Ajouté
 - **La pochette s'envole** : un clic sur une playlist, un album ou un artiste fait grandir sa pochette jusqu'en haut de la page qui s'ouvre.
