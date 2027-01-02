@@ -6,9 +6,9 @@ Ce fichier suffit pour finir le travail. Compte environ une heure, surtout de l'
 
 | Étape | État |
 | --- | --- |
-| Code de la 0.24.0 | Fini, sur la branche `claude/amazing-franklin-yzgs8h` |
+| Code de la 0.24.0 | Fini, sur `main` |
 | Tests sous Linux | Passent tous |
-| Fusion des dernières nouveautés dans `main` | **À faire** (étape 3) |
+| Fusion dans `main` | Faite |
 | Tests sous Windows | **À faire** (étape 4) |
 | Essai avec un vrai compte Spotify | **À faire** (étape 5) |
 | Signature et publication | **À faire** (étape 6) |
@@ -66,7 +66,7 @@ gh auth login
 
 Pour `gh auth login`, choisis GitHub.com, HTTPS, puis la connexion par navigateur, avec le compte **Rub19**.
 
-## 3. Récupérer le code et fusionner
+## 3. Récupérer le code
 
 Si le projet n'est pas encore sur ce PC :
 
@@ -86,11 +86,10 @@ La ligne `origin` doit montrer `Rub19/spotilite`. Si elle montre `crmne/spotifas
 ```powershell
 git switch main
 git pull
-git merge --ff-only origin/claude/amazing-franklin-yzgs8h
-git push origin main
+Select-String '^version' Cargo.toml
 ```
 
-Si le merge répond « Already up to date », c'est déjà fait.
+La dernière ligne doit montrer `0.24.0`.
 
 ## 4. Lancer les tests
 
@@ -152,7 +151,6 @@ Il doit y avoir trois fichiers : le `.zip`, `checksums.txt` et `checksums.txt.si
 | `No module named 'cryptography'` | `python -m pip install cryptography` |
 | `private key does not match` | Ce n'est pas la bonne clé : reprends celle de l'autre PC |
 | `Commit your changes first` | `git status` montre les fichiers modifiés. N'efface rien sans savoir ce que c'est |
-| `Not possible to fast-forward` | `main` a changé entre-temps : demande à Claude de fusionner |
 | `gh` refuse l'accès | `gh auth login`, avec le compte Rub19 |
 
 ## Après la publication
@@ -176,7 +174,7 @@ Le choix des boutons de la barre de lecture existe déjà (Paramètres → Appar
 
 Lis `REPRISE.md` d'abord : il donne les règles du projet et ce que veut l'utilisateur. Le détail de cette version est dans `CHANGELOG.md`.
 
-- Branche `claude/amazing-franklin-yzgs8h` : tout le code de la 0.24.0. `claude/transitions-pages-morceaux` contient la même chose et peut être ignorée.
+- Tout le code de la 0.24.0 est sur `main`. Les branches `claude/amazing-franklin-yzgs8h` et `claude/transitions-pages-morceaux` n'ont rien de plus.
 - Fichiers des nouveautés : `src/ui/flight.rs` (envol des pochettes), `src/page_background.rs` (fond des pages), `fullscreen_visualizer` dans `src/ui/player_bar.rs`, `sung_line` dans `src/ui/lyrics.rs` (phrase du mini-lecteur), `sleep_gain` dans `src/sink.rs` (minuteur).
 - Captures sans compte : `cargo run --features demo -- --demo --demo-show lyrics-fullscreen-view,fullscreen-spectrum`. Autres écrans : `page-cover`, `page-picture`, `lyrics,mini`, `settings-appearance`, et `light` pour le thème clair.
 - Tout texte affiché passe par `gettext`, avec son entrée dans `assets/i18n/fr.po` et `assets/i18n/spotifast.pot`.
