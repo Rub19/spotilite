@@ -65,6 +65,8 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
     let songs_picked = app.picked_rows(app.page()).is_some();
     let shortcuts = app.settings.shortcuts.clone();
     let is_fullscreen_lyrics = app.lyrics_fullscreen.is_some();
+    let can_visualize = app.visualizers_available();
+    let next_vis = app.settings.fullscreen_vis.next();
     // Never over another dialog, which may hold something half written.
     let command_bar = match app.dialog {
         Some(Dialog::CommandBar) => Some(Action::CloseDialog),
@@ -231,6 +233,9 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
             key(Modifiers::NONE, Key::Slash, Action::FocusSearch);
             if is_fullscreen_lyrics {
                 key(Modifiers::NONE, Key::K, Action::ToggleKaraoke);
+                if can_visualize {
+                    key(Modifiers::NONE, Key::V, Action::SetFullscreenVis(next_vis));
+                }
                 key(Modifiers::NONE, Key::T, Action::ToggleTranslation);
                 key(Modifiers::NONE, Key::C, Action::SyncLyricsLine(None));
                 if !app.show_queue_panel {
@@ -404,6 +409,7 @@ pub fn shortcuts(locale: Locale) -> Vec<(Cow<'static, str>, Cow<'static, str>)> 
             keys("C"),
             gettext(locale, "Full screen lyrics: a line starts now"),
         ),
+        (keys("V"), gettext(locale, "Full screen: visualizer")),
         (
             keys("0 – 9"),
             gettext(locale, "Go to 0% – 90% of the song"),

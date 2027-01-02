@@ -1478,6 +1478,10 @@ pub enum Action {
     /// Show or hide what friends are listening to, in the right panel.
     ToggleFriendsPanel,
     SetLyricsFullscreen(bool),
+    /// The full-screen view's visualizer.
+    SetFullscreenVis(crate::settings::PlayerBarVis),
+    /// Pick the picture that lies behind the pages.
+    ChoosePagePicture,
     LyricsLineShown(Option<usize>),
     FollowLyrics,
     PauseLyricsFollow,

@@ -114,6 +114,18 @@ impl Default for PlayerBarButtons {
     }
 }
 
+/// What lies behind the pages.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PageBackground {
+    #[default]
+    Plain,
+    /// The playing song's cover, blurred.
+    Cover,
+    /// The picture kept in [`crate::paths::AppDirs::background_file`].
+    Picture,
+}
+
 /// What moves behind the player bar's controls.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -355,6 +367,10 @@ pub struct Settings {
     pub accent_from_art: bool,
     /// A spectrum or waveform of the playing song behind the player bar.
     pub player_bar_vis: PlayerBarVis,
+    /// The same across the full-screen view, behind the words.
+    pub fullscreen_vis: PlayerBarVis,
+    /// What lies behind the pages.
+    pub page_background: PageBackground,
     /// The optional buttons chosen for the player bar.
     pub player_bar_buttons: PlayerBarButtons,
     /// Draw neither the sidebar nor the player bar's optional buttons. Their
@@ -547,6 +563,8 @@ impl Default for Settings {
             home: HomeSettings::default(),
             accent_from_art: true,
             player_bar_vis: PlayerBarVis::Off,
+            fullscreen_vis: PlayerBarVis::Off,
+            page_background: PageBackground::Plain,
             player_bar_buttons: PlayerBarButtons::default(),
             minimal_mode: false,
             eco_mode: false,

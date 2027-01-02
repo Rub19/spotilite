@@ -341,6 +341,7 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
                 page,
                 Page::Home | Page::Search | Page::Settings | Page::Queue
             );
+            let pictured = page_background(app, ui, rect);
             // The wash belongs to the page's hero, so it scrolls away with
             // it. The page's offset is known once it has been laid out, so
             // the previous frame's serves.
@@ -354,6 +355,12 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
             // Countdown pages own their hero gradient. The generic artwork wash
             // otherwise leaves an unrelated color band behind the search bar.
             if !countdown && let Some((top, bottom)) = header_wash(&palette, overview, tint) {
+                // It fades into whatever lies behind the page.
+                let (top, bottom) = if pictured {
+                    (top.gamma_multiply(0.7), Color32::TRANSPARENT)
+                } else {
+                    (top, bottom)
+                };
                 widgets::paint_vertical_gradient(ui, header_rect(rect, scrolled), top, bottom);
             }
             ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
@@ -591,6 +598,56 @@ fn banner(
                 });
             });
         });
+}
+
+/// Paints what was chosen to lie behind the pages, as one layer already as
+/// faint as it ends up. Returns whether there was anything to paint. What is
+/// not chosen is let go of, so it takes no memory.
+fn page_background(app: &mut App, ui: &egui::Ui, rect: Rect) -> bool {
+    use crate::page_background::{COVER_SHOWN, PICTURE_SHOWN};
+    use crate::settings::PageBackground;
+    let chosen = app.settings.page_background;
+    if chosen != PageBackground::Cover {
+        app.page_cover = crate::images::LyricsBackdrop::soft();
+    }
+    if chosen != PageBackground::Picture {
+        app.page_picture = Default::default();
+    }
+    let paint = |texture: egui::TextureId, size, shown: f32| {
+        let uv = lyrics::cover_uv(rect.size(), size);
+        let tint = Color32::WHITE.gamma_multiply(shown);
+        ui.painter().add(lyrics::shaded_image(texture, rect, uv, [tint; 2]));
+    };
+    match chosen {
+        PageBackground::Plain => false,
+        PageBackground::Cover => {
+            let art = app
+                .now_playing()
+                .and_then(|now| lyrics::preferred_backdrop_art(now.art_small, now.art_url));
+            let image = app
+                .page_cover
+                .texture(ui.ctx(), app.backend.art(), art.as_deref())
+                .map(|texture| (texture.id(), texture.resolution_vec2()));
+            let Some((texture, size)) = image else {
+                return false;
+            };
+            let leaving = app.page_cover.leaving(ui.ctx());
+            let come = leaving.map_or(1.0, |(_, _, come)| come);
+            if let Some((last, last_size, _)) = leaving {
+                paint(last, last_size, COVER_SHOWN * (1.0 - come));
+            }
+            paint(texture, size, COVER_SHOWN * come);
+            true
+        }
+        PageBackground::Picture => {
+            let path = app.dirs.background_file();
+            let Some(texture) = app.page_picture.texture(ui.ctx(), &path) else {
+                return false;
+            };
+            paint(texture.id(), texture.resolution_vec2(), PICTURE_SHOWN);
+            true
+        }
+    }
 }
 
 /// The gradient behind a page's header, top to bottom: the art's colour

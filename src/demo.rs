@@ -1378,6 +1378,25 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                 play_here(app);
                 app.local.playback = crate::player::Playback::Paused;
             }
+            "page-cover" => {
+                app.settings.page_background = crate::settings::PageBackground::Cover;
+            }
+            "page-picture" => {
+                app.settings.page_background = crate::settings::PageBackground::Picture;
+            }
+            "fullscreen-spectrum" | "fullscreen-waveform" => {
+                app.settings.fullscreen_vis = if surface == "fullscreen-spectrum" {
+                    crate::settings::PlayerBarVis::Spectrum
+                } else {
+                    crate::settings::PlayerBarVis::Waveform
+                };
+                play_here(app);
+                app.local.playback = crate::player::Playback::Playing;
+                app.tap.push(&demo_sound(), 1.0);
+                if let Some(now) = app.now_playing() {
+                    app.tint_for(now.art_small.or(now.art_url).as_deref());
+                }
+            }
             "player-bar-spectrum" | "player-bar-waveform" => {
                 app.settings.player_bar_vis = if surface == "player-bar-spectrum" {
                     crate::settings::PlayerBarVis::Spectrum
@@ -6501,6 +6520,95 @@ mod tests {
         app.local.playback = crate::player::Playback::Paused;
         let output = draw(&mut app);
         assert!(!waveform(&output), "a paused song is still");
+        app.backend.shutdown();
+    }
+
+    /// Full screen's visualizer draws and asks for frames only while it is
+    /// chosen, the song plays here and animations are on.
+    #[cfg(feature = "demo")]
+    #[test]
+    fn the_full_screen_visualizer_rests_unless_chosen_playing_and_animated() {
+        use crate::settings::PlayerBarVis;
+        let (ctx, mut app) = accessible_app("fullscreen-vis");
+        apply_flags(&mut app, None, Some("lyrics-fullscreen-view"));
+        apply_flags(&mut app, None, Some("fullscreen-spectrum"));
+        let moving = |app: &mut App| {
+            let view = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0));
+            let mut moving = false;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(view),
+                    ..Default::default()
+                },
+                |ui| {
+                    moving =
+                        crate::ui::player_bar::fullscreen_visualizer(app, ui, view, true, 1.0);
+                },
+            );
+            output.textures_delta.clear();
+            let drawn = output.shapes.iter().any(
+                |shape| matches!(&shape.shape, egui::Shape::Mesh(mesh) if !mesh.vertices.is_empty()),
+            );
+            assert_eq!(moving, drawn, "it draws exactly while it moves");
+            moving
+        };
+        assert!(moving(&mut app));
+        app.settings.fullscreen_vis = PlayerBarVis::Waveform;
+        assert!(moving(&mut app));
+
+        app.settings.eco_mode = true;
+        assert!(!moving(&mut app), "eco mode rests it");
+        app.settings.eco_mode = false;
+
+        app.local.playback = crate::player::Playback::Paused;
+        assert!(!moving(&mut app), "a paused song is still");
+        app.local.playback = crate::player::Playback::Playing;
+
+        app.settings.fullscreen_vis = PlayerBarVis::Off;
+        assert!(!moving(&mut app));
+        app.backend.shutdown();
+    }
+
+    /// A picture behind the pages is one layer, and its memory goes as soon
+    /// as another background is chosen.
+    #[cfg(feature = "demo")]
+    #[test]
+    fn a_picture_behind_the_pages_is_drawn_and_let_go() {
+        let (ctx, mut app) = accessible_app("page-picture");
+        let file = app.dirs.background_file();
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        image::RgbImage::from_pixel(64, 40, image::Rgb([90, 120, 200])).save(&file).unwrap();
+        apply_flags(&mut app, None, Some("page-picture"));
+        let draw = |app: &mut App| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1280.0, 800.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| crate::ui::show(app, ui),
+            );
+            output.textures_delta.clear();
+        };
+        let shown = || {
+            let textures = ctx.tex_manager();
+            let textures = textures.read();
+            textures.allocated().any(|(_, meta)| meta.name == "page-picture")
+        };
+        for _ in 0..200 {
+            draw(&mut app);
+            if shown() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(shown(), "the picture is loaded");
+
+        app.settings.page_background = crate::settings::PageBackground::Plain;
+        draw(&mut app);
+        assert!(!shown(), "and its memory freed");
         app.backend.shutdown();
     }
 

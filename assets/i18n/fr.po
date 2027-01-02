@@ -5898,3 +5898,55 @@ msgstr "Paroles en plein écran : phrase précédente ou suivante"
 #: src/ui/keys.rs
 msgid "Full screen lyrics: a line starts now"
 msgstr "Paroles en plein écran : une phrase commence maintenant"
+
+#: src/app.rs
+msgid "Couldn't use this picture: {error}"
+msgstr "Impossible d’utiliser cette image : {error}"
+
+#: src/app.rs
+msgid "Choose a picture"
+msgstr "Choisir une image"
+
+#: src/app.rs
+msgid "Pictures"
+msgstr "Images"
+
+#: src/app.rs
+msgid "The visualizer rests while animations are off."
+msgstr "Le visualiseur est au repos tant que les animations sont coupées."
+
+#: src/app.rs
+msgid "The visualizer moves with music playing on this computer."
+msgstr "Le visualiseur bouge avec la musique jouée sur cet ordinateur."
+
+#: src/ui/keys.rs
+msgid "Full screen: visualizer"
+msgstr "Plein écran : visualiseur"
+
+#: src/ui/lyrics.rs
+msgid "Visualizer (V)"
+msgstr "Visualiseur (V)"
+
+#: src/ui/settings.rs
+msgid "Page background"
+msgstr "Fond des pages"
+
+#: src/ui/settings.rs
+msgid "What lies behind the pages: a plain colour, the playing song's blurred cover, or a picture of yours."
+msgstr "Ce qui se trouve derrière les pages : une couleur unie, la pochette floutée du titre en cours ou une image à vous."
+
+#: src/ui/settings.rs
+msgid "Change…"
+msgstr "Changer…"
+
+#: src/ui/settings.rs
+msgid "Plain"
+msgstr "Uni"
+
+#: src/ui/settings.rs
+msgid "Blurred cover"
+msgstr "Pochette floutée"
+
+#: src/ui/settings.rs
+msgid "My picture"
+msgstr "Mon image"

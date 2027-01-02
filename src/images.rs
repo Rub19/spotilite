@@ -908,6 +908,8 @@ const SOFTENED_SIDE: u32 = 128;
 #[derive(Default)]
 pub struct LyricsBackdrop {
     uri: Option<String>,
+    /// Blurred until only its colours are left, in a far smaller picture.
+    soft: bool,
     requested: bool,
     retry_at: Option<Instant>,
     pending: Option<std::sync::mpsc::Receiver<Result<Option<egui::ColorImage>, String>>>,
@@ -924,7 +926,19 @@ const BACKDROP_CHANGE: Duration = Duration::from_millis(1200);
 /// How long a backdrop whose artwork failed to download waits to ask again.
 const BACKDROP_RETRY: Duration = Duration::from_secs(3);
 
+/// The side and blur of a soft backdrop: 16 kB, and no shape to make out.
+const SOFT_SIDE: u32 = 64;
+const SOFT_BLUR: f32 = 9.0;
+
 impl LyricsBackdrop {
+    /// A backdrop of the cover's colours alone, for pages full of text.
+    pub fn soft() -> Self {
+        Self {
+            soft: true,
+            ..Default::default()
+        }
+    }
+
     /// The blurred backdrop for `uri`.
     ///
     /// The artwork is fetched here, from the disk cache or the network,
@@ -942,6 +956,7 @@ impl LyricsBackdrop {
         if self.uri.as_deref() != uri {
             *self = Self {
                 uri: uri.map(str::to_owned),
+                soft: self.soft,
                 texture: self.texture.take().filter(|_| uri.is_some()),
                 opaque: self.opaque,
                 leaving: self.leaving.take().filter(|_| uri.is_some()),
@@ -958,11 +973,16 @@ impl LyricsBackdrop {
             let ctx = ctx.clone();
             let inner = Arc::clone(&loader.inner);
             let url = uri.to_string();
+            let (side, blur) = if self.soft {
+                (SOFT_SIDE, SOFT_BLUR)
+            } else {
+                (BACKDROP_SIDE, LYRICS_BLUR)
+            };
             loader.inner.runtime.spawn(async move {
                 let result = match inner.fetch(&url).await {
                     Ok(bytes) => inner
                         .runtime
-                        .spawn_blocking(move || blurred_background(&bytes, BACKDROP_SIDE, LYRICS_BLUR).map(vivid))
+                        .spawn_blocking(move || blurred_background(&bytes, side, blur).map(vivid))
                         .await
                         .map_err(|error| error.to_string()),
                     Err(error) => Err(error),

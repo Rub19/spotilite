@@ -80,7 +80,15 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             let now = app.now_playing();
             // The whole bar, margins included, behind everything else.
             let behind = rect.expand2(vec2(16.0, 0.0));
-            if visualizer(app, ui, behind, now.as_ref()) {
+            // Full screen has its own: two of the same would only distract.
+            let mode = if app.lyrics_fullscreen.is_some() && fullscreen_vis(app, ui.ctx()).is_some()
+            {
+                crate::settings::PlayerBarVis::Off
+            } else {
+                app.settings.player_bar_vis
+            };
+            let dark = ui.visuals().dark_mode;
+            if visualizer(app, ui.painter(), behind, now.as_ref(), mode, dark) {
                 theme::visualiser_frame(ui.ctx(), app.visualiser_fps());
             }
             ui.painter().hline(
@@ -120,21 +128,27 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 /// computer across `rect`, in colours drawn from the cover. It reads the
 /// same post-equalizer, pre-volume sound as the mini player's visualizer,
 /// so the volume never moves it. Returns whether it is still moving.
-fn visualizer(app: &mut App, ui: &egui::Ui, rect: Rect, now: Option<&NowPlaying>) -> bool {
+fn visualizer(
+    app: &mut App,
+    painter: &egui::Painter,
+    rect: Rect,
+    now: Option<&NowPlaying>,
+    mode: crate::settings::PlayerBarVis,
+    dark: bool,
+) -> bool {
     use crate::settings::PlayerBarVis;
     use crate::vis;
     let mode = if app.settings.eco_mode {
         PlayerBarVis::Off
     } else {
-        app.settings.player_bar_vis
+        mode
     };
     let sounding = app.visualizer_sounding(now);
-    let dark = ui.visuals().dark_mode;
     let colours = vis_colours(app.now_playing_palette(), app.palette.accent, dark);
     // Over a light bar the same colour paints more strongly, or white
     // would wash it out.
     let strength = if dark { 1.0 } else { LIGHT_STRENGTH };
-    let painter = ui.painter().with_clip_rect(rect);
+    let painter = painter.with_clip_rect(rect);
     match mode {
         PlayerBarVis::Off => false,
         PlayerBarVis::Spectrum => {
@@ -172,6 +186,44 @@ fn visualizer(app: &mut App, ui: &egui::Ui, rect: Rect, now: Option<&NowPlaying>
             true
         }
     }
+}
+
+/// The visualizer of the full-screen view, `None` while it is off or nothing
+/// should move.
+pub fn fullscreen_vis(
+    app: &App,
+    ctx: &egui::Context,
+) -> Option<crate::settings::PlayerBarVis> {
+    let mode = app.settings.fullscreen_vis;
+    (mode != crate::settings::PlayerBarVis::Off
+        && app.visualizers_available()
+        && !crate::motion::reduced(ctx))
+    .then_some(mode)
+}
+
+/// Draws it over the lower part of the full-screen view `view`, quieter
+/// behind words to read. It stands on the player bar, and comes down with
+/// it as the bar, at `bar` of its strength, leaves. Returns whether it is
+/// still moving.
+pub fn fullscreen_visualizer(
+    app: &mut App,
+    ui: &egui::Ui,
+    view: Rect,
+    words: bool,
+    bar: f32,
+) -> bool {
+    let Some(mode) = fullscreen_vis(app, ui.ctx()) else {
+        return false;
+    };
+    let share = if words { 0.42 } else { 0.55 };
+    let rect = Rect::from_min_max(
+        pos2(view.left(), view.bottom() - view.height() * share),
+        pos2(view.right(), view.bottom() - theme::PLAYER_BAR_HEIGHT * bar),
+    );
+    let mut painter = ui.painter().clone();
+    painter.multiply_opacity(if words { 0.6 } else { 1.0 });
+    let now = app.now_playing();
+    visualizer(app, &painter, rect, now.as_ref(), mode, true)
 }
 
 /// The visualizer's colours, swept across from the bass to the treble. With
@@ -279,7 +331,13 @@ fn spectrum(
     strength: f32,
 ) {
     let bands = levels.len() as f32;
-    let width = (rect.width() - SPECTRUM_GAP * (bands - 1.0)) / bands;
+    // Across a whole screen the bars stand further apart.
+    let gap = if rect.height() > theme::PLAYER_BAR_HEIGHT {
+        (rect.width() / bands * 0.28).max(SPECTRUM_GAP)
+    } else {
+        SPECTRUM_GAP
+    };
+    let width = (rect.width() - gap * (bands - 1.0)) / bands;
     // A full band reaches the top, with room above for its cap.
     let reach = rect.height() - PEAK_GAP - PEAK_HEIGHT - 1.0;
     let mut mesh = egui::Mesh::default();
@@ -296,7 +354,7 @@ fn spectrum(
     );
 
     for (index, (level, peak)) in levels.iter().zip(peaks).enumerate() {
-        let left = rect.left() + index as f32 * (width + SPECTRUM_GAP);
+        let left = rect.left() + index as f32 * (width + gap);
         let colour = swept(colours, index as f32 / (bands - 1.0));
         let height = level * reach;
         if height >= 1.0 {

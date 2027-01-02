@@ -773,6 +773,9 @@ pub struct App {
     lyrics_fullscreen_restoring: Option<bool>,
     lyrics_restore_maximized: bool,
     pub lyrics_backdrop: crate::images::LyricsBackdrop,
+    /// What lies behind the pages, each held only while it is chosen.
+    pub page_cover: crate::images::LyricsBackdrop,
+    pub page_picture: crate::page_background::Picture,
     pub softened_covers: crate::images::SoftenedCovers,
     /// The track the lyrics below are for.
     pub lyrics_uri: Option<String>,
@@ -1623,6 +1626,8 @@ impl App {
             lyrics_fullscreen_restoring: None,
             lyrics_restore_maximized: false,
             lyrics_backdrop: Default::default(),
+            page_cover: crate::images::LyricsBackdrop::soft(),
+            page_picture: Default::default(),
             softened_covers: Default::default(),
             lyrics_uri: None,
             lyrics_retries: 0,
@@ -3256,6 +3261,16 @@ impl App {
                 } => {
                     self.cover_checked(&id, request, images, result);
                 }
+                Event::PagePictureKept(Ok(())) => {
+                    self.settings.page_background = crate::settings::PageBackground::Picture;
+                    self.page_picture = Default::default();
+                    self.mark_settings_dirty();
+                }
+                Event::PagePictureKept(Err(error)) => self.toast_error(
+                    // Translators: {error} describes why the file could not be read.
+                    gettext(self.locale, "Couldn't use this picture: {error}")
+                        .replace("{error}", &error),
+                ),
                 Event::ThemeImported(Ok((name, palette))) => {
                     // Shown first; it joins the themes once saved.
                     self.studio = Some(crate::studio::Studio::new(palette, None, &name));
@@ -15197,6 +15212,30 @@ impl App {
                         gettext(self.locale, "Couldn't save the theme: {error}")
                             .replace("{error}", &error.to_string()),
                     ),
+                }
+            }
+            Action::ChoosePagePicture => {
+                self.backend.choose_page_picture(
+                    &gettext(self.locale, "Choose a picture"),
+                    &gettext(self.locale, "Pictures"),
+                );
+            }
+            Action::SetFullscreenVis(mode) => {
+                self.settings.fullscreen_vis = mode;
+                self.mark_settings_dirty();
+                // Nothing would move: say why.
+                if mode != crate::settings::PlayerBarVis::Off {
+                    if self.motion.reduced() {
+                        self.toast(gettext(
+                            self.locale,
+                            "The visualizer rests while animations are off.",
+                        ));
+                    } else if !self.visualizer_sounding(self.now_playing().as_ref()) {
+                        self.toast(gettext(
+                            self.locale,
+                            "The visualizer moves with music playing on this computer.",
+                        ));
+                    }
                 }
             }
             Action::ImportTheme => {

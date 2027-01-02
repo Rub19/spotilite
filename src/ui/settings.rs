@@ -1442,6 +1442,7 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
     let player_bar_buttons = gettext(locale, "Player bar buttons");
     let minimal_mode = gettext(locale, "Minimal mode");
     let eco_mode = gettext(locale, "Eco mode");
+    let page_background = gettext(locale, "Page background");
     // Follow system's own light and dark palettes. Omarchy's palette already
     // follows the desktop, so they are offered only without it.
     let show_pair = app.settings.custom_theme.is_none()
@@ -1572,6 +1573,13 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
             gettext(
                 locale,
                 "No animations, no visualizer and fewer frames a second. The music itself does not change.",
+            ),
+        ),
+        RowText::new(
+            page_background.clone(),
+            gettext(
+                locale,
+                "What lies behind the pages: a plain colour, the playing song's blurred cover, or a picture of yours.",
             ),
         ),
     ];
@@ -1825,6 +1833,72 @@ fn sections(app: &mut App, ui: &mut egui::Ui, needle: String, tab: Option<Tab>) 
                     app.settings.player_bar_buttons = buttons;
                     changed = true;
                 }
+            }
+            {
+                use crate::settings::PageBackground;
+                let chosen = app.settings.page_background;
+                let another = gettext(locale, "Change…");
+                // (what it chooses, its words); `None` picks another picture.
+                let mut choices = vec![
+                    (Some(PageBackground::Plain), gettext(locale, "Plain")),
+                    (Some(PageBackground::Cover), gettext(locale, "Blurred cover")),
+                    (Some(PageBackground::Picture), gettext(locale, "My picture")),
+                ];
+                if chosen == PageBackground::Picture {
+                    choices.push((None, another));
+                }
+                let choice_gap = 6.0;
+                let choices_width = choices
+                    .iter()
+                    .map(|(_, label)| theme::soft_button_width(ui, label))
+                    .sum::<f32>()
+                    + choice_gap * (choices.len() - 1) as f32;
+                filtered_row_sized(
+                    ui,
+                    &palette,
+                    &needle,
+                    &appearance,
+                    &appearance_rows[15],
+                    choices_width,
+                    |ui| {
+                        let mut choose = |ui: &mut egui::Ui, to: Option<PageBackground>, label: &str| {
+                            let clicked =
+                                theme::soft_button(ui, &palette, None, label, to == Some(chosen))
+                                    .clicked();
+                            if !clicked || to == Some(chosen) {
+                                return;
+                            }
+                            // Without a picture yet, choosing it asks for one.
+                            let picks = to.is_none_or(|to| {
+                                to == PageBackground::Picture
+                                    && !app.dirs.background_file().is_file()
+                            });
+                            match to {
+                                Some(to) if !picks => {
+                                    app.settings.page_background = to;
+                                    changed = true;
+                                }
+                                _ => app.actions.push(Action::ChoosePagePicture),
+                            }
+                        };
+                        if ui.available_width() >= choices_width {
+                            // Laid right to left, so the last choice goes first.
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = choice_gap;
+                                for (to, label) in choices.iter().rev() {
+                                    choose(ui, *to, label);
+                                }
+                            });
+                        } else {
+                            ui.with_layout(Layout::top_down(Align::Max), |ui| {
+                                ui.spacing_mut().item_spacing.y = choice_gap;
+                                for (to, label) in &choices {
+                                    choose(ui, *to, label);
+                                }
+                            });
+                        }
+                    },
+                );
             }
             {
                 use crate::settings::PlayerBarVis;

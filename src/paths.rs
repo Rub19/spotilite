@@ -136,6 +136,11 @@ impl AppDirs {
         self.state.join("app.ron")
     }
 
+    /// The copy of the picture chosen to lie behind the pages.
+    pub fn background_file(&self) -> PathBuf {
+        self.config.join("background.jpg")
+    }
+
     pub fn settings_file(&self) -> PathBuf {
         self.config.join("settings.json")
     }

@@ -764,6 +764,8 @@ pub enum Command {
     OpenThemesFolder,
     /// Read the theme file picked in a file dialog.
     ImportTheme(PickedFile),
+    /// Copy the picked picture to lie behind the pages.
+    KeepPagePicture(PickedFile),
     /// Write a theme file where a file dialog says.
     ExportTheme {
         selected: PickedFile,
@@ -1089,6 +1091,7 @@ pub type PickedFile =
 pub enum Event {
     /// A picked theme file's name and colours.
     ThemeImported(Result<(String, crate::theme::Palette), String>),
+    PagePictureKept(Result<(), String>),
     ThemeExported(Result<std::path::PathBuf, String>),
     PlaylistExported {
         count: usize,
@@ -1556,6 +1559,18 @@ impl Backend {
             .add_filter("JSON", &["json"])
             .pick_file();
         self.send(Command::ImportTheme(Box::pin(selected)));
+    }
+
+    /// Construct the picture dialog on the UI thread, like the cover's.
+    pub fn choose_page_picture(&self, title: &str, images: &str) {
+        if self.offline {
+            return;
+        }
+        let selected = rfd::AsyncFileDialog::new()
+            .set_title(title)
+            .add_filter(images, &["jpg", "jpeg", "png", "webp", "bmp"])
+            .pick_file();
+        self.send(Command::KeepPagePicture(Box::pin(selected)));
     }
 
     pub fn export_theme(&self, title: &str, filename: &str, contents: String) {
@@ -2597,6 +2612,22 @@ impl Worker {
                             tokio::task::spawn_blocking(move || crate::studio::read(&path)).await;
                         let result = read.unwrap_or_else(|error| Err(error.to_string()));
                         let _ = events.send(Event::ThemeImported(result));
+                        waker.wake();
+                    });
+                }
+                Command::KeepPagePicture(selected) => {
+                    let events = self.events.clone();
+                    let waker = self.waker.clone();
+                    let to = self.dirs.background_file();
+                    tokio::spawn(async move {
+                        let Some(file) = selected.await else { return };
+                        let from = file.path().to_path_buf();
+                        let kept = tokio::task::spawn_blocking(move || {
+                            crate::page_background::import(&from, &to)
+                        })
+                        .await;
+                        let result = kept.unwrap_or_else(|error| Err(error.to_string()));
+                        let _ = events.send(Event::PagePictureKept(result));
                         waker.wake();
                     });
                 }

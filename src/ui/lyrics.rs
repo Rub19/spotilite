@@ -1019,7 +1019,18 @@ pub fn before_player_bar(app: &mut App, ui: &mut egui::Ui) -> f32 {
     ui.painter()
         .rect_filled(rect, 0.0, theme::Palette::dark().window);
     background(app, ui, rect);
+    let words = has_words(app);
+    let moving = super::player_bar::fullscreen_visualizer(app, ui, rect, words, shown);
+    ctx.data_mut(|data| data.insert_temp(visualizer_id(), moving));
+    if moving {
+        theme::visualiser_frame(&ctx, app.visualiser_fps());
+    }
     shown
+}
+
+/// Whether the full-screen visualizer moved in this frame.
+fn visualizer_id() -> egui::Id {
+    egui::Id::unique("fullscreen-visualizer-moving")
 }
 
 /// How long before a song ends full screen shows the next one.
@@ -1101,7 +1112,9 @@ pub fn resting_strip(app: &App, ui: &mut egui::Ui, strip: Rect, shown: f32) {
 
 pub fn fullscreen(app: &mut App, ui: &mut egui::Ui) {
     fullscreen_view(app, ui);
-    if app.now_playing().is_some_and(|now| now.playing) {
+    // The visualizer's own frames move the backdrop along.
+    let visualizer = ui.ctx().data(|data| data.get_temp(visualizer_id()).unwrap_or(false));
+    if !visualizer && app.now_playing().is_some_and(|now| now.playing) {
         keep_flowing(ui.ctx());
     }
 }
@@ -1441,7 +1454,7 @@ fn fullscreen_content_width(viewport_width: f32) -> f32 {
     (viewport_width * 0.72).clamp(400.0, 960.0).min(available)
 }
 
-fn preferred_backdrop_art(small: Option<String>, large: Option<String>) -> Option<String> {
+pub(super) fn preferred_backdrop_art(small: Option<String>, large: Option<String>) -> Option<String> {
     small.or(large)
 }
 
@@ -1585,7 +1598,7 @@ fn flowing_image(
 }
 
 /// `texture` over `rect`, cut to `uv` and tinted from `top` down to `bottom`.
-fn shaded_image(
+pub(super) fn shaded_image(
     texture: egui::TextureId,
     rect: Rect,
     uv: Rect,
@@ -1605,7 +1618,7 @@ fn shaded_image(
     egui::Shape::mesh(mesh)
 }
 
-fn cover_uv(view: egui::Vec2, image: egui::Vec2) -> Rect {
+pub(super) fn cover_uv(view: egui::Vec2, image: egui::Vec2) -> Rect {
     let ratio = (view.x / view.y.max(1.0)) / (image.x / image.y.max(1.0));
     let size = if ratio > 1.0 {
         vec2(1.0, 1.0 / ratio)
@@ -1645,6 +1658,7 @@ fn fullscreen_header(app: &mut App, ui: &mut egui::Ui, choice: bool) {
                 app.actions.push(Action::SetLyricsFullscreen(false));
             }
             options_menu(app, ui, &palette);
+            visualizer_menu(app, ui, &palette);
             if has_words(app) {
                 karaoke_controls(app, ui, &palette);
             }
@@ -1677,6 +1691,37 @@ fn fullscreen_header(app: &mut App, ui: &mut egui::Ui, choice: bool) {
                 app.actions.push(Action::FollowLyrics);
             }
         });
+    });
+}
+
+/// The button that chooses what moves with the sound in full screen.
+fn visualizer_menu(app: &mut App, ui: &mut egui::Ui, palette: &theme::Palette) {
+    use crate::settings::PlayerBarVis;
+    if !app.visualizers_available() {
+        return;
+    }
+    let locale = app.locale;
+    let current = app.settings.fullscreen_vis;
+    let color = if current == PlayerBarVis::Off { palette.secondary } else { palette.text };
+    let button = theme::icon_button(
+        ui,
+        Icon::AudioLines,
+        18.0,
+        color,
+        palette.text,
+        &gettext(locale, "Visualizer (V)"),
+    );
+    fastframe_ui::Menu::new().show(&button, |menu| {
+        for (mode, label) in [
+            (PlayerBarVis::Off, gettext(locale, "Off")),
+            (PlayerBarVis::Spectrum, gettext(locale, "Spectrum")),
+            (PlayerBarVis::Waveform, gettext(locale, "Waveform")),
+        ] {
+            let chosen = (mode == current).then_some(Icon::Check);
+            if widgets::menu_item(menu, palette, chosen, &label) {
+                app.actions.push(Action::SetFullscreenVis(mode));
+            }
+        }
     });
 }
 

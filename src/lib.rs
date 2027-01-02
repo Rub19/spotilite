@@ -42,6 +42,7 @@ pub mod model;
 pub mod motion;
 pub mod new_releases;
 pub mod opener;
+mod page_background;
 pub mod paths;
 pub mod player;
 pub mod playlist_cover;

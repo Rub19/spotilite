@@ -5493,3 +5493,55 @@ msgstr ""
 #: src/ui/keys.rs
 msgid "Full screen lyrics: a line starts now"
 msgstr ""
+
+#: src/app.rs
+msgid "Couldn't use this picture: {error}"
+msgstr ""
+
+#: src/app.rs
+msgid "Choose a picture"
+msgstr ""
+
+#: src/app.rs
+msgid "Pictures"
+msgstr ""
+
+#: src/app.rs
+msgid "The visualizer rests while animations are off."
+msgstr ""
+
+#: src/app.rs
+msgid "The visualizer moves with music playing on this computer."
+msgstr ""
+
+#: src/ui/keys.rs
+msgid "Full screen: visualizer"
+msgstr ""
+
+#: src/ui/lyrics.rs
+msgid "Visualizer (V)"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Page background"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "What lies behind the pages: a plain colour, the playing song's blurred cover, or a picture of yours."
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Change…"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Plain"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "Blurred cover"
+msgstr ""
+
+#: src/ui/settings.rs
+msgid "My picture"
+msgstr ""
