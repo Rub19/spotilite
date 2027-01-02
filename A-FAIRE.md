@@ -1,6 +1,6 @@
 # Reste à faire : publier la 0.23.0
 
-Le code de la 0.23.0 est sur la branche `claude/amazing-franklin-yzgs8h`, à fusionner dans `main` d'abord. Ses tests passent sous Linux ; les relancer sous Windows. Les 0.21.0 et 0.22.0 n'ont pas été publiées : la 0.23.0 contient tout. Il manque seulement la version officielle, à publier depuis le PC qui a la clé de signature.
+Le code de la 0.23.0 est sur `main`. Ses tests passent sous Linux (1752, aucun échec) et le code Rust compile pour Windows, mais les tests n'ont pas encore tourné sous Windows. Les 0.21.0 et 0.22.0 n'ont pas été publiées : la 0.23.0 contient tout. Il manque seulement la version officielle, à publier depuis le PC qui a la clé de signature.
 
 ## Sur le PC qui a la clé
 
@@ -12,19 +12,25 @@ Le code de la 0.23.0 est sur la branche `claude/amazing-franklin-yzgs8h`, à fus
    git pull
    ```
 
-3. Installer le module qui signe, s'il manque :
+3. Lancer les tests, et ne pas publier si l'un d'eux échoue :
+
+   ```powershell
+   cargo test --lib --features demo
+   ```
+
+4. Installer le module qui signe, s'il manque :
 
    ```powershell
    python -m pip install cryptography
    ```
 
-4. Construire, signer et publier (la construction peut prendre plus de 20 minutes) :
+5. Construire, signer et publier (la construction peut prendre plus de 20 minutes) :
 
    ```powershell
    python packaging/release.py --publish
    ```
 
-5. Vérifier que la page des Releases montre la 0.23.0 avec trois fichiers : le `.zip`, `checksums.txt` et `checksums.txt.sig`.
+6. Vérifier que la page des Releases montre la 0.23.0 avec trois fichiers : le `.zip`, `checksums.txt` et `checksums.txt.sig`.
 
 ## Ensuite
 
